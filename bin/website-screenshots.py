@@ -5,7 +5,8 @@ Run weekly by .github/workflows/website-screenshots.yml, or by hand:
     pip install playwright pillow && playwright install chromium
     python3 bin/website-screenshots.py
 
-Each app is opened like on a phone (390 x 844, German), install hints are closed, and the page is
+Each app is opened like on a phone (390 x 844), once in German for the German pages and once in
+English for the English pages (assets/projects/en/), install hints are closed, and the page is
 saved as WebP at 540 px width. A picture is only replaced when it looks noticeably different, so
 small rendering noise does not create a change every week. If an app does not answer, redirects
 elsewhere or shows an unexpected title (an error or maintenance page), the script stops with an
@@ -20,6 +21,13 @@ from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import sync_playwright
 
 OUT = Path(__file__).resolve().parent.parent / 'website' / 'assets' / 'projects'
+
+# language -> (browser locale, folder for the pictures). The apps pick their language from the
+# browser, so each language gets its own browser context.
+LANGUAGES = {
+    'de': ('de-DE', OUT),
+    'en': ('en-US', OUT / 'en'),
+}
 
 # file name -> (address, a word the page title must contain)
 APPS = {
@@ -68,24 +76,26 @@ def main() -> int:
     shots = {}
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
-                                      is_mobile=True, has_touch=True, locale='de-DE', color_scheme='light')
-        for name, (url, title_word) in APPS.items():
-            page = context.new_page()
-            shots[name] = capture(page, url, title_word)
-            page.close()
+        for lang, (locale, folder) in LANGUAGES.items():
+            context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
+                                          is_mobile=True, has_touch=True, locale=locale, color_scheme='light')
+            for name, (url, title_word) in APPS.items():
+                page = context.new_page()
+                shots[folder / f'{name}.webp'] = capture(page, url, title_word)
+                page.close()
+            context.close()
         browser.close()
 
-    # Only write once every app was captured, so a failure leaves all pictures as they were.
+    # Only write once every app was captured in every language, so a failure leaves all pictures
+    # as they were.
     changed = []
-    for name, image in shots.items():
-        path = OUT / f'{name}.webp'
+    for path, image in shots.items():
         if differs(image, path):
+            path.parent.mkdir(parents=True, exist_ok=True)
             image.save(path, 'WEBP', quality=74, method=6)
-            changed.append(name)
+            changed.append(str(path.relative_to(OUT)))
     print('changed: ' + (', '.join(changed) if changed else 'none'))
     return 0
-
 
 if __name__ == '__main__':
     sys.exit(main())
