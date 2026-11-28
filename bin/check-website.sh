@@ -15,7 +15,8 @@ if grep -rniE '<script|<style|[[:space:]]style=|[[:space:]]on[a-z]+=' --include=
     err "inline script or style found (see above)"
 fi
 # Links to other sites are fine (the visitor leaves the page); loading anything from them is not.
-if grep -rnoE '(src|srcset)="(https?:)?//[^"]*"|<link[^>]*href="(https?:)?//[^"]*"' --include='*.html' . ; then
+# <link rel="alternate"> only names the other language's page; the browser loads nothing from it.
+if grep -rnoE '(src|srcset)="(https?:)?//[^"]*"|<link[^>]*href="(https?:)?//[^"]*"' --include='*.html' . | grep -v 'rel="alternate"' ; then
     err "resource from another host found (see above); only files from this host may be loaded"
 fi
 

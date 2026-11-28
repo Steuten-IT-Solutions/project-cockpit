@@ -1,6 +1,6 @@
 import type { H3Event } from 'h3'
 import { sendmailSender } from '../../lib/erp/mail'
-import { ContactLimiter, contactMail, MAX_BODY, parseContactForm } from '../../lib/website/contact'
+import { ContactLimiter, contactMail, contactResultPath, MAX_BODY, parseContactForm } from '../../lib/website/contact'
 
 // The contact form of the company website. The website itself is static HTML that Apache
 // serves from website/ on www; only POST /kontakt/senden is forwarded here (bin/server-setup.sh,
@@ -32,9 +32,10 @@ export default defineEventHandler(async (event) => {
     return 'Not Found'
   }
   setResponseHeader(event, 'Cache-Control', 'no-store')
-  const done = (page: 'danke' | 'fehler') => sendRedirect(event, `/kontakt/${page}/`, 303)
-
   const body = await readCapped(event, MAX_BODY)
+  // A body that is too large is not read for its language either: German error page.
+  const done = (page: 'danke' | 'fehler') =>
+    sendRedirect(event, contactResultPath(body.length > MAX_BODY ? '' : body, page === 'danke'), 303)
   if (body.length > MAX_BODY) return done('fehler')
   const result = parseContactForm(body)
   // Bots get the normal answer, so they cannot tell that nothing was sent.

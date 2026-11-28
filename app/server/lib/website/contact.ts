@@ -31,6 +31,19 @@ function oneLine(value: string): string {
   return value.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim()
 }
 
+/** The language of the page the form was sent from: the English pages send lang=en. */
+export type ContactLanguage = 'de' | 'en'
+
+/**
+ * Where the visitor goes after sending: the thank-you or the error page in their language.
+ * Anything but lang=en (also a body that could not be read) leads to the German pages.
+ */
+export function contactResultPath(body: string, ok: boolean): string {
+  const lang: ContactLanguage = new URLSearchParams(body).get('lang') === 'en' ? 'en' : 'de'
+  if (lang === 'en') return ok ? '/en/contact/thanks/' : '/en/contact/error/'
+  return ok ? '/kontakt/danke/' : '/kontakt/fehler/'
+}
+
 /** Reads the url-encoded form body and checks every field. */
 export function parseContactForm(body: string): ParseResult {
   const params = new URLSearchParams(body)

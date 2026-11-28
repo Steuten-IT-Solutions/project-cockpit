@@ -62,6 +62,12 @@ describe('website contact form', () => {
     expect(existsSync(mailFile)).toBe(false)
   })
 
+  it('answers visitors of the English pages in English', async () => {
+    expect(await submit({ ...valid, lang: 'en', email: 'no-address' })).toEqual([303, '/en/contact/error/'])
+    expect(await submit({ ...valid, lang: 'en', website: 'https://spam.example' })).toEqual([303, '/en/contact/thanks/'])
+    expect(existsSync(mailFile)).toBe(false)
+  })
+
   it('answers only on the website host, without a session or CSRF token', async () => {
     expect((await submit(valid, 'cockpit.example.org'))[0]).toBe(404)
     expect(existsSync(mailFile)).toBe(false)
