@@ -121,6 +121,11 @@ the new Nuxt cockpit; see `app/README.md`, "Deployment" and "Cutover checklist".
 plain HTML and one stylesheet, no scripts, no cookies, nothing loaded from other hosts, plus a
 contact form (see below). Pages are
 folders with an `index.html` (`/impressum/`, `/datenschutz/`); `404.html` is the error page.
+The site is German and English: the English pages mirror the German ones under `/en/`
+(`/en/imprint/`, `/en/privacy/`, `/en/contact/thanks/`, `/en/contact/error/`). Each pair links to the
+other with a language switch in the header and `<link rel="alternate" hreflang>` in the head; the
+English legal pages say that the German texts are binding. Change both languages in the same pull
+request. The English form sends `lang=en`, so the contact route redirects to the English result pages.
 The design (dark, anthracite like the logo) is defined by the variables at the top of
 `website/assets/site.css`; all motion is CSS only and off for visitors who prefer reduced motion.
 

@@ -94,6 +94,36 @@ nav a:hover, nav a[aria-current="page"] { color: #ffffff; }
 }
 .nav-cta:hover { background: var(--surface-hover); }
 
+/* Language switch: a small badge with the other language's code. */
+.lang-switch {
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.lang-switch:hover { color: #ffffff; background: var(--surface-hover); }
+
+/* Read by screen readers, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The logo never shrinks. On phones the header keeps only "Kontakt" and the language switch;
+   services and projects follow right below the hero anyway. */
+.brand { flex-shrink: 0; }
+@media (max-width: 479px) {
+  .nav-section { display: none; }
+}
+
 @media (min-width: 600px) {
   .brand img { height: 36px; }
   nav { gap: 28px; font-size: 1rem; }
@@ -400,6 +430,8 @@ h1, h2, h3 { line-height: 1.15; letter-spacing: -0.025em; }
 .legal h1, .section h1 { margin-top: 0; font-size: clamp(1.9rem, 5vw, 2.8rem); }
 .legal h2 { margin: 36px 0 8px; font-size: 1.2rem; }
 .legal p, .legal li { overflow-wrap: anywhere; color: #c9cfd3; }
+/* Long German words such as "Datenschutzerklärung" must not push the page wider than a phone. */
+.legal h1, .legal h2 { hyphens: auto; overflow-wrap: anywhere; }
 .muted { color: var(--muted); }
 
 /* Footer */

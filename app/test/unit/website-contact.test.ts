@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mimeMessage } from '../../server/lib/erp/mail'
-import { ContactLimiter, contactMail, parseContactForm } from '../../server/lib/website/contact'
+import { ContactLimiter, contactMail, contactResultPath, parseContactForm } from '../../server/lib/website/contact'
 
 const form = (fields: Record<string, string>) => new URLSearchParams(fields).toString()
 const valid = { name: 'Erika Muster', email: 'erika@example.org', message: 'Hallo, ich hätte gern ein Angebot.', website: '' }
@@ -61,5 +61,17 @@ describe('contactMail', () => {
     const raw = mimeMessage(mail)
     expect(raw).toContain('Reply-To: erika@example.org\r\n')
     expect(raw).toContain('To: info@example.com\r\n')
+  })
+})
+
+describe('contactResultPath', () => {
+  it('sends visitors of the English pages to the English result pages', () => {
+    expect(contactResultPath('name=A&lang=en', true)).toBe('/en/contact/thanks/')
+    expect(contactResultPath('name=A&lang=en', false)).toBe('/en/contact/error/')
+  })
+  it('uses the German pages otherwise', () => {
+    expect(contactResultPath('name=A', true)).toBe('/kontakt/danke/')
+    expect(contactResultPath('lang=fr', false)).toBe('/kontakt/fehler/')
+    expect(contactResultPath('', false)).toBe('/kontakt/fehler/')
   })
 })
