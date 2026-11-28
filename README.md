@@ -133,8 +133,10 @@ The design (dark, anthracite like the logo) is defined by the variables at the t
   (`{{OFFEN: …}}`), inline scripts or styles, resources loaded from other hosts (links to
   other sites are fine) and broken internal links, so an unfinished page cannot be deployed.
 - **Deployment:** part of every build (`/srv/cockpit/app/website`).
-- **App screenshots:** `website/assets/projects/*.webp` are refreshed every Monday by
-  `.github/workflows/website-screenshots.yml` (`bin/website-screenshots.py`, phone view, German).
+- **App screenshots:** `website/assets/projects/*.webp` (German) and `website/assets/projects/en/*.webp`
+  (English, used by `website/en/`) are refreshed every Monday by
+  `.github/workflows/website-screenshots.yml` (`bin/website-screenshots.py`, phone view; the apps
+  choose their language from the browser locale, `de-DE` or `en-US`).
   A picture is only replaced when it looks noticeably different; then the workflow commits to
   `main` itself and starts `deploy.yml` (fully automatic, as Christian decided). If an app does
   not answer or shows an unexpected page, the run fails and nothing changes. Run it by hand under
