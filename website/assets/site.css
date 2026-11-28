@@ -76,7 +76,8 @@ a:hover { color: #ffffff; }
 
 .header-row, .footer-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .header-row { min-height: 64px; }
-.footer-row { flex-wrap: wrap; }
+.footer-row { flex-direction: column; justify-content: center; gap: 10px; text-align: center; }
+.footer-row nav { justify-content: center; }
 
 .brand { display: inline-flex; align-items: center; }
 .brand img { display: block; width: auto; height: 30px; }
@@ -201,7 +202,13 @@ h1, h2, h3 { line-height: 1.15; letter-spacing: -0.025em; }
 
 .lead { max-width: 58ch; margin: 0 0 34px; color: var(--muted); font-size: 1.15rem; }
 
-.actions { display: flex; flex-wrap: wrap; gap: 12px; }
+/* Side by side, also on phones: they share the width there and get a little less padding. */
+.actions { display: flex; gap: 10px; }
+.actions .button { flex: 1 1 0; justify-content: center; padding-inline: 10px; white-space: nowrap; font-size: clamp(0.8rem, 4vw, 1rem); }
+@media (min-width: 600px) {
+  .actions { gap: 12px; }
+  .actions .button { flex: 0 0 auto; padding-inline: 24px; font-size: 1rem; }
+}
 
 /* Two phones with real screenshots of our apps, gently floating. */
 .hero-phones { position: relative; height: 360px; perspective: 1400px; }
