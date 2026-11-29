@@ -340,6 +340,28 @@ export function senderFor(settings: { mailFrom: string | null } & Record<MailSen
   return settings[own] ?? settings.mailFrom
 }
 
+/**
+ * Kinds of documents that can have their own e-mail text (the settings field); empty uses
+ * the general text. Reminders are missing on purpose: their text is generated from the
+ * overdue invoice (reminderText).
+ */
+export const MAIL_TEXTS = [
+  { kind: 'invoice', field: 'mailTextInvoice', label: 'Rechnungen' },
+  { kind: 'cancellation', field: 'mailTextCancellation', label: 'Stornorechnungen und Rechnungskorrekturen' },
+  { kind: 'quote', field: 'mailTextQuote', label: 'Angebote' },
+  { kind: 'order', field: 'mailTextOrder', label: 'Auftragsbestätigungen' },
+] as const
+
+export type MailTextKind = typeof MAIL_TEXTS[number]['kind']
+export type MailTextField = typeof MAIL_TEXTS[number]['field']
+
+/** The template for a kind of document: its own text, else the general one (null: the default text). */
+export function textFor(settings: ({ mailText: string | null } & Record<MailTextField, string | null>) | null, kind: MailTextKind): string | null {
+  if (settings === null) return null
+  const own = MAIL_TEXTS.find(t => t.kind === kind)!.field
+  return settings[own] ?? settings.mailText
+}
+
 export const REMINDER_LEVELS: Record<number, string> = { 1: 'Zahlungserinnerung', 2: '1. Mahnung', 3: '2. Mahnung' }
 
 /** Days the customer gets after a reminder. */
@@ -368,15 +390,23 @@ export function reminderText(r: { level: number, number: string, issueDate: stri
   ].join('\n').trimEnd() + '\n'
 }
 
-export const DEFAULT_MAIL_TEXT = 'Sehr geehrte Damen und Herren,\n\nanbei erhalten Sie unsere {dokument} {nummer} über {betrag}.\n\nMit freundlichen Grüßen\n{absender}'
+export const DEFAULT_MAIL_TEXT = 'Sehr geehrte Damen und Herren,\n\nanbei erhalten Sie {unser_dokument} {nummer} über {betrag}.\n\nMit freundlichen Grüßen\n{absender}'
 
-/** Fills {dokument}, {nummer}, {betrag}, {faellig} and {absender} into the mail text. */
+/** Document names that are neuter in German ("das Angebot"); all others are feminine ("die Rechnung"). */
+const NEUTER_DOCUMENTS = new Set(['Angebot'])
+
+/** "unsere Rechnung", "unser Angebot": the possessive must agree with the document's gender. */
+export function ourDocument(document: string): string {
+  return `${NEUTER_DOCUMENTS.has(document) ? 'unser' : 'unsere'} ${document}`
+}
+
+/** Fills {unser_dokument}, {dokument}, {nummer}, {betrag}, {faellig} and {absender} into the mail text. */
 export function mailText(template: string | null, values: { document: string, number: string, grossCents: number, dueDate: string | null, sender: string }): string {
   const map: Record<string, string> = {
-    dokument: values.document, nummer: values.number, betrag: euro(values.grossCents),
+    unser_dokument: ourDocument(values.document), dokument: values.document, nummer: values.number, betrag: euro(values.grossCents),
     faellig: day(values.dueDate), absender: values.sender,
   }
-  return (template ?? DEFAULT_MAIL_TEXT).replace(/\{(dokument|nummer|betrag|faellig|absender)\}/g, (_, key: string) => map[key]!)
+  return (template ?? DEFAULT_MAIL_TEXT).replace(/\{(unser_dokument|dokument|nummer|betrag|faellig|absender)\}/g, (_, key: string) => map[key]!)
 }
 
 /** Billing period of a recurring invoice: from the date to the day before the next one. */

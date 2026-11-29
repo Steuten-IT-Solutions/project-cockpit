@@ -20,7 +20,7 @@ const sendmail = join(dir, 'sendmail')
 const SETTINGS = {
   name: 'Steuten IT Solutions', contactName: 'Christian Steuten', street: 'Musterweg 1', postcode: '48143', city: 'Münster', country: 'DE',
   email: 'info@example.org', vatId: 'DE463748776', iban: 'DE89 3704 0044 0532 0130 00', smallBusiness: true, paymentDays: 14,
-  mailFrom: 'Steuten IT Solutions <rechnung@example.org>', mailFromOrder: 'Steuten IT Solutions <info@example.org>', mailText: 'Anbei {dokument} {nummer} über {betrag}.',
+  mailFrom: 'Steuten IT Solutions <rechnung@example.org>', mailFromOrder: 'Steuten IT Solutions <info@example.org>', mailText: 'Anbei {dokument} {nummer} über {betrag}.', mailTextOrder: 'Danke, hier ist {unser_dokument} {nummer}.',
 }
 const LINE = { name: 'Beratung', description: 'Vor Ort', quantity: '1,5', unit: 'HUR', price: '90,00', vatRate: 0 }
 
@@ -293,7 +293,10 @@ describe('ERP', () => {
     expect(document).toMatchObject({ status: 'invoiced', invoiceId: invoice.json.invoiceId })
     expect((await send('POST', `/api/erp/sales/${orderId}/send`, {})).json.message).toContain('Auftragsbestätigung')
     // Order confirmations have their own sender in SETTINGS.
-    expect(readFileSync(mails, 'utf8').split('----').at(-2)).toContain('From: Steuten IT Solutions <info@example.org>')
+    const orderMail = readFileSync(mails, 'utf8').split('----').at(-2)!
+    expect(orderMail).toContain('From: Steuten IT Solutions <info@example.org>')
+    // ... and their own text (the invoice above used the general text).
+    expect(Buffer.from(orderMail.split('\r\n\r\n')[2]!.split('\r\n--')[0]!.replaceAll('\r\n', ''), 'base64').toString()).toContain('Danke, hier ist unsere Auftragsbestätigung AB-')
     // Deleting the draft frees the order again.
     await send('DELETE', `/api/erp/invoices/${invoice.json.invoiceId as number}`)
     expect((await client.json<{ document: { status: string } }>(`/api/erp/sales/${orderId}`)).document.status).toBe('sent')
