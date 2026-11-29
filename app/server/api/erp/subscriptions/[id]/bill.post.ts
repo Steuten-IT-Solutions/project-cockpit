@@ -6,6 +6,7 @@ export default defineEventHandler(async (event) => {
   await requireUser(event)
   const erp = useErp(event)
   const invoiceId = await new SubscriptionRepository(erp.pool).bill(idParam(event), new InvoiceRepository(erp.pool), erp.now())
-  if (invoiceId === null) refuse('Der Eintrag ist pausiert oder beendet.')
-  return { invoiceId, message: 'Rechnungsentwurf angelegt.' }
+  if (invoiceId === null) refuse('Der Eintrag ist pausiert, beendet oder verlängert sich nicht mehr.')
+  // Billing moves the date on, and with it "maintenance until" of a maintenance contract.
+  return { invoiceId, message: `Rechnungsentwurf angelegt.${await syncMaintenanceNow(event)}` }
 })

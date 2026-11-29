@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { priceText, UNITS, VAT_RATES } from '#shared/lib/erp'
+import { priceText, SUBSCRIPTION_INTERVALS, UNITS, VAT_RATES } from '#shared/lib/erp'
 import type { CatalogItem } from '#shared/types/erp'
 
 // One article (catalog item): its data, editable. ?id=new creates one; after saving, the page
@@ -16,17 +16,19 @@ const item = computed(() => (isNew.value ? null : data.value?.item ?? null))
 useHead({ title: computed(() => `${item.value?.name ?? 'Neuer Artikel'} · Cockpit`) })
 const { busy, run } = useAction()
 
-const form = reactive({ name: '', description: '', unit: 'HUR', price: '', vatRate: 0 })
+const form = reactive({ name: '', description: '', unit: 'HUR', price: '', vatRate: 0, intervalMonths: 0 })
 function fill() {
   const c = item.value
   Object.assign(form, {
     name: c?.name ?? '', description: c?.description ?? '', unit: c?.unit ?? 'HUR', price: c ? priceText(c.unitPriceCents) : '',
-    vatRate: c?.vatRate ?? (data.value?.smallBusiness === false ? 19 : 0),
+    vatRate: c?.vatRate ?? (data.value?.smallBusiness === false ? 19 : 0), intervalMonths: c?.intervalMonths ?? 0,
   })
 }
 fill()
 watch(item, fill)
 const unitItems = Object.entries(UNITS).map(([value, label]) => ({ value, label }))
+// Rhythm for recurring invoices: choosing the article there sets the interval (0 = none).
+const intervalItems = [{ value: 0, label: '– kein –' }, ...Object.entries(SUBSCRIPTION_INTERVALS).map(([value, label]) => ({ value: Number(value), label }))]
 const vatItems = computed(() => (data.value?.smallBusiness !== false ? [0] : [...VAT_RATES]).map(r => ({ value: r, label: `${r} %` })))
 const formError = ref<string | null>(null)
 
@@ -96,6 +98,9 @@ async function archive() {
             <USelect v-model="form.vatRate" :items="vatItems" class="w-full" />
           </UFormField>
         </div>
+        <UFormField label="Rhythmus" hint="optional, für wiederkehrende Rechnungen wie „Wartung jährlich“">
+          <USelect v-model="form.intervalMonths" :items="intervalItems" class="w-full sm:w-60" />
+        </UFormField>
         <p v-if="!isNew" class="text-xs text-muted">
           Änderungen gelten für neue Positionen; bestehende Rechnungen und Angebote bleiben unverändert.
         </p>

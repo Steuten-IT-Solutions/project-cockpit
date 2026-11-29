@@ -8,6 +8,8 @@ import type { CatalogItem } from '#shared/types/erp'
 // is shown while typing is what will be printed.
 const lines = defineModel<LineForm[]>({ required: true })
 const props = defineProps<{ catalog: CatalogItem[], smallBusiness: boolean }>()
+// The recurring invoice takes the article's rhythm from this.
+const emit = defineEmits<{ picked: [item: CatalogItem] }>()
 
 const unitItems = Object.entries(UNITS).map(([value, label]) => ({ value, label }))
 const vatItems = computed(() => (props.smallBusiness ? [0] : [...VAT_RATES]).map(rate => ({ value: rate, label: `${rate} %` })))
@@ -25,6 +27,7 @@ watch(pick, (id) => {
   const item = props.catalog.find(c => c.id === id)
   if (item !== undefined) {
     add(item)
+    emit('picked', item)
     pick.value = undefined
   }
 })

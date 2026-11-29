@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { day, euro, type LineForm, lineToForm, period, SUBSCRIPTION_INTERVALS, totals } from '#shared/lib/erp'
+import { day, euro, type Line, lineFromForm, type LineForm, lineToForm, period, SUBSCRIPTION_INTERVALS, totals } from '#shared/lib/erp'
+import { appText, contractState, parseVariable } from '#shared/lib/maintenance'
 import type { CatalogItem, Choice, Subscription } from '#shared/types/erp'
 
 // Recurring invoices: on each date the cockpit writes a draft for the period starting
-// then. You check and finalize the draft as usual.
+// then. You check and finalize the draft as usual. A recurring invoice can be the
+// maintenance contract of a company app: the cockpit then lists the app in KOMPANIE_WARTUNG
+// (template repository) and tells the app when maintenance renews or ends.
 useHead({ title: 'Wiederkehrende Rechnungen · Cockpit' })
 interface Page {
   subscriptions: Subscription[]
@@ -12,12 +15,15 @@ interface Page {
   catalog: CatalogItem[]
   smallBusiness: boolean
   today: string
+  variable: { value: string | null, syncedAt: string | null, error: string | null, checkedAt: string } | null
+  variableSync: boolean
 }
 const { data, refresh } = await useFetch<Page>('/api/erp/subscriptions')
 const { busy, run } = useAction()
+const { time } = useFormat()
 
 const NONE = 'none'
-const empty = () => ({ customerId: '', projectId: NONE, name: '', intervalMonths: 1, nextDate: data.value?.today ?? '', endDate: '', note: '', active: true, lines: [] as LineForm[] })
+const empty = () => ({ customerId: '', projectId: NONE, name: '', intervalMonths: 1, nextDate: data.value?.today ?? '', endDate: '', note: '', active: true, maintenance: false, renews: true, lines: [] as LineForm[] })
 const form = reactive(empty())
 const editId = ref<number | null>(null)
 const error = ref<string | null>(null)
@@ -26,10 +32,25 @@ const projectItems = computed(() => [{ value: NONE, label: '– kein Projekt –
 const intervalItems = Object.entries(SUBSCRIPTION_INTERVALS).map(([value, label]) => ({ value: Number(value), label }))
 const nextPeriod = computed(() => (form.nextDate ? period(form.nextDate, form.intervalMonths) : null))
 
+// An article with a rhythm (e.g. "Wartung jährlich") sets the interval.
+function picked(item: CatalogItem) {
+  if (item.intervalMonths !== null) form.intervalMonths = item.intervalMonths
+}
+
+// What the company app will show, computed with the same rule as the server.
+const formLines = computed(() => form.lines
+  .map((l, i) => lineFromForm(l, i + 1, data.value?.smallBusiness ?? true))
+  .filter((l): l is Line => typeof l !== 'string'))
+const preview = computed(() => (form.maintenance && form.nextDate
+  ? appText(contractState({ active: form.active, renews: form.renews, intervalMonths: form.intervalMonths, nextDate: form.nextDate, endDate: form.endDate || null, lines: formLines.value }))
+  : null))
+const listed = computed(() => parseVariable(data.value?.variable?.value ?? ''))
+
 function edit(s: Subscription) {
   Object.assign(form, {
     customerId: String(s.customerId), projectId: s.projectId !== null ? String(s.projectId) : NONE, name: s.name, intervalMonths: s.intervalMonths,
-    nextDate: s.nextDate, endDate: s.endDate ?? '', note: s.note ?? '', active: s.active, lines: s.lines.map(lineToForm),
+    nextDate: s.nextDate, endDate: s.endDate ?? '', note: s.note ?? '', active: s.active, maintenance: s.maintenance, renews: s.renews,
+    lines: s.lines.map(lineToForm),
   })
   editId.value = s.id
   error.value = null
@@ -87,6 +108,7 @@ async function remove(s: Subscription) {
         <li v-for="s in data.subscriptions" :key="s.id" class="flex flex-wrap items-start justify-between gap-2 py-2">
           <div class="text-sm" :class="s.active ? '' : 'opacity-60'">
             <strong>{{ s.name }}</strong> · {{ s.customerName }}
+            <UBadge v-if="s.maintenance" color="neutral" variant="subtle" label="Wartung" class="ml-1" />
             <p class="text-xs text-muted">
               {{ SUBSCRIPTION_INTERVALS[s.intervalMonths] }} {{ euro(totals(s.lines).gross) }}
               · <template v-if="s.active">
@@ -94,6 +116,9 @@ async function remove(s: Subscription) {
               </template><template v-else>
                 pausiert oder beendet
               </template><span v-if="s.endDate"> · bis {{ day(s.endDate) }}</span>
+            </p>
+            <p v-if="s.maintenance" class="text-xs text-muted">
+              In der App: {{ appText(contractState(s)) }}
             </p>
           </div>
           <div class="flex gap-2">
@@ -109,6 +134,31 @@ async function remove(s: Subscription) {
           </div>
         </li>
       </ul>
+    </UCard>
+
+    <UCard v-if="data.variableSync && (data.variable || data.subscriptions.some(s => s.maintenance))">
+      <template #header>
+        <h2 class="font-semibold text-highlighted">
+          Wartungsliste in GitHub
+        </h2>
+      </template>
+      <p class="text-sm text-muted">
+        Nur Kompanie-Apps in dieser Liste (Variable KOMPANIE_WARTUNG im Kern-Repo) bekommen neue Versionen, solange ihr Datum nicht vorbei ist.
+        Das Cockpit trägt jeden Wartungsvertrag hier ein; Zeilen ohne Vertrag im ERP bleiben, wie sie sind.
+        Eine Kompanie-App, die in der Liste fehlt, bekommt keine Updates mehr.
+      </p>
+      <UAlert v-if="data.variable?.error" color="error" variant="subtle" :title="data.variable.error" class="mt-3" role="alert" />
+      <ul v-if="listed.length > 0" class="mt-3 text-sm">
+        <li v-for="entry in listed" :key="entry.repo">
+          {{ entry.repo }} · {{ entry.until === 'unbefristet' ? 'unbefristet' : day(entry.until) }}
+        </li>
+      </ul>
+      <p v-else class="mt-3 text-sm text-muted">
+        Noch nicht geschrieben.
+      </p>
+      <p v-if="data.variable?.syncedAt" class="mt-2 text-xs text-muted">
+        Zuletzt abgeglichen {{ time(data.variable.syncedAt) }}
+      </p>
     </UCard>
 
     <UCard id="subscription-form">
@@ -143,10 +193,17 @@ async function remove(s: Subscription) {
           <UTextarea v-model="form.note" :rows="2" :maxlength="2000" autoresize class="w-full" />
         </UFormField>
         <USwitch v-model="form.active" label="Aktiv" />
+        <USwitch v-model="form.maintenance" label="Wartungsvertrag einer Kompanie-App" description="Projekt = Repo der Kompanie-App. Die App zeigt ihren Admins Verlängerung oder Ablauf, und nur mit laufender Wartung bekommt sie neue Versionen." />
+        <template v-if="form.maintenance">
+          <USwitch v-model="form.renews" label="Verlängert sich automatisch" description="Aus: Es entstehen keine weiteren Rechnungen, und die Wartung endet mit dem zuletzt berechneten Zeitraum." />
+          <p v-if="preview" class="text-sm">
+            In der App: {{ preview }}
+          </p>
+        </template>
         <h3 class="font-medium text-highlighted">
           Positionen
         </h3>
-        <ErpLines v-model="form.lines" :catalog="data.catalog" :small-business="data.smallBusiness" />
+        <ErpLines v-model="form.lines" :catalog="data.catalog" :small-business="data.smallBusiness" @picked="picked" />
         <div class="flex gap-2">
           <UButton type="submit" :loading="busy === 'save'">
             {{ editId !== null ? 'Speichern' : 'Anlegen' }}

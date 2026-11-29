@@ -19,7 +19,7 @@ const SETTINGS_COLUMNS = `name, contact_name AS contactName, street, postcode, c
 const CUSTOMER_COLUMNS = `id, kind, name, contact_name AS contactName, street, postcode, city, country, language, email,
   vat_id AS vatId, project_id AS projectId, note, archived_at IS NOT NULL AS archived`
 
-const CATALOG_COLUMNS = `id, name, description, unit, unit_price_cents AS unitPriceCents, vat_rate AS vatRate, archived_at IS NOT NULL AS archived`
+const CATALOG_COLUMNS = `id, name, description, unit, unit_price_cents AS unitPriceCents, vat_rate AS vatRate, interval_months AS intervalMonths, archived_at IS NOT NULL AS archived`
 
 /** TINYINT and IS NOT NULL come back as 0/1; the API answers true/false. */
 function bool<T extends object>(row: T, ...keys: (keyof T)[]): T {
@@ -130,13 +130,13 @@ export class MasterData {
   }
 
   async addCatalogItem(c: CatalogInput, now: string): Promise<number> {
-    return (await exec(this.db, 'INSERT INTO catalog_items (name, description, unit, unit_price_cents, vat_rate, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [c.name, c.description, c.unit, c.unitPriceCents, c.vatRate, now])).insertId
+    return (await exec(this.db, 'INSERT INTO catalog_items (name, description, unit, unit_price_cents, vat_rate, interval_months, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [c.name, c.description, c.unit, c.unitPriceCents, c.vatRate, c.intervalMonths, now])).insertId
   }
 
   async updateCatalogItem(id: number, c: CatalogInput): Promise<void> {
-    await exec(this.db, 'UPDATE catalog_items SET name = ?, description = ?, unit = ?, unit_price_cents = ?, vat_rate = ? WHERE id = ?',
-      [c.name, c.description, c.unit, c.unitPriceCents, c.vatRate, id])
+    await exec(this.db, 'UPDATE catalog_items SET name = ?, description = ?, unit = ?, unit_price_cents = ?, vat_rate = ?, interval_months = ? WHERE id = ?',
+      [c.name, c.description, c.unit, c.unitPriceCents, c.vatRate, c.intervalMonths, id])
   }
 
   async archiveCatalogItem(id: number, archived: boolean, now: string): Promise<boolean> {

@@ -119,6 +119,33 @@ describe('receiver', () => {
     expect(await post('/', heartbeat({ installation: 'e'.repeat(32), kompanie: `${ORG}/kompanie-b`, key: SECRET }))).toEqual([201, ''])
   })
 
+  it('answers with the signed maintenance contract of the company', async () => {
+    const id = '9'.repeat(32)
+    const secret = 'd'.repeat(64)
+    await sql(`INSERT INTO projects (id, full_name, owner, name, html_url, is_private, is_archived, is_fork, default_branch, synced_at) VALUES (2, '${ORG}/kompanie-c', '${ORG}', 'kompanie-c', 'https://github.com/${ORG}/kompanie-c', 0, 0, 0, 'main', UTC_TIMESTAMP())`)
+    const send = async (payload: Record<string, unknown>) => {
+      const body = JSON.stringify(payload)
+      const response = await fetch(`${BASE}/_receiver/`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-kompanie-signature': signature(body, secret) } })
+      const text = await response.text()
+      // The app checks the answer with its own secret before trusting it.
+      expect(response.headers.get('x-cockpit-signature')).toBe(signature(text, secret))
+      return JSON.parse(text) as Record<string, unknown>
+    }
+    const first = heartbeat({ installation: id, kompanie: `${ORG}/kompanie-c`, key: secret })
+    expect(await send(first)).toEqual({ ok: true, nonce: first.nonce, maintenance: null })
+
+    await sql(`INSERT INTO customers (id, kind, name, street, postcode, city, country, created_at) VALUES (9, 'business', 'Kompanie C', 'Weg 1', '40668', 'Meerbusch', 'DE', UTC_TIMESTAMP())`)
+    await sql(`INSERT INTO subscriptions (id, customer_id, project_id, name, interval_months, next_date, end_date, note, active, maintenance, renews, created_at, updated_at)
+      VALUES (4, 9, 2, 'Wartung', 12, '2027-01-01', NULL, NULL, 1, 1, 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())`)
+    await sql(`INSERT INTO subscription_lines (subscription_id, position, name, quantity_milli, unit, unit_price_cents, vat_rate, discount_bp) VALUES (4, 1, 'Wartung jährlich', 1000, 'LS', 12000, 0, 0)`)
+    const second = heartbeat({ installation: id, kompanie: `${ORG}/kompanie-c` })
+    expect(await send(second)).toEqual({
+      ok: true, nonce: second.nonce, maintenance: { until: '2026-12-31', renewal: { date: '2027-01-01', months: 12, amountCents: 12000, currency: 'EUR' } },
+    })
+    await sql('UPDATE subscriptions SET renews = 0 WHERE id = 4')
+    expect((await send(heartbeat({ installation: id, kompanie: `${ORG}/kompanie-c` }))).maintenance).toEqual({ until: '2026-12-31', renewal: null })
+  })
+
   it('accepts format 1 unsigned', async () => {
     const report = { format: 1, kompanie: `${ORG}/kompanie-alt`, version: '1.3.0.0', variant: 'wordpress', php: '8.2', database: 'mysql', updateCheckOk: true, sent: now() - 60 }
     const response = await fetch(`${BASE}/_receiver/`, { method: 'POST', body: JSON.stringify(report) })

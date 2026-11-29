@@ -4,5 +4,5 @@ import { SubscriptionRepository } from '../../../lib/erp/subscriptions'
 export default defineEventHandler(async (event) => {
   await requireUser(event)
   if (!await new SubscriptionRepository(useErp(event).pool).delete(idParam(event))) refuse('Der Eintrag existiert nicht mehr.')
-  return { message: 'Gelöscht. Bereits erstellte Rechnungen bleiben.' }
+  return { message: `Gelöscht. Bereits erstellte Rechnungen bleiben.${await syncMaintenanceNow(event)}` }
 })
