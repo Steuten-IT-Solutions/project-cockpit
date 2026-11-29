@@ -543,4 +543,27 @@ describe('ERP', () => {
     expect((await hits('KI-Dienst AI-1'))[0]).toMatchObject({ kind: 'incoming' })
     expect((await fetch(`${BASE}/api/erp/search?q=kunde`)).status).toBe(401)
   })
+  it('takes receipts captured on the phone without a network', async () => {
+    const offline = (data: Buffer, name: string) => {
+      const form = new FormData()
+      form.append('file', new Blob([data], { type: 'image/jpeg' }), name)
+      form.append('note', 'Tanken Shell')
+      form.append('capturedAt', new Date(Date.now() - 3_600_000).toISOString())
+      return upload('/api/erp/incoming/offline', form)
+    }
+    const photo = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]), Buffer.from(`offline ${Date.now()}`)])
+    const first = await offline(photo, 'beleg-2026-11-29-1930.jpg')
+    expect(first).toMatchObject({ status: 200, json: { result: 'new' } })
+    const waiting = (await client.json<{ mailFiles: IncomingMailFile[] }>('/api/erp/incoming')).mailFiles.find(m => m.fileName === 'beleg-2026-11-29-1930.jpg')
+    expect(waiting).toMatchObject({ sender: 'Offline erfasst', subject: 'Tanken Shell', fileType: 'image/jpeg' })
+    // Sent again (the answer got lost on the way): stored only once.
+    expect((await offline(photo, 'beleg-2026-11-29-1930.jpg')).json.result).toBe('known')
+    expect((await client.json<{ mailFiles: IncomingMailFile[] }>('/api/erp/incoming')).mailFiles.filter(m => m.fileName === 'beleg-2026-11-29-1930.jpg')).toHaveLength(1)
+    // Anything but a photo or a PDF is refused with a reason the phone shows.
+    const gif = await offline(Buffer.from('GIF89a'), 'bild.gif')
+    expect(gif.status).toBe(422)
+    expect(gif.json.statusMessage).toContain('Foto')
+    expect((await fetch(`${BASE}/api/erp/incoming/offline`, { method: 'POST', body: new FormData() })).status).toBe(403)
+    expect((await send('POST', `/api/erp/incoming/mail/${waiting!.id}/ignore`)).status).toBe(200)
+  })
 })

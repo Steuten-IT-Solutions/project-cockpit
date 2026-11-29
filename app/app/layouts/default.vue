@@ -123,6 +123,7 @@ async function logout() {
         </header>
 
         <main class="mx-auto max-w-6xl px-4 pb-28 pt-6 lg:pb-10">
+          <OfflineSync />
           <slot />
         </main>
       </div>

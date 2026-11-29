@@ -120,6 +120,18 @@ export default defineNuxtConfig({
     '/erp/catalog': { redirect: '/erp/articles' },
     // The ERP's overview became the start page "/" when the ERP turned into the main application.
     '/erp': { redirect: '/' },
+    // The offline page (public/offline.html), kept on the device by the service worker. It is a
+    // static file, and nuxt-security sets its policy only on pages Nuxt renders, so it gets its
+    // own strict one here: its single script and style file by address, nothing inline, nothing
+    // from other hosts. The kept copy on the device carries the same header.
+    '/offline.html': {
+      headers: {
+        'X-Robots-Tag': 'noindex, nofollow',
+        'Cache-Control': 'no-store',
+        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+          + "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'",
+      },
+    },
     // Bug reports carry a screenshot of up to 2 MB as base64 (the receiver checks its own limits).
     '/_receiver/**': { security: { requestSizeLimiter: { maxRequestSizeInBytes: 3_100_000, maxUploadFileRequestInBytes: 3_100_000 } } },
   },

@@ -238,7 +238,7 @@ const STATUS: Record<string, { label: string, color: 'info' | 'success' | 'neutr
         </div>
       </template>
       <p class="mb-2 text-xs text-muted">
-        E-Mails an {{ data.mailbox ?? 'das Postfach' }} werden alle 15 Minuten abgerufen. E-Rechnungen werden sofort erfasst; andere PDFs und Fotos warten hier, bis du sie erfasst oder ignorierst.
+        E-Mails an {{ data.mailbox ?? 'das Postfach' }} werden alle 15 Minuten abgerufen. E-Rechnungen werden sofort erfasst; andere PDFs und Fotos warten hier, bis du sie erfasst oder ignorierst. Ohne Netz auf dem Handy erfasste Belege landen ebenfalls hier.
       </p>
       <p v-if="data.mailFiles.length === 0" class="text-sm text-muted">
         Nichts zu erfassen.

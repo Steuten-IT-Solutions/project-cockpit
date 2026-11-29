@@ -1,0 +1,70 @@
+/* Style of public/offline.html. Plain CSS on purpose: the page must work without the app. */
+:root {
+  --bg: #f4f6f7;
+  --card: #ffffff;
+  --text: #111618;
+  --muted: #5b6670;
+  --border: #d8dee2;
+  --primary: #1f6f8b;
+  --primary-text: #ffffff;
+  --problem: #b42318;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111618;
+    --card: #1a2124;
+    --text: #e8ecee;
+    --muted: #9aa6ad;
+    --border: #2c363b;
+    --primary: #4fa3c2;
+    --primary-text: #0b1214;
+    --problem: #f97066;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 36rem; margin: 0 auto; padding: 1.25rem 1rem 3rem; display: grid; gap: 1rem; }
+.brand { display: flex; align-items: center; gap: .75rem; font-weight: 600; }
+.brand img { border-radius: .5rem; background: #e6eaec; padding: .25rem; }
+.brand small { display: block; font-weight: 400; color: var(--muted); }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: .75rem; padding: 1rem; }
+h1, h2 { margin: 0 0 .5rem; line-height: 1.25; }
+h1 { font-size: 1.375rem; }
+h2 { font-size: 1.125rem; }
+p { margin: 0 0 .75rem; }
+.muted, .chosen, #list small { color: var(--muted); font-size: .875rem; }
+.problem { color: var(--problem); font-size: .875rem; }
+.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  min-height: 2.75rem; padding: .5rem 1rem; border-radius: .5rem;
+  border: 1px solid var(--border); background: transparent; color: var(--text);
+  font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
+}
+.button.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
+.button:disabled { opacity: .5; cursor: default; }
+.button.small { min-height: 2.25rem; padding: .25rem .75rem; font-size: .875rem; font-weight: 500; }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-bottom: .75rem; }
+/* The real file inputs stay usable (also by keyboard) but invisible inside their label. */
+.choices input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.choices label { position: relative; }
+.choices label:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.field { display: grid; gap: .25rem; margin-bottom: .75rem; font-size: .875rem; color: var(--muted); }
+.field input {
+  min-height: 2.75rem; padding: .5rem .75rem; border-radius: .5rem;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit;
+}
+#save { width: 100%; }
+#list { list-style: none; margin: 0; padding: 0; }
+#list li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .625rem 0; border-top: 1px solid var(--border); }
+#list li:first-child { border-top: 0; }
+#list li > div { min-width: 0; }
+#list strong { display: block; overflow-wrap: anywhere; font-weight: 500; }
+[hidden] { display: none !important; }
+#status { margin: .75rem 0 0; }
+#status:empty { display: none; }

@@ -1,5 +1,92 @@
-// Service worker of the cockpit: only for web push. Pushes carry no payload; the details are
-// behind the login on the page "Warnungen".
+// Service worker of the cockpit: web push and the offline page.
+//
+// Offline page: the worker keeps public/offline.html with its script, style and logo on the
+// device. When a page cannot be loaded because there is no network, that page appears instead
+// of the browser's error page; on it, receipts can be photographed and kept on the device until
+// the app sends them (app/components/OfflineSync.vue). Nothing else is kept: pages and data of
+// the cockpit always come from the server and are never stored on the device.
+//
+// Change OFFLINE_CACHE (v1, v2, ...) whenever one of OFFLINE_FILES changes: browsers install a
+// new worker only when this file changes, and only then fetch the files again.
+var OFFLINE_CACHE = 'cockpit-offline-v1';
+var OFFLINE_PAGE = '/offline.html';
+var OFFLINE_FILES = [OFFLINE_PAGE, '/offline.js', '/offline.css', '/logo-s.svg'];
+
+self.addEventListener('install', function (event) {
+  event.waitUntil(
+    caches
+      .open(OFFLINE_CACHE)
+      .then(function (cache) {
+        // "reload": past the browser's HTTP cache, so the files match this worker.
+        return cache.addAll(
+          OFFLINE_FILES.map(function (url) {
+            return new Request(url, { cache: 'reload' });
+          })
+        );
+      })
+      .then(function () {
+        return self.skipWaiting();
+      })
+  );
+});
+
+self.addEventListener('activate', function (event) {
+  event.waitUntil(
+    caches
+      .keys()
+      .then(function (keys) {
+        return Promise.all(
+          keys
+            .filter(function (key) {
+              return key.indexOf('cockpit-offline-') === 0 && key !== OFFLINE_CACHE;
+            })
+            .map(function (key) {
+              return caches.delete(key);
+            })
+        );
+      })
+      .then(function () {
+        // Lets the browser start loading a page while the worker starts up, so pages do not
+        // load slower because of the worker.
+        return self.registration.navigationPreload ? self.registration.navigationPreload.enable() : undefined;
+      })
+      .then(function () {
+        return self.clients.claim();
+      })
+  );
+});
+
+self.addEventListener('fetch', function (event) {
+  var request = event.request;
+  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+
+  // Pages: always from the network. Only when that fails (no network, not an error answer of
+  // the server) the kept offline page is shown, under the address that was asked for.
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      Promise.resolve(event.preloadResponse)
+        .then(function (preloaded) {
+          return preloaded || fetch(request);
+        })
+        .catch(function () {
+          return caches.match(OFFLINE_PAGE, { cacheName: OFFLINE_CACHE });
+        })
+    );
+    return;
+  }
+
+  // The offline page's own files: from the network if possible, else the kept copy.
+  if (OFFLINE_FILES.indexOf(new URL(request.url).pathname) !== -1) {
+    event.respondWith(
+      fetch(request).catch(function () {
+        return caches.match(request, { cacheName: OFFLINE_CACHE, ignoreSearch: true });
+      })
+    );
+  }
+  // Everything else (API, app files): untouched, straight to the network.
+});
+
+// Web push. Pushes carry no payload; the details are behind the login on the page "Warnungen".
 self.addEventListener('push', function (event) {
   event.waitUntil(
     self.registration.showNotification('Cockpit', {
