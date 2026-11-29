@@ -253,8 +253,9 @@ h1, h2, h3 { line-height: 1.15; letter-spacing: -0.025em; }
   box-shadow: 0 0 0 1px rgb(255 255 255 / 14%), 0 40px 80px rgb(0 0 0 / 55%), inset 0 1px 0 rgb(255 255 255 / 20%);
 }
 .phone img { display: block; border-radius: 27px; pointer-events: none; user-select: none; }
-/* Touch: a horizontal swipe drags a phone, a vertical one still scrolls the page. */
-.phone { cursor: grab; touch-action: pan-y; -webkit-user-drag: none; -webkit-tap-highlight-color: transparent; transition: box-shadow 0.3s var(--ease), opacity 0.5s var(--ease), scale 0.6s var(--ease); }
+/* Touch: every swipe on a phone drags it (the page scrolls when swiping beside the phones);
+   a long press does not open the link preview. */
+.phone { cursor: grab; touch-action: none; -webkit-touch-callout: none; -webkit-user-drag: none; -webkit-tap-highlight-color: transparent; transition: box-shadow 0.3s var(--ease), opacity 0.5s var(--ease), scale 0.6s var(--ease); }
 .phone:hover { box-shadow: 0 0 0 1px rgb(255 255 255 / 30%), 0 40px 80px rgb(0 0 0 / 55%), inset 0 1px 0 rgb(255 255 255 / 20%); }
 .phone:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; z-index: 20; }
 .phone.is-dragging { cursor: grabbing; }
