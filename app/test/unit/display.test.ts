@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { costFromForm, costToForm, costTotals, money, parseAmount } from '../../shared/lib/costs'
+import { money, parseAmount } from '../../shared/lib/costs'
 import { age, localTime, versionCompare } from '../../shared/lib/format'
 import { ciBadge, vercelBadge } from '../../shared/lib/projects'
 import { releaseSummary } from '../../shared/lib/releases'
@@ -20,7 +20,7 @@ describe('versionCompare matches PHP version_compare()', () => {
   })
 })
 
-describe('costs like src/Costs/Cost.php', () => {
+describe('amounts like src/Costs/Cost.php', () => {
   const amounts: [string, number | null][] = [
     ['12,99', 1299], ['12.99', 1299], ['1.200,50', 120050], ['1200', 120000], ['1 200', 120000], ['12,9', 1290],
     ['abc', null], ['12,999', null], ['1.2.3', null], ['9999999', 999999900], ['10000000', null],
@@ -35,22 +35,6 @@ describe('costs like src/Costs/Cost.php', () => {
   ]
   it.each(monies)('money(%s, %s)', (cents, currency, expected) => {
     expect(money(cents, currency)).toBe(expected)
-  })
-
-  it('validates the form and converts it back', () => {
-    expect(costFromForm({ name: '', amount: '1' }, [])).toBe('Bitte einen Namen eingeben.')
-    expect(costFromForm({ name: 'Server', amount: '1', currency: 'EUR', interval: 'month', project: '7' }, [1])).toBe('Unbekanntes Projekt.')
-    const cost = costFromForm({ name: ' Strato\tVPS ', provider: '', amount: '1.200,50', currency: 'EUR', interval: 'year', project: '1', note: '' }, [1])
-    expect(cost).toEqual({ name: 'Strato VPS', provider: null, amountCents: 120050, currency: 'EUR', billingInterval: 'year', projectId: 1, note: null })
-    expect(costToForm(cost as Exclude<typeof cost, string>).amount).toBe('1200,50')
-  })
-
-  it('totals per currency', () => {
-    expect(costTotals([
-      { amountCents: 1200, currency: 'EUR', billingInterval: 'month' },
-      { amountCents: 12000, currency: 'EUR', billingInterval: 'year' },
-      { amountCents: 500, currency: 'USD', billingInterval: 'month' },
-    ])).toEqual({ EUR: { month: 2200, year: 26400 }, USD: { month: 500, year: 6000 } })
   })
 })
 

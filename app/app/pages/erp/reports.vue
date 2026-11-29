@@ -8,6 +8,7 @@ interface Report {
   months: { month: number, invoiced: number, received: number, expensesPaid: number, expensesInvoiced: number }[]
   customers: { name: string, net: number }[]
   projects: { name: string, revenue: number, expenses: number }[]
+  expensesGross: boolean
   categories: { category: string, gross: number }[]
   totals: { invoicedNet: number, invoicedTax: number, received: number, expensesPaid: number, expensesInvoiced: number, paymentDifferences: number, openReceivables: number, openPayables: number }
   smallBusiness: { previousYearReceived: number, currentYearReceived: number, limits: { previousYear: number, currentYear: number } }
@@ -168,7 +169,7 @@ const sb = computed(() => data.value?.report.smallBusiness)
         <UCard>
           <template #header>
             <h2 class="font-semibold text-highlighted">
-              Nach Projekt (netto)
+              Nach Projekt
             </h2>
           </template>
           <p v-if="data.report.projects.length === 0" class="text-sm text-muted">
@@ -179,6 +180,9 @@ const sb = computed(() => data.value?.report.smallBusiness)
               <span>{{ p.name }}</span><span>{{ euro(p.revenue) }} Umsatz · {{ euro(p.expenses) }} Ausgaben</span>
             </li>
           </ul>
+          <p v-if="data.report.projects.length > 0" class="mt-2 text-xs text-muted">
+            Umsatz netto, Ausgaben {{ data.report.expensesGross ? 'brutto (als Kleinunternehmer ohne Vorsteuerabzug)' : 'netto' }}.
+          </p>
         </UCard>
         <UCard>
           <template #header>

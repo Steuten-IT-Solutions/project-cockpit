@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ProjectPage } from '#shared/types/cockpit'
-import { INTERVALS, money } from '#shared/lib/costs'
+import { euro } from '#shared/lib/erp'
+import { RECURRING_INTERVALS } from '#shared/lib/expenses'
 import { ciBadge, projectLinks, siteUrl, vercelBadge } from '#shared/lib/projects'
 import { alertLabel, light, LIGHT_LABELS, newerRelease, reportProblems, variantLabel } from '#shared/lib/status'
 
@@ -179,13 +180,14 @@ async function toggleHidden() {
               </p>
             </dd>
           </div>
-          <div v-if="data.costs.length > 0">
+          <div v-if="data.costs.yearCents !== 0 || data.costs.recurring.length > 0">
             <dt class="text-muted">
               Kosten
             </dt>
             <dd>
-              <p v-for="c in data.costs" :key="c.id">
-                {{ c.name }}: {{ money(c.amountCents, c.currency) }} {{ INTERVALS[c.billingInterval] ?? '' }}
+              <p>{{ euro(data.costs.yearCents) }} im Jahr {{ data.costs.year }} (aus Eingangsrechnungen)</p>
+              <p v-for="c in data.costs.recurring" :key="c.supplierName" class="text-xs text-muted">
+                {{ c.supplierName }}: ca. {{ euro(c.monthlyCents) }} pro Monat, {{ RECURRING_INTERVALS[c.intervalMonths] }}<span v-if="c.missing" class="text-error"> · Rechnung fehlt</span>
               </p>
               <NuxtLink to="/costs" class="text-xs text-primary hover:underline">Alle Kosten</NuxtLink>
             </dd>

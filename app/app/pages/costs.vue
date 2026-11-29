@@ -1,85 +1,49 @@
 <script setup lang="ts">
-import type { Cost } from '#shared/types/cockpit'
-import { type Charge, CHARGE_CATEGORIES, chargeSummary, type CostForm, costToForm, costTotals, CURRENCIES, INTERVALS, money, moneyList } from '#shared/lib/costs'
+import { type Charge, CHARGE_CATEGORIES, chargeSummary, moneyList } from '#shared/lib/costs'
+import { day as dateText, euro, INCOMING_CATEGORIES } from '#shared/lib/erp'
+import { type ExpenseSummary, RECURRING_INTERVALS, type RecurringCost } from '#shared/lib/expenses'
 
-// Fixed costs entered by hand and the month's Vercel charges (PHP: templates/costs.php).
+// Costs from the incoming invoices: nothing is entered here any more. The page sums a
+// year's invoices (by month, category, supplier and project), lists the costs that come
+// back regularly (recognized from the invoice dates, shared/lib/expenses.ts), and shows
+// the Vercel charges of the running month, which have no invoice yet.
+
 useHead({ title: 'Kosten · Cockpit' })
 
 interface CostsPage {
-  costs: Cost[]
-  projects: { id: number, name: string }[]
+  year: number
+  currentYear: number
+  today: string
+  smallBusiness: boolean
+  summary: ExpenseSummary
+  recurring: RecurringCost[]
   vercelConfigured: boolean
   billing: { periodFrom: string | null, periodTo: string | null, syncedAt: string | null, error: string | null, errorAt: string | null } | null
   charges: Charge[]
 }
 
-const notice = useNotice()
 const { time } = useFormat()
-const { data, refresh } = await useFetch<CostsPage>('/api/costs')
-
-const totals = computed(() => costTotals(data.value?.costs ?? []))
-const charges = computed(() => chargeSummary(data.value?.charges ?? []))
-
-const empty = (): CostForm => ({ name: '', provider: '', amount: '', currency: 'EUR', interval: 'month', project: '', note: '' })
-const form = reactive<CostForm>(empty())
-const editId = ref<number | null>(null)
-const error = ref<string | null>(null)
-const saving = ref(false)
-
-const currencyItems = Object.keys(CURRENCIES)
-const intervalItems = Object.entries(INTERVALS).map(([value, label]) => ({ value, label }))
-// The select needs a non-empty value for "none"; it is mapped back to '' below.
-const NO_PROJECT = 'none'
-const projectItems = computed(() => [{ value: NO_PROJECT, label: '– keins –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
-const project = computed({
-  get: () => (form.project === '' ? NO_PROJECT : form.project),
-  set: (v: string) => { form.project = v === NO_PROJECT ? '' : v },
+const year = ref<number | null>(null)
+const { data } = await useFetch<CostsPage>('/api/costs', { query: computed(() => (year.value === null ? {} : { year: year.value })) })
+const yearItems = computed(() => {
+  const current = data.value?.currentYear ?? new Date().getFullYear()
+  return Array.from({ length: 6 }, (_, i) => current - i)
 })
-
-function edit(cost: Cost) {
-  Object.assign(form, costToForm(cost))
-  editId.value = cost.id
-  error.value = null
-  document.getElementById('cost-form')?.scrollIntoView({ behavior: 'smooth' })
-}
-
-function cancel() {
-  Object.assign(form, empty())
-  editId.value = null
-  error.value = null
-}
-
-async function save() {
-  saving.value = true
-  error.value = null
-  try {
-    const result = editId.value === null
-      ? await cockpitSend<{ message: string }>('POST', '/api/costs', { ...form })
-      : await cockpitSend<{ message: string }>('PUT', `/api/costs/${editId.value}`, { ...form })
-    notice.ok(result.message)
-    cancel()
-    await refresh()
-  }
-  catch (e) {
-    // Validation errors stay next to the form, with what was entered.
-    error.value = errorMessage(e)
-  }
-  finally {
-    saving.value = false
-  }
-}
-
-async function remove(cost: Cost) {
-  try {
-    const result = await cockpitSend<{ message: string }>('DELETE', `/api/costs/${cost.id}`)
-    notice.ok(result.message)
-    if (editId.value === cost.id) cancel()
-  }
-  catch (e) {
-    notice.fail(e)
-  }
-  await refresh()
-}
+const selectedYear = computed({
+  get: () => data.value?.year ?? data.value?.currentYear ?? new Date().getFullYear(),
+  set: (v: number) => { year.value = v },
+})
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
+const charges = computed(() => chargeSummary(data.value?.charges ?? []))
+const monthly = computed(() => (data.value?.recurring ?? []).reduce((sum, c) => sum + c.monthlyCents, 0))
+const missing = computed(() => (data.value?.recurring ?? []).filter(c => c.missing))
+// In the running year the months so far; a past year has all twelve.
+const shownMonths = computed(() => {
+  if (!data.value) return []
+  const last = data.value.year === data.value.currentYear ? Number(data.value.today.slice(5, 7)) : 12
+  return data.value.summary.months.slice(0, last).map((cents, i) => ({ name: MONTHS[i]!, cents }))
+})
+const basis = computed(() => (data.value?.smallBusiness ?? true ? 'brutto' : 'netto'))
 
 /** '2026-11-01' → '01.11.2026'; with `before`, the day before (Vercel's period end is exclusive). */
 function day(value: string | null, before = false): string {
@@ -92,101 +56,156 @@ function day(value: string | null, before = false): string {
 
 <template>
   <div v-if="data" class="space-y-6">
-    <PageTitle>
-      Kosten
-    </PageTitle>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <PageTitle>
+        Kosten {{ data.year }}
+      </PageTitle>
+      <USelect v-model="selectedYear" :items="yearItems" class="w-28" aria-label="Jahr" />
+    </div>
+
+    <div class="grid gap-4 sm:grid-cols-3">
+      <UCard>
+        <p class="text-sm text-muted">
+          Kosten {{ data.year }} ({{ basis }})
+        </p>
+        <p class="text-2xl font-semibold text-highlighted">
+          {{ euro(data.summary.total) }}
+        </p>
+      </UCard>
+      <UCard>
+        <p class="text-sm text-muted">
+          Laufende Kosten pro Monat (geschätzt)
+        </p>
+        <p class="text-2xl font-semibold text-highlighted">
+          {{ euro(monthly) }}
+        </p>
+        <p class="mt-1 text-xs text-muted">
+          {{ euro(monthly * 12) }} pro Jahr
+        </p>
+      </UCard>
+      <UCard>
+        <p class="text-sm text-muted">
+          Erwartete Rechnungen, die fehlen
+        </p>
+        <p class="text-2xl font-semibold" :class="missing.length > 0 ? 'text-error' : 'text-highlighted'">
+          {{ missing.length }}
+        </p>
+        <p v-if="missing.length > 0" class="mt-1 text-xs text-muted">
+          {{ missing.map(c => c.supplierName).join(', ') }}
+        </p>
+      </UCard>
+    </div>
+    <p class="text-xs text-muted">
+      Alle Kosten kommen aus den <NuxtLink to="/erp/incoming" class="text-primary hover:underline">Eingangsrechnungen</NuxtLink>, gezählt nach Rechnungsdatum.
+      <template v-if="data.smallBusiness">
+        Als Kleinunternehmer kannst du keine Vorsteuer abziehen, deshalb zählt der Bruttobetrag.
+      </template>
+      Weicht die Abbuchung von der Rechnung ab, zählt die Abbuchung. Gutschriften ziehen ab.
+    </p>
+
+    <UCard>
+      <template #header>
+        <h2 class="font-semibold text-highlighted">
+          Wiederkehrende Kosten
+        </h2>
+      </template>
+      <p v-if="data.recurring.length === 0" class="text-sm text-muted">
+        Noch keine erkannt. Ein Lieferant gilt als wiederkehrend, sobald mindestens zwei Rechnungen im gleichen Abstand da sind (monatlich, vierteljährlich, halbjährlich oder jährlich).
+      </p>
+      <ul v-else class="divide-y divide-default">
+        <li v-for="c in data.recurring" :key="c.supplierId" class="flex flex-wrap items-start justify-between gap-2 py-2 text-sm">
+          <div>
+            <NuxtLink :to="`/erp/supplier?id=${c.supplierId}`" class="font-semibold hover:underline">
+              {{ c.supplierName }}
+            </NuxtLink>
+            <span class="ml-1 text-muted">{{ euro(c.amountCents) }} {{ RECURRING_INTERVALS[c.intervalMonths] }}</span>
+            <p class="text-xs text-muted">
+              {{ [INCOMING_CATEGORIES[c.category] ?? c.category, c.projects.length > 0 ? c.projects.map(p => p.name).join(', ') : null, `letzte Rechnung ${dateText(c.lastDate)}`].filter(v => v !== null).join(' · ') }}
+            </p>
+            <p class="text-xs" :class="c.missing ? 'text-error' : 'text-muted'">
+              {{ c.missing ? `Rechnung fehlt, erwartet um den ${dateText(c.nextDate)}` : `nächste um den ${dateText(c.nextDate)}` }}
+            </p>
+          </div>
+          <span class="whitespace-nowrap">ca. {{ euro(c.monthlyCents) }} / Monat</span>
+        </li>
+      </ul>
+      <p class="mt-3 text-xs text-muted">
+        Erkannt aus den Rechnungsdaten der letzten zwei Jahre; der Betrag ist der Durchschnitt der letzten Rechnungen. Rechnungen, die unregelmäßig kommen (z. B. aufgeladenes Guthaben), zählen nicht dazu.
+      </p>
+    </UCard>
 
     <div class="grid gap-4 lg:grid-cols-2">
       <UCard>
         <template #header>
           <h2 class="font-semibold text-highlighted">
-            Feste Kosten
+            Nach Monat
           </h2>
         </template>
-        <p v-if="Object.keys(totals).length === 0" class="text-sm text-muted">
-          Noch keine Einträge.
-        </p>
-        <template v-else>
-          <dl class="space-y-1 text-sm">
-            <div v-for="(t, currency) in totals" :key="currency">
-              <dt class="text-muted">
-                Summe {{ currency }}
-              </dt>
-              <dd><strong>{{ money(t.month, String(currency)) }}</strong> pro Monat · {{ money(t.year, String(currency)) }} pro Jahr</dd>
-            </div>
-          </dl>
-          <p v-if="Object.keys(totals).length > 1" class="mt-1 text-xs text-muted">
-            Währungen werden nicht umgerechnet.
-          </p>
-          <ul class="mt-4 divide-y divide-default">
-            <li v-for="c in data.costs" :key="c.id" class="flex flex-wrap items-start justify-between gap-2 py-2">
-              <div class="text-sm">
-                <strong>{{ c.name }}</strong>
-                <span class="ml-1 text-muted">{{ money(c.amountCents, c.currency) }} {{ INTERVALS[c.billingInterval] ?? c.billingInterval }}</span>
-                <p class="text-xs text-muted">
-                  {{ [c.provider, c.projectName !== null ? `Projekt ${c.projectName}` : null, c.note].filter(v => v !== null).join(' · ') }}
-                </p>
-              </div>
-              <div class="flex gap-2">
-                <UButton size="xs" color="neutral" variant="outline" :aria-label="`${c.name} bearbeiten`" @click="edit(c)">
-                  Bearbeiten
-                </UButton>
-                <UButton size="xs" color="neutral" variant="outline" :aria-label="`${c.name} löschen`" @click="remove(c)">
-                  Löschen
-                </UButton>
-              </div>
-            </li>
-          </ul>
-        </template>
+        <ul class="divide-y divide-default text-sm">
+          <li v-for="m in shownMonths" :key="m.name" class="flex justify-between py-1">
+            <span>{{ m.name }}</span><span>{{ euro(m.cents) }}</span>
+          </li>
+        </ul>
       </UCard>
-
-      <UCard id="cost-form">
+      <UCard>
         <template #header>
           <h2 class="font-semibold text-highlighted">
-            {{ editId !== null ? 'Eintrag bearbeiten' : 'Eintrag hinzufügen' }}
+            Nach Kategorie
           </h2>
         </template>
-        <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-4" role="alert" />
-        <form class="space-y-3" @submit.prevent="save">
-          <UFormField label="Name" required>
-            <UInput v-model="form.name" :maxlength="100" placeholder="z. B. Domain steuten-it-solutions.de" class="w-full" />
-          </UFormField>
-          <UFormField label="Anbieter" hint="optional">
-            <UInput v-model="form.provider" :maxlength="100" placeholder="z. B. IONOS" class="w-full" />
-          </UFormField>
-          <div class="grid grid-cols-3 gap-3">
-            <UFormField label="Betrag" required>
-              <UInput v-model="form.amount" inputmode="decimal" placeholder="12,99" class="w-full" />
-            </UFormField>
-            <UFormField label="Währung">
-              <USelect v-model="form.currency" :items="currencyItems" class="w-full" />
-            </UFormField>
-            <UFormField label="Intervall">
-              <USelect v-model="form.interval" :items="intervalItems" class="w-full" />
-            </UFormField>
-          </div>
-          <UFormField label="Projekt" hint="optional">
-            <USelect v-model="project" :items="projectItems" class="w-full" />
-          </UFormField>
-          <UFormField label="Notiz" hint="optional">
-            <UInput v-model="form.note" :maxlength="255" placeholder="z. B. verlängert sich am 1. März" class="w-full" />
-          </UFormField>
-          <div class="flex gap-2">
-            <UButton type="submit" :loading="saving">
-              {{ editId !== null ? 'Speichern' : 'Hinzufügen' }}
-            </UButton>
-            <UButton v-if="editId !== null" color="neutral" variant="ghost" @click="cancel">
-              Abbrechen
-            </UButton>
-          </div>
-        </form>
+        <p v-if="data.summary.byCategory.length === 0" class="text-sm text-muted">
+          Keine Eingangsrechnungen.
+        </p>
+        <ul class="divide-y divide-default text-sm">
+          <li v-for="c in data.summary.byCategory" :key="c.key" class="flex justify-between gap-2 py-1">
+            <span>{{ c.label }}</span><span>{{ euro(c.cents) }}</span>
+          </li>
+        </ul>
+      </UCard>
+      <UCard>
+        <template #header>
+          <h2 class="font-semibold text-highlighted">
+            Nach Lieferant
+          </h2>
+        </template>
+        <p v-if="data.summary.bySupplier.length === 0" class="text-sm text-muted">
+          Keine Eingangsrechnungen.
+        </p>
+        <ul class="divide-y divide-default text-sm">
+          <li v-for="s in data.summary.bySupplier" :key="s.key" class="flex justify-between gap-2 py-1">
+            <NuxtLink :to="`/erp/supplier?id=${s.key}`" class="hover:underline">{{ s.label }}</NuxtLink><span>{{ euro(s.cents) }}</span>
+          </li>
+        </ul>
+      </UCard>
+      <UCard>
+        <template #header>
+          <h2 class="font-semibold text-highlighted">
+            Nach Projekt
+          </h2>
+        </template>
+        <p v-if="data.summary.byProject.length === 0" class="text-sm text-muted">
+          Keine Eingangsrechnungen.
+        </p>
+        <ul class="divide-y divide-default text-sm">
+          <li v-for="p in data.summary.byProject" :key="p.key" class="flex justify-between gap-2 py-1">
+            <NuxtLink v-if="p.key !== ''" :to="`/project?id=${p.key}`" class="hover:underline">{{ p.label }}</NuxtLink>
+            <span v-else>{{ p.label }}</span>
+            <span>{{ euro(p.cents) }}</span>
+          </li>
+        </ul>
+        <p class="mt-2 text-xs text-muted">
+          Rechnungen, die auf mehrere Projekte verteilt sind, zählen mit ihrem Anteil.
+        </p>
       </UCard>
     </div>
 
     <template v-if="data.vercelConfigured">
       <h2 class="text-lg font-semibold text-highlighted">
-        Vercel
+        Vercel im laufenden Monat
       </h2>
+      <p class="-mt-4 text-xs text-muted">
+        Vorschau aus der Abrechnungs-API, solange die Rechnung noch nicht da ist. Gezählt wird erst die Eingangsrechnung.
+      </p>
       <UCard>
         <p v-if="data.billing === null" class="text-sm text-muted">
           Noch kein Abruf. Die Kosten erscheinen nach dem nächsten Lauf der Hintergrundjobs.

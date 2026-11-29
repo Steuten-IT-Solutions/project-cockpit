@@ -413,19 +413,20 @@ describe('ERP', () => {
     const detail = () => client.json<{ invoice: { projectId: number | null, projects: { projectId: number, shareBp: number }[] } }>(`/api/erp/incoming/${id}`)
     expect((await detail()).invoice).toMatchObject({ projectId: 1, projects: [{ projectId: 1, shareBp: 6000 }, { projectId: 2, shareBp: 4000 }] })
 
-    // The evaluation counts 60,01 € for app and 40,00 € for web: the parts add up to the net.
+    // As a small business the evaluation counts the gross 119,01 €: 71,41 € for app and
+    // 47,60 € for web, the parts add up exactly.
     const expenses = async () => (await client.json<{ report: { projects: { name: string, expenses: number }[] } }>(`/api/erp/report?year=${year}`)).report.projects
     const before = await expenses()
     const of = (list: { name: string, expenses: number }[], name: string) => list.find(p => p.name === name)?.expenses ?? 0
-    expect(of(before, 'web')).toBe(4000)
+    expect(of(before, 'web')).toBe(4760)
 
     const base = { number: 'H-1', issueDate: `${year}-03-01`, net: '100,01', tax: '19,00', category: 'hosting', iban: '', note: '' }
     expect((await send('PUT', `/api/erp/incoming/${id}`, { ...base, projects: [{ projectId: '1', share: '70' }, { projectId: '2', share: '20' }] })).json.statusMessage).toContain('100 %')
     expect((await send('PUT', `/api/erp/incoming/${id}`, { ...base, projects: [{ projectId: '2', share: '' }] })).status).toBe(200)
     expect((await detail()).invoice).toMatchObject({ projectId: 2, projects: [{ projectId: 2, shareBp: 10000 }] })
     const after = await expenses()
-    expect(of(after, 'web')).toBe(10001)
-    expect(of(after, 'app')).toBe(of(before, 'app') - 6001)
+    expect(of(after, 'web')).toBe(11901)
+    expect(of(after, 'app')).toBe(of(before, 'app') - 7141)
   })
 
   it('records an incoming invoice in US dollars with the euros paid', async () => {
@@ -466,7 +467,7 @@ describe('ERP', () => {
     const id = created.json.id as number
     const detail = await client.json<{ invoice: Record<string, unknown> }>(`/api/erp/incoming/${id}`)
     expect(detail.invoice).toMatchObject({ kind: 'credit', relatedId: original.id, grossCents: 2380 })
-    expect(await expenses()).toBe(before - 2000)
+    expect(await expenses()).toBe(before - 2380)
     // The original lists it, and cannot become a credit note itself.
     const page = await client.json<{ siblings: { id: number, relatedId: number | null }[] }>(`/api/erp/incoming/${original.id}`)
     expect(page.siblings.find(s => s.id === id)?.relatedId).toBe(original.id)

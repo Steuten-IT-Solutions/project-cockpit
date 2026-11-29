@@ -15,7 +15,7 @@ The user interface is German; code, comments, commits and documentation are Engl
   stable releases of the company app (webhook, live on the dashboard); status
   reports of the company apps (Kompanie-Apps) with history, traffic lights and alerts by
   e-mail and push; bug reports of the company apps as issues in a private repository;
-  costs (entered by hand, plus Vercel's charges of the current month).
+  costs (from the incoming invoices, plus Vercel's charges of the current month).
 
 ## Stack
 
@@ -377,9 +377,15 @@ Setup:
 
 ## Costs (phase 3)
 
-*Kosten* lists costs entered by hand (domains, webspace, subscriptions) with an amount,
-currency (EUR or USD) and interval, optionally linked to a project, and sums them per month
-and per year. Currencies are never converted: a rate would be a guess that goes stale.
+*Kosten* (Nuxt cockpit) is a view of the incoming invoices; nothing is entered there. It sums
+a year by invoice date per month, category, supplier and project (split invoices count with
+their share). A small business (§ 19 UStG, the company setting) counts the gross amount,
+because it cannot deduct input tax; otherwise the net amount. A debit that differed from the
+invoice counts as debited, credit notes subtract. Suppliers whose latest invoices (at least
+two, up to four, of the last 26 months) came at one interval (1, 3, 6 or 12 months) are
+listed as recurring costs with a monthly amount and the next expected invoice, flagged when
+it is late (`app/shared/lib/expenses.ts`). The former hand-entered costs (table `costs`) were
+dropped in migration 0030; the PHP cockpit's costs page no longer works after that.
 
 With a `vercel` section the cron job also reads `GET /v1/billing/charges` (FOCUS 1.3, JSON
 Lines) for the current calendar month (UTC) and shows the charges summed per category,

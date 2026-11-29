@@ -138,18 +138,6 @@ export const statusReportHours = mysqlTable('status_report_hours', {
   received: int('received', { unsigned: true }).notNull(),
 })
 
-export const costs = mysqlTable('costs', {
-  id: int('id', { unsigned: true }).primaryKey().autoincrement(),
-  name: varchar('name', { length: 100 }).notNull(),
-  provider: varchar('provider', { length: 100 }),
-  amountCents: int('amount_cents', { unsigned: true }).notNull(),
-  currency: char('currency', { length: 3 }).notNull(),
-  billingInterval: varchar('billing_interval', { length: 5 }).notNull(),
-  projectId: bigint('project_id', { mode: 'number', unsigned: true }),
-  note: varchar('note', { length: 255 }),
-  createdAt: dt('created_at').notNull(),
-})
-
 export const vercelCharges = mysqlTable('vercel_charges', {
   id: int('id', { unsigned: true }).primaryKey().autoincrement(),
   service: varchar('service', { length: 150 }).notNull(),
