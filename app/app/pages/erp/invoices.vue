@@ -31,9 +31,9 @@ const overdueSum = computed(() => open.value.filter(i => i.state === 'overdue').
 <template>
   <div v-if="data" class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h1 class="text-2xl font-semibold text-highlighted">
+      <PageTitle>
         Rechnungen
-      </h1>
+      </PageTitle>
       <UButton to="/erp/invoice?id=new" icon="i-lucide-plus">
         Neue Rechnung
       </UButton>
@@ -53,23 +53,23 @@ const overdueSum = computed(() => open.value.filter(i => i.state === 'overdue').
       </p>
       <ul v-else class="divide-y divide-default">
         <li v-for="i in list" :id="rowId(i.id)" :key="i.id">
-          <NuxtLink
-            :to="`/erp/invoice?id=${i.id}`" class="flex flex-wrap items-center justify-between gap-2 py-2 hover:bg-elevated/50"
-            :class="last === i.id ? 'bg-primary/10 ring-1 ring-primary/40 rounded-md px-2 -mx-2' : ''" @click="remember(i.id)"
+          <RecordRow
+            :to="`/erp/invoice?id=${i.id}`"
+            :icon="i.state === 'overdue' ? 'i-lucide-alarm-clock' : i.state === 'paid' ? 'i-lucide-circle-check' : i.state === 'draft' ? 'i-lucide-file-pen-line' : 'i-lucide-receipt-text'"
+            :color="INVOICE_STATES[i.state]!.tone"
+            :highlighted="last === i.id"
+            @click="remember(i.id)"
           >
-            <div class="text-sm">
-              <strong>{{ i.number ?? 'Entwurf' }}</strong>
-              <span class="ml-2">{{ i.customerName }}</span>
-              <p class="text-xs text-muted">
-                {{ i.issueDate ? `vom ${day(i.issueDate)}` : `Leistung ${day(i.deliveryDate)}` }}<span v-if="i.dueDate && i.type === '380' && i.state !== 'paid' && i.state !== 'cancelled'"> · fällig {{ day(i.dueDate) }}</span>
-              </p>
-            </div>
-            <div class="flex items-center gap-2 text-sm">
-              <UBadge v-if="i.reminderLevel > 0" color="warning" variant="subtle" :label="REMINDER_LEVELS[i.reminderLevel]" />
-              <UBadge :color="INVOICE_STATES[i.state]!.tone" variant="subtle" :label="INVOICE_STATES[i.state]!.label" />
-              <strong class="w-28 text-right">{{ euro(i.grossCents) }}</strong>
-            </div>
-          </NuxtLink>
+            <strong>{{ i.number ?? 'Entwurf' }}</strong>
+            <span class="ml-2">{{ i.customerName }}</span>
+            <template #detail>
+              {{ i.issueDate ? `vom ${day(i.issueDate)}` : `Leistung ${day(i.deliveryDate)}` }}<span v-if="i.dueDate && i.type === '380' && i.state !== 'paid' && i.state !== 'cancelled'"> · fällig {{ day(i.dueDate) }}</span><span v-if="i.reminderLevel > 0" class="text-warning"> · {{ REMINDER_LEVELS[i.reminderLevel] }}</span>
+            </template>
+            <template #aside>
+              <strong class="tabular-nums">{{ euro(i.grossCents) }}</strong>
+              <UBadge :color="INVOICE_STATES[i.state]!.tone" variant="subtle" size="sm" :label="INVOICE_STATES[i.state]!.label" />
+            </template>
+          </RecordRow>
         </li>
       </ul>
     </UCard>

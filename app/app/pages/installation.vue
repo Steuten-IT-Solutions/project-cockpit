@@ -34,9 +34,9 @@ const sum = (errors: Record<string, number>) => Object.values(errors).reduce((a,
       ← Alle Installationen
     </NuxtLink>
     <div>
-      <h1 class="text-2xl font-semibold text-highlighted">
+      <PageTitle icon="i-lucide-server">
         {{ companyName(data.installation.kompanie) }}
-      </h1>
+      </PageTitle>
       <p class="text-sm text-muted">
         {{ variantLabel(data.installation.variant) }} · Version {{ data.installation.version }} · PHP {{ data.installation.php }} / {{ data.installation.dbDriver }}
         · Installation <code>{{ data.installation.id.slice(0, 8) }}</code>

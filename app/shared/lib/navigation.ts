@@ -70,3 +70,10 @@ export function activeNav(path: string, items: NavItem[] = NAV_GROUPS.flatMap(g 
   }
   return null
 }
+
+/** The icon of the area a page belongs to, e.g. for the page title; null outside the navigation. */
+export function navIcon(path: string): string | null {
+  const items = NAV_GROUPS.flatMap(g => g.items).concat(SETTINGS_ITEM)
+  const to = activeNav(path, items)
+  return items.find(i => i.to === to)?.icon ?? null
+}

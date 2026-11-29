@@ -92,9 +92,9 @@ function day(value: string | null, before = false): string {
 
 <template>
   <div v-if="data" class="space-y-6">
-    <h1 class="text-2xl font-semibold text-highlighted">
+    <PageTitle>
       Kosten
-    </h1>
+    </PageTitle>
 
     <div class="grid gap-4 lg:grid-cols-2">
       <UCard>

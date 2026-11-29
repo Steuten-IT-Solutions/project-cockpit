@@ -58,9 +58,9 @@ async function archive(c: CatalogItem) {
 
 <template>
   <div v-if="data" class="space-y-4">
-    <h1 class="text-2xl font-semibold text-highlighted">
+    <PageTitle>
       Artikel
-    </h1>
+    </PageTitle>
     <div class="grid gap-4 lg:grid-cols-2">
       <UCard>
         <div class="mb-2 flex justify-end">

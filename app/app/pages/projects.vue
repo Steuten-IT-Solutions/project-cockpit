@@ -79,9 +79,9 @@ async function runJobs() {
     <UAlert v-if="flash" color="warning" variant="subtle" :title="flash" />
 
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <h1 class="text-2xl font-semibold text-highlighted">
+      <PageTitle>
         Projekte
-      </h1>
+      </PageTitle>
       <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-refresh-cw" :loading="refreshing" @click="runJobs">
         Jetzt aktualisieren
       </UButton>

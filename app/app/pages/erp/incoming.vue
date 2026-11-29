@@ -223,9 +223,9 @@ const STATUS: Record<string, { label: string, color: 'info' | 'success' | 'neutr
 
 <template>
   <div v-if="data" class="space-y-4">
-    <h1 class="text-2xl font-semibold text-highlighted">
+    <PageTitle>
       Eingangsrechnungen
-    </h1>
+    </PageTitle>
     <UCard v-if="data.mailbox || data.mailFiles.length > 0 || data.ignoredMailFiles.length > 0">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -336,25 +336,28 @@ v-for="f in [['all', 'Alle Arten'], ['invoice', 'Rechnungen'], ['credit', 'Gutsc
         </p>
         <ul v-else class="divide-y divide-default">
           <li v-for="i in list" :id="rowId(i.id)" :key="i.id">
-            <NuxtLink
-              :to="`/erp/incoming-invoice?id=${i.id}`" class="flex flex-wrap items-center justify-between gap-2 py-2 hover:bg-elevated/50"
-              :class="last === i.id ? 'bg-primary/10 ring-1 ring-primary/40 rounded-md px-2 -mx-2' : ''" @click="remember(i.id)"
+            <RecordRow
+              :to="`/erp/incoming-invoice?id=${i.id}`"
+              :icon="i.kind === 'credit' ? 'i-lucide-undo-2' : i.status === 'paid' ? 'i-lucide-circle-check' : i.dueDate && i.status === 'open' && i.dueDate < data.today ? 'i-lucide-alarm-clock' : 'i-lucide-inbox'"
+              :color="i.dueDate && i.status === 'open' && i.dueDate < data.today ? 'error' : STATUS[i.status]!.color"
+              :highlighted="last === i.id"
+              @click="remember(i.id)"
             >
-              <div class="text-sm">
-                <strong>{{ i.supplierName }}</strong> <span class="text-muted">{{ i.number }}</span>
-                <p class="text-xs text-muted">
-                  {{ day(i.issueDate) }} · {{ INCOMING_CATEGORIES[i.category] }}<span v-if="i.dueDate && i.status === 'open'" :class="i.dueDate < data.today ? 'text-error' : ''"> · fällig {{ day(i.dueDate) }}</span>
-                  <span v-if="i.format !== 'other'"> · E-Rechnung</span>
-                  <span v-if="creditsOf.get(i.id)"> · Gutschriften {{ euro(-creditsOf.get(i.id)!) }}</span>
-                  <span v-if="i.kind === 'credit' && i.relatedId !== null"> · zu {{ data.invoices.find(r => r.id === i.relatedId)?.number ?? 'Rechnung' }}</span>
-                </p>
-              </div>
-              <div class="flex items-center gap-2 text-sm">
-                <UBadge v-if="i.kind === 'credit'" color="neutral" variant="outline" label="Gutschrift" />
-                <UBadge :color="STATUS[i.status]!.color" variant="subtle" :label="i.kind === 'credit' && i.status === 'paid' ? 'Erstattet' : STATUS[i.status]!.label" />
-                <strong class="w-24 text-right">{{ euro(signed(i)) }}</strong>
-              </div>
-            </NuxtLink>
+              <strong>{{ i.supplierName }}</strong> <span class="text-muted">{{ i.number }}</span>
+              <template #detail>
+                {{ day(i.issueDate) }} · {{ INCOMING_CATEGORIES[i.category] }}<span v-if="i.dueDate && i.status === 'open'" :class="i.dueDate < data.today ? 'text-error' : ''"> · fällig {{ day(i.dueDate) }}</span>
+                <span v-if="i.format !== 'other'"> · E-Rechnung</span>
+                <span v-if="creditsOf.get(i.id)"> · Gutschriften {{ euro(-creditsOf.get(i.id)!) }}</span>
+                <span v-if="i.kind === 'credit' && i.relatedId !== null"> · zu {{ data.invoices.find(r => r.id === i.relatedId)?.number ?? 'Rechnung' }}</span>
+              </template>
+              <template #aside>
+                <strong class="tabular-nums">{{ euro(signed(i)) }}</strong>
+                <span class="flex gap-1">
+                  <UBadge v-if="i.kind === 'credit'" color="neutral" variant="outline" size="sm" label="Gutschrift" />
+                  <UBadge :color="STATUS[i.status]!.color" variant="subtle" size="sm" :label="i.kind === 'credit' && i.status === 'paid' ? 'Erstattet' : STATUS[i.status]!.label" />
+                </span>
+              </template>
+            </RecordRow>
           </li>
         </ul>
         <p v-if="list.length > 1 && search.kind === 'credit' && !isFiltered(search)" class="mt-2 flex justify-between border-t border-default pt-2 text-sm">
@@ -383,7 +386,7 @@ v-for="f in [['all', 'Alle Arten'], ['invoice', 'Rechnungen'], ['credit', 'Gutsc
           <p class="text-xs text-muted">
             E-Rechnungen (ZUGFeRD-PDF, XRechnung im CII-Format) werden automatisch gelesen. Bei anderen PDFs und Fotos liest das Cockpit den Text und schlägt die Angaben vor.
           </p>
-          <input v-show="!mailFile" ref="fileInput" type="file" accept=".pdf,.xml,application/pdf,application/xml,text/xml,image/png,image/jpeg" class="block w-full text-sm" aria-label="Datei" @change="pickFile">
+          <input v-show="!mailFile" ref="fileInput" type="file" accept=".pdf,.xml,application/pdf,application/xml,text/xml,image/png,image/jpeg" class="block w-full text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-primary/15 file:px-4 file:py-2.5 file:font-medium file:text-primary" aria-label="Datei" @change="pickFile">
           <UFormField label="Kategorie">
             <USelect v-model="form.category" :items="categoryItems" class="w-full" />
           </UFormField>

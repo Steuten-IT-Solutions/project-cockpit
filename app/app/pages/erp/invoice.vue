@@ -193,9 +193,9 @@ const state = computed(() => INVOICE_STATES[invoice.value?.state ?? 'draft']!)
 
     <!-- Draft: edit -->
     <template v-if="invoice === null || invoice.status === 'draft'">
-      <h1 class="text-2xl font-semibold text-highlighted">
+      <PageTitle>
         {{ isNew ? 'Neue Rechnung' : 'Rechnungsentwurf' }}
-      </h1>
+      </PageTitle>
       <UAlert v-if="!data.hasSettings" color="warning" variant="subtle" title="Bitte trage zuerst deine Firmendaten ein." class="max-w-xl">
         <template #description>
           <NuxtLink to="/erp/settings" class="underline">
@@ -271,9 +271,9 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
     <!-- Finalized: show, send, pay, remind, cancel -->
     <template v-else>
       <div class="flex flex-wrap items-center gap-3">
-        <h1 class="text-2xl font-semibold text-highlighted">
+        <PageTitle>
           {{ title }} {{ invoice.number }}
-        </h1>
+        </PageTitle>
         <UBadge :color="state.tone" variant="subtle" :label="state.label" />
         <UBadge v-if="invoice.reminderLevel > 0" color="warning" variant="subtle" :label="REMINDER_LEVELS[invoice.reminderLevel]" />
       </div>

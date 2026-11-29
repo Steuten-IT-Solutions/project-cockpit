@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeNav, NAV_GROUPS, QUICK_ACTIONS, SETTINGS_ITEM } from '../../shared/lib/navigation'
+import { activeNav, NAV_GROUPS, navIcon, QUICK_ACTIONS, SETTINGS_ITEM } from '../../shared/lib/navigation'
 import { SEARCH_PAGES } from '../../shared/lib/search'
 
 describe('activeNav', () => {
@@ -40,5 +40,13 @@ describe('navigation lists', () => {
   it('can be found by the global search', () => {
     const pages = new Set(SEARCH_PAGES.map(p => p.to.split('?')[0]))
     expect(items.filter(i => !pages.has(i.to)).map(i => i.to)).toEqual([])
+  })
+})
+
+describe('navIcon', () => {
+  it('gives the icon of the area', () => {
+    expect(navIcon('/erp/invoice')).toBe('i-lucide-receipt-text')
+    expect(navIcon('/erp/settings')).toBe('i-lucide-settings')
+    expect(navIcon('/more')).toBeNull()
   })
 })

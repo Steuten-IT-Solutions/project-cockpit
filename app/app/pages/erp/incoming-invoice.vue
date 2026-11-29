@@ -91,9 +91,9 @@ async function discard() {
       ← Alle Eingangsrechnungen
     </NuxtLink>
     <div class="flex flex-wrap items-center gap-3">
-      <h1 class="text-2xl font-semibold text-highlighted">
+      <PageTitle>
         {{ data.invoice.supplierName }} · {{ data.invoice.number }}
-      </h1>
+      </PageTitle>
       <UBadge v-if="isCredit" color="warning" variant="subtle" label="Gutschrift" />
       <UBadge v-if="data.invoice.status === 'paid'" color="success" variant="subtle" :label="`${isCredit ? 'Erstattet' : 'Bezahlt'} am ${day(data.invoice.paidOn)}`" />
       <UBadge v-else-if="data.invoice.status === 'discarded'" color="neutral" variant="subtle" label="Verworfen" />

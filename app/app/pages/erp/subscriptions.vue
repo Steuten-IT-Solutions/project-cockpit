@@ -76,9 +76,9 @@ async function remove(s: Subscription) {
 
 <template>
   <div v-if="data" class="space-y-4">
-    <h1 class="text-2xl font-semibold text-highlighted">
+    <PageTitle>
       Wiederkehrende Rechnungen
-    </h1>
+    </PageTitle>
     <UCard>
       <p v-if="data.subscriptions.length === 0" class="text-sm text-muted">
         Noch keine, z. B. ein monatlicher Wartungsvertrag.
