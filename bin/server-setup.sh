@@ -36,6 +36,10 @@
 #   bin/server-setup.sh intern   move the cockpit to INTERN_HOST: certificate, Apache, base_url in
 #                                config.php; COCKPIT_HOST then redirects there (after "cutover";
 #                                the DNS name must already point to this server)
+#   bin/server-setup.sh alerts [address]
+#                                alerts of the company apps by e-mail (default info@MAIL_DOMAIN,
+#                                sent from noreply@) and by web push: creates the VAPID key next to
+#                                config.php and adds the sections "alerts" and "push" if missing
 #   bin/server-setup.sh ocr      text recognition for incoming invoices without e-invoice data:
 #                                poppler-utils (text of PDFs) and Tesseract with German
 #   bin/server-setup.sh harden   extra hardening: Apache shows no version and no folder listings,
@@ -1735,6 +1739,66 @@ app to the home screen again (both belong to the address).
 EOF
 }
 
+# Alerts of the company apps: e-mail to one address and web push to the phones. Adds the
+# sections "alerts" and "push" to config.php when they are missing; existing ones stay as they
+# are. The VAPID key (the server's identity towards the browsers' push services) is created
+# once next to config.php; a new key would end every push subscription, so it is never replaced.
+alerts_setup() {
+    local to="${1:-info@$MAIL_DOMAIN}" config="$APP/config/config.php" key="$APP/config/vapid.pem" has add=""
+    [[ "$to" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "not an e-mail address: $to"
+    [ -f "$config" ] || die "$config is missing"
+
+    echo "1/3 VAPID key for web push ..."
+    if [ ! -s "$key" ]; then
+        (umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out "$key")
+    fi
+    chown "$USER_NAME:$USER_NAME" "$key"
+    chmod 600 "$key"
+
+    echo "2/3 config.php ..."
+    # Which sections already have a value: "alerts push", "alerts ", "push" or "".
+    has="$(php -r '$c = require $argv[1]; echo (($c["alerts"]["email"] ?? "") !== "" ? "alerts " : ""), (($c["push"]["private_key_file"] ?? "") !== "" ? "push" : "");' "$config")"
+    if [[ "$has" == *alerts*push* ]]; then
+        echo "   both sections exist already; config.php unchanged"
+    else
+        cp -p "$config" "$ETC/config.php.before-alerts"
+        [[ "$has" == *alerts* ]] || add+="    'alerts' => [
+        'email' => '$to',
+        'from' => 'Cockpit <noreply@$MAIL_DOMAIN>',
+    ],
+"
+        [[ "$has" == *push* ]] || add+="    'push' => [
+        'private_key_file' => __DIR__ . '/vapid.pem',
+        'subject' => 'mailto:$to',
+    ],
+"
+        # Inserted before the closing "];" of the returned array (the last one in the file).
+        ADD="$add" php -r '
+            $file = $argv[1];
+            $text = file_get_contents($file);
+            $at = strrpos($text, "];");
+            if ($at === false) { fwrite(STDERR, "no closing ]; found\n"); exit(1); }
+            $before = rtrim(substr($text, 0, $at));
+            if (!str_ends_with($before, ",") && !str_ends_with($before, "[")) { $before .= ","; }
+            file_put_contents($file, $before . "\n\n    // Added by server-setup.sh (step \"alerts\").\n" . getenv("ADD") . substr($text, $at));
+        ' "$config" || { cp -p "$ETC/config.php.before-alerts" "$config"; die "could not change $config"; }
+        if ! php -l "$config" > /dev/null || ! php -r '$c = require $argv[1]; exit(isset($c["alerts"]["email"], $c["push"]["private_key_file"]) ? 0 : 1);' "$config"; then
+            cp -p "$ETC/config.php.before-alerts" "$config"
+            die "the changed config.php was not valid; restored the old one"
+        fi
+    fi
+
+    echo "3/3 Restarting the cockpit ..."
+    write_env "$ETC/app.env"
+    systemctl restart cockpit-app.service
+    [ "$(wait_for "http://127.0.0.1:$APP_PORT/login")" = "200" ] \
+        || die "the cockpit does not start again; see journalctl -u cockpit-app (old config: $ETC/config.php.before-alerts)"
+
+    echo
+    echo "Done: alerts go by e-mail to $(php -r '$c = require $argv[1]; echo $c["alerts"]["email"];' "$config") and by web push."
+    echo "On each phone: open the cockpit, page Warnungen, switch push on (iPhone: from the home screen app)."
+}
+
 # crypt() hash for piler's user table (SHA-512, as piler itself writes).
 php_crypt() {
     php -r 'echo crypt($argv[1], "\$6\$rounds=5000\$" . bin2hex(random_bytes(8)) . "\$");' "$1"
@@ -2043,8 +2107,9 @@ case "${1:-}" in
     cutover) cutover ;;
     rollback) rollback ;;
     intern) intern ;;
+    alerts) alerts_setup "${2:-}" ;;
     ocr) ocr ;;
     website) website ;;
     harden) harden ;;
-    *) die "usage: $0 base|certs|mail|mail-password <address>|mail-import <address>|mail-m365 <MX host>|off|backup <storage box>|archive|node|rehearsal|rehearsal-stop|cutover|rollback|ocr|website|harden" ;;
+    *) die "usage: $0 base|certs|mail|mail-password <address>|mail-import <address>|mail-m365 <MX host>|off|backup <storage box>|archive|node|rehearsal|rehearsal-stop|cutover|rollback|intern|alerts [address]|ocr|website|harden" ;;
 esac

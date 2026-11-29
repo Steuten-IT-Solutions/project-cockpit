@@ -435,6 +435,7 @@ defined in `docs/STATUSMELDUNGEN.md` there.
    `openssl ecparam -name prime256v1 -genkey -noout -out vapid.pem`, uploaded next to
    `config.php`). Then switch push on per device on the page *Warnungen*. On iPhones push
    works only after adding the cockpit to the home screen.
+   `cockpit-setup alerts [address]` does both on the server (default address `info@`).
 
 Signature and limits (format 2):
 
