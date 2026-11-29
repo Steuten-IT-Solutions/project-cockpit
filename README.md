@@ -133,6 +133,9 @@ The design (dark, anthracite like the logo) is defined by the variables at the t
   (`{{OFFEN: …}}`), inline scripts or styles, resources loaded from other hosts (links to
   other sites are fine) and broken internal links, so an unfinished page cannot be deployed.
 - **Deployment:** part of every build (`/srv/cockpit/app/website`).
+- **Search engines:** `website/sitemap.xml` lists every indexable page with its German and English
+  version (hreflang) and is named in `robots.txt`. Add new pages there too; the contact result
+  pages are `noindex` and stay out.
 - **App screenshots:** `website/assets/projects/*.webp` (German) and `website/assets/projects/en/*.webp`
   (English, used by `website/en/`) are refreshed every Monday by
   `.github/workflows/website-screenshots.yml` (`bin/website-screenshots.py`, phone view; the apps
