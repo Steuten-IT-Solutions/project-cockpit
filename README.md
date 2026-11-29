@@ -263,6 +263,16 @@ before any other delivery. Mail already in the mailboxes is imported once.
   never thinned out: the encrypted messages, `/etc/piler` (with the key), a database dump and
   the access log. The search index can be rebuilt from the messages. Test a restore once a year.
 - Running `mail` again keeps the archive's Postfix settings.
+- Microsoft 365 journaling: the step also creates a random journal address on
+  `mail.steuten-it-solutions.de` (in `/etc/postfix/journal_address`, printed by `mail`). Postfix
+  accepts it only from Microsoft's outbound servers (verified reverse DNS
+  `*.outbound.protection.outlook.com`), Rspamd skips it, and it is an alias for the archive.
+  piler unpacks Exchange journal reports (`X-MS-Journal-Report`) and stores the original with
+  all envelope recipients. To use it: give the host `mail.steuten-it-solutions.de` its own MX
+  record (`10 mail.steuten-it-solutions.de`), then create a journal rule in Microsoft Purview
+  (*Data lifecycle management → Exchange (legacy) → Journal rules*, all messages) with this
+  address as recipient, and set an alternate journaling mailbox for undeliverable reports. Send
+  a test message inside Microsoft 365 and find it in piler before the domain's MX moves.
 
 ## GitHub App (phase 2)
 
