@@ -19,10 +19,10 @@ export const COUNTRY_CODES = [
 /** Shown first: Germany and its neighbours, where most customers and suppliers are. */
 const FIRST = ['DE', 'AT', 'CH', 'NL', 'BE', 'LU', 'FR', 'DK', 'PL', 'CZ']
 
-/** The German name of a country code, e.g. "GB" → "Vereinigtes Königreich"; the code itself if unknown. */
-export function countryName(code: string): string {
+/** The name of a country code, e.g. "GB" → "Vereinigtes Königreich" (German by default); the code itself if unknown. */
+export function countryName(code: string, language = 'de'): string {
   try {
-    return new Intl.DisplayNames(['de'], { type: 'region' }).of(code) ?? code
+    return new Intl.DisplayNames([language], { type: 'region' }).of(code) ?? code
   }
   catch {
     return code
@@ -39,4 +39,14 @@ export function countryItems(current: string | null = null): { value: string, la
   const known = new Set<string>(COUNTRY_CODES)
   const extra = current !== null && current !== '' && !known.has(current) ? [{ value: current, label: countryName(current) }] : []
   return [...FIRST.map(item), ...rest, ...extra]
+}
+
+/**
+ * The country line below a printed address, or null: only a buyer in another country than the
+ * seller gets one, in capitals as the postal services ask for (e.g. "ÖSTERREICH", "UNITED KINGDOM"
+ * on an English document). Node computes it because the server's PHP has no intl extension.
+ */
+export function addressCountryLine(country: string, sellerCountry: string, language: string): string | null {
+  if (country === '' || country === sellerCountry) return null
+  return countryName(country, language).toLocaleUpperCase(language)
 }

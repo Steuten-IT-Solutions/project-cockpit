@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COUNTRY_CODES, countryItems, countryName } from '../../shared/lib/countries'
+import { addressCountryLine, COUNTRY_CODES, countryItems, countryName } from '../../shared/lib/countries'
 
 describe('countries', () => {
   it('has every code once, in the ISO form', () => {
@@ -19,5 +19,11 @@ describe('countries', () => {
     expect(items).toHaveLength(249)
     expect(countryItems('XK').at(-1)).toEqual({ value: 'XK', label: 'Kosovo' })
     expect(countryItems('AT')).toHaveLength(249)
+  })
+
+  it('prints the country below the address only for a buyer abroad, in the document language', () => {
+    expect(addressCountryLine('DE', 'DE', 'de')).toBeNull()
+    expect(addressCountryLine('AT', 'DE', 'de')).toBe('ÖSTERREICH')
+    expect(addressCountryLine('GB', 'DE', 'en')).toBe('UNITED KINGDOM')
   })
 })

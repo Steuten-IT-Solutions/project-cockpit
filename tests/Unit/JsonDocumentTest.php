@@ -47,6 +47,18 @@ final class JsonDocumentTest extends TestCase
         self::assertSame(['Angebot', 'ENTWURF'], [$quoteDraft['title'] ?? null, $quoteDraft['watermark'] ?? null]);
     }
 
+    public function testTakesTheCountryLineOfABuyerAbroad(): void
+    {
+        self::assertNull(JsonDocument::invoice(self::document())->buyer->countryLine);
+        $data = self::document();
+        $data['buyer'] = ['country' => 'AT', 'postcode' => '1010', 'city' => 'Wien', 'countryLine' => 'ÖSTERREICH'] + $data['buyer'];
+        $data['seller']['countryLine'] = 'DEUTSCHLAND';
+        $invoice = JsonDocument::invoice($data);
+        self::assertSame('ÖSTERREICH', $invoice->buyer->countryLine);
+        self::assertNull($invoice->seller->countryLine, 'Only the address window prints a country.');
+        self::assertStringStartsWith('%PDF', HybridInvoice::create($invoice, true, JsonDocument::options($data, $invoice))['pdf']);
+    }
+
     public function testBuildsDiscountsAndPartialCorrections(): void
     {
         $data = self::document();

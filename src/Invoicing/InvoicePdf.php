@@ -80,6 +80,10 @@ final class InvoicePdf
             $address[] = $buyer->contactName;
         }
         array_push($address, $buyer->street, "{$buyer->postcode} {$buyer->city}");
+        // A buyer abroad gets the country as the last line (DIN 5008, in capitals).
+        if ($buyer->countryLine !== null) {
+            $address[] = $buyer->countryLine;
+        }
         $pdf->MultiCell(85, 5, self::t(implode("\n", $address)));
 
         // Seller block on the right.
