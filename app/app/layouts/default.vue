@@ -10,6 +10,8 @@ const searchOpen = useSearchWindow()
 const active = computed(() => activeNav(route.path))
 const busy = ref(false)
 const plusOpen = ref(false)
+// "Back" on the phone closes the "+" drawer instead of leaving the page underneath.
+const { leaveTo: leaveDrawerTo } = useBackCloses(plusOpen)
 
 // The counters; fetched again on every page change, so a paid invoice or a resolved alert
 // disappears from the sidebar without a reload.
@@ -147,17 +149,18 @@ async function logout() {
               </button>
               <template #body>
                 <div class="grid grid-cols-2 gap-3 pb-4">
-                  <NuxtLink
+                  <!-- A plain link: leaveDrawerTo() navigates, see useBackCloses. -->
+                  <a
                     v-for="a in QUICK_ACTIONS"
                     :key="a.to"
-                    :to="a.to"
+                    :href="a.to"
                     class="flex flex-col gap-2 rounded-xl border border-default bg-elevated/40 p-4"
-                    @click="plusOpen = false"
+                    @click.prevent="leaveDrawerTo(a.to)"
                   >
                     <span class="grid size-10 place-items-center rounded-lg bg-primary/15 text-primary"><UIcon :name="a.icon" class="size-5" /></span>
                     <span class="font-medium text-highlighted">{{ a.label }}</span>
                     <span class="text-xs text-muted">{{ a.hint }}</span>
-                  </NuxtLink>
+                  </a>
                 </div>
               </template>
             </UDrawer>

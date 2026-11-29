@@ -8,6 +8,8 @@ import { SEARCH_GROUPS, SEARCH_PAGES, searchPages, type SearchHit, type SearchKi
 // invoices …) come from /api/erp/search a moment after typing stops, so not every keystroke
 // asks the server.
 const open = useSearchWindow()
+// "Back" on the phone closes the window instead of leaving the page underneath.
+const { leaveTo } = useBackCloses(open)
 const term = ref('')
 const records = ref<SearchHit[]>([])
 const loading = ref(false)
@@ -74,8 +76,7 @@ function item(hit: SearchHit): CommandPaletteItem {
     suffix: hit.detail,
     icon: SEARCH_GROUPS[hit.kind].icon,
     onSelect: async () => {
-      open.value = false
-      await navigateTo(hit.to)
+      await leaveTo(hit.to)
       scrollToAnchor(hit.to)
     },
   }
