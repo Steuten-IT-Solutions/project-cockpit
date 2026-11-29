@@ -94,7 +94,7 @@ const closed = computed(() => (data.value?.alerts ?? []).filter(a => a.resolvedA
               <template v-if="data.emailTo !== null">
                 {{ data.emailTo }}
               </template>
-              <span v-else class="text-muted">nicht eingerichtet (NUXT_ALERTS_EMAIL)</span>
+              <span v-else class="text-muted">nicht eingerichtet (auf dem Server <code>cockpit-setup alerts</code> ausführen)</span>
             </dd>
           </div>
           <div>
@@ -102,7 +102,7 @@ const closed = computed(() => (data.value?.alerts ?? []).filter(a => a.resolvedA
               Push
             </dt>
             <dd>
-              <span v-if="!data.pushConfigured" class="text-muted">nicht eingerichtet (NUXT_PUSH_PRIVATE_KEY_FILE)</span>
+              <span v-if="!data.pushConfigured" class="text-muted">nicht eingerichtet (auf dem Server <code>cockpit-setup alerts</code> ausführen)</span>
               <ToneBadge v-else-if="data.pushKey === null" label="VAPID-Schlüssel fehlt oder ist ungültig" tone="warn" />
               <template v-else>
                 {{ data.subscriptions.length }} Gerät(e) angemeldet

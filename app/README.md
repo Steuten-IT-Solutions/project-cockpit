@@ -215,6 +215,7 @@ from `main`):
 | `cockpit-setup rollback` | Back to the PHP cockpit: its Apache sites and cron job again, Node stopped. |
 | `cockpit-setup intern` | Moves the cockpit to `intern.steuten-it-solutions.de`; `cockpit.` redirects there (details below). |
 | `cockpit-setup alerts [address]` | Alerts of the company apps by e-mail (default `info@`, sent from `noreply@`) and web push: creates the VAPID key `config/vapid.pem` once and adds the sections `alerts` and `push` to `config.php` if they are missing, then restarts the cockpit. Then switch push on per device on the page *Warnungen*. |
+| `cockpit-setup releases [owner/repo]` | Releases of the company app on the page *Projekte*: adds the section `releases` to `config.php` (default repository `Steuten-IT-Solutions/Kompanie-App-Template`) with a new webhook secret if it is missing, restarts the cockpit and prints the secret for the GitHub App's webhook (optional; without it the cron reads the releases every 15 minutes). |
 
 `config/config.php` stays the only place for settings, also after the cutover: the PHP cockpit
 remains deployed as the way back, and both read the same values, database and key files.

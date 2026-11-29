@@ -371,6 +371,9 @@ Setup:
    `https://status.steuten-it-solutions.de/github`, a random **secret** of at least 32 characters, SSL verification on.
    The template repository must be one of the installation's selected repositories.
 3. Add the `releases` section to `config.php` with `repo` and the same `webhook_secret` (see `config.example.php`).
+   On the own server `cockpit-setup releases [owner/repo]` does this (default
+   `Steuten-IT-Solutions/Kompanie-App-Template`): it creates the secret, prints it for step 2 and restarts the
+   cockpit. Without the webhook the cron still shows releases within 15 minutes.
    The status subdomain must exist; the `status_reports` section is not needed for this.
 4. Check in the app's *Advanced* tab that the `ping` delivery got `200`. A wrong secret gets `401`, a missing
    `releases` section `404`.

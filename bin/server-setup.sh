@@ -40,6 +40,10 @@
 #                                alerts of the company apps by e-mail (default info@MAIL_DOMAIN,
 #                                sent from noreply@) and by web push: creates the VAPID key next to
 #                                config.php and adds the sections "alerts" and "push" if missing
+#   bin/server-setup.sh releases [owner/repo]
+#                                releases of the company app on the page Projekte: adds the section
+#                                "releases" (default Steuten-IT-Solutions/Kompanie-App-Template)
+#                                with a new webhook secret if missing
 #   bin/server-setup.sh ocr      text recognition for incoming invoices without e-invoice data:
 #                                poppler-utils (text of PDFs) and Tesseract with German
 #   bin/server-setup.sh harden   extra hardening: Apache shows no version and no folder listings,
@@ -1739,6 +1743,28 @@ app to the home screen again (both belong to the address).
 EOF
 }
 
+# Adds PHP array entries (text in $2, e.g. "    'x' => [...],\n") to config.php before the closing
+# "];" of the returned array (the last one in the file). Keeps a copy in $ETC/config.php.before-<step>
+# ($1 is the step) and restores it when the result is no valid PHP or the check in $3 (a PHP
+# expression over $c, the loaded config) is false.
+config_add() {
+    local step="$1" add="$2" check="$3" config="$APP/config/config.php" backup="$ETC/config.php.before-$1"
+    cp -p "$config" "$backup"
+    STEP="$step" ADD="$add" php -r '
+        $file = $argv[1];
+        $text = file_get_contents($file);
+        $at = strrpos($text, "];");
+        if ($at === false) { fwrite(STDERR, "no closing ]; found\n"); exit(1); }
+        $before = rtrim(substr($text, 0, $at));
+        if (!str_ends_with($before, ",") && !str_ends_with($before, "[")) { $before .= ","; }
+        file_put_contents($file, $before . "\n\n    // Added by server-setup.sh (step \"" . getenv("STEP") . "\").\n" . getenv("ADD") . substr($text, $at));
+    ' "$config" || { cp -p "$backup" "$config"; die "could not change $config"; }
+    if ! php -l "$config" > /dev/null || ! php -r '$c = require $argv[1]; exit(('"$check"') ? 0 : 1);' "$config"; then
+        cp -p "$backup" "$config"
+        die "the changed config.php was not valid; restored the old one"
+    fi
+}
+
 # Alerts of the company apps: e-mail to one address and web push to the phones. Adds the
 # sections "alerts" and "push" to config.php when they are missing; existing ones stay as they
 # are. The VAPID key (the server's identity towards the browsers' push services) is created
@@ -1761,7 +1787,6 @@ alerts_setup() {
     if [[ "$has" == *alerts*push* ]]; then
         echo "   both sections exist already; config.php unchanged"
     else
-        cp -p "$config" "$ETC/config.php.before-alerts"
         [[ "$has" == *alerts* ]] || add+="    'alerts' => [
         'email' => '$to',
         'from' => 'Cockpit <noreply@$MAIL_DOMAIN>',
@@ -1772,20 +1797,7 @@ alerts_setup() {
         'subject' => 'mailto:$to',
     ],
 "
-        # Inserted before the closing "];" of the returned array (the last one in the file).
-        ADD="$add" php -r '
-            $file = $argv[1];
-            $text = file_get_contents($file);
-            $at = strrpos($text, "];");
-            if ($at === false) { fwrite(STDERR, "no closing ]; found\n"); exit(1); }
-            $before = rtrim(substr($text, 0, $at));
-            if (!str_ends_with($before, ",") && !str_ends_with($before, "[")) { $before .= ","; }
-            file_put_contents($file, $before . "\n\n    // Added by server-setup.sh (step \"alerts\").\n" . getenv("ADD") . substr($text, $at));
-        ' "$config" || { cp -p "$ETC/config.php.before-alerts" "$config"; die "could not change $config"; }
-        if ! php -l "$config" > /dev/null || ! php -r '$c = require $argv[1]; exit(isset($c["alerts"]["email"], $c["push"]["private_key_file"]) ? 0 : 1);' "$config"; then
-            cp -p "$ETC/config.php.before-alerts" "$config"
-            die "the changed config.php was not valid; restored the old one"
-        fi
+        config_add alerts "$add" 'isset($c["alerts"]["email"], $c["push"]["private_key_file"])'
     fi
 
     echo "3/3 Restarting the cockpit ..."
@@ -1797,6 +1809,47 @@ alerts_setup() {
     echo
     echo "Done: alerts go by e-mail to $(php -r '$c = require $argv[1]; echo $c["alerts"]["email"];' "$config") and by web push."
     echo "On each phone: open the cockpit, page Warnungen, switch push on (iPhone: from the home screen app)."
+}
+
+# Releases of the company app on the page Projekte: adds the section "releases" to config.php with the
+# template repository and a new webhook secret, unless it exists. The cron reads the release runs every
+# 15 minutes through the GitHub App; with the webhook set up in the GitHub App (secret printed below)
+# a release shows up within seconds.
+releases_setup() {
+    local repo="${1:-Steuten-IT-Solutions/Kompanie-App-Template}" config="$APP/config/config.php" secret
+    [[ "$repo" =~ ^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$ ]] || die "not owner/name: $repo"
+    [ -f "$config" ] || die "$config is missing"
+
+    echo "1/2 config.php ..."
+    if [ -n "$(php -r '$c = require $argv[1]; echo $c["releases"]["repo"] ?? "";' "$config")" ]; then
+        echo "   the section releases exists already; config.php unchanged"
+        secret=""
+    else
+        secret="$(openssl rand -hex 32)"
+        config_add releases "    'releases' => [
+        'repo' => '$repo',
+        'webhook_secret' => '$secret',
+    ],
+" '($c["releases"]["repo"] ?? "") !== ""'
+    fi
+
+    echo "2/2 Restarting the cockpit ..."
+    write_env "$ETC/app.env"
+    systemctl restart cockpit-app.service
+    [ "$(wait_for "http://127.0.0.1:$APP_PORT/login")" = "200" ] \
+        || die "the cockpit does not start again; see journalctl -u cockpit-app (old config: $ETC/config.php.before-releases)"
+
+    echo
+    echo "Done: releases of $(php -r '$c = require $argv[1]; echo $c["releases"]["repo"];' "$config") appear on the page Projekte"
+    echo "after the next background run (at most 15 minutes, or 'Jetzt aktualisieren')."
+    echo "The GitHub App must be installed on that repository with Actions and Contents: read."
+    if [ -n "$secret" ]; then
+        echo
+        echo "Optional, for updates within seconds: in the GitHub App settings under Webhook set"
+        echo "  Active, URL https://$STATUS_HOST/github, Secret: $secret"
+        echo "and under 'Subscribe to events' tick Workflow run and Workflow job."
+        echo "(The secret is also in $config, section releases.)"
+    fi
 }
 
 # crypt() hash for piler's user table (SHA-512, as piler itself writes).
@@ -2108,8 +2161,9 @@ case "${1:-}" in
     rollback) rollback ;;
     intern) intern ;;
     alerts) alerts_setup "${2:-}" ;;
+    releases) releases_setup "${2:-}" ;;
     ocr) ocr ;;
     website) website ;;
     harden) harden ;;
-    *) die "usage: $0 base|certs|mail|mail-password <address>|mail-import <address>|mail-m365 <MX host>|off|backup <storage box>|archive|node|rehearsal|rehearsal-stop|cutover|rollback|intern|alerts [address]|ocr|website|harden" ;;
+    *) die "usage: $0 base|certs|mail|mail-password <address>|mail-import <address>|mail-m365 <MX host>|off|backup <storage box>|archive|node|rehearsal|rehearsal-stop|cutover|rollback|intern|alerts [address]|releases [owner/repo]|ocr|website|harden" ;;
 esac
