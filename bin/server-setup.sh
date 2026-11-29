@@ -33,6 +33,9 @@
 #                                stop it and drop the copy
 #   bin/server-setup.sh cutover  switch both host names to the Node cockpit and the PHP cron off
 #   bin/server-setup.sh rollback back to the PHP cockpit (keeps the Node build for later)
+#   bin/server-setup.sh intern   move the cockpit to INTERN_HOST: certificate, Apache, base_url in
+#                                config.php; COCKPIT_HOST then redirects there (after "cutover";
+#                                the DNS name must already point to this server)
 #   bin/server-setup.sh ocr      text recognition for incoming invoices without e-invoice data:
 #                                poppler-utils (text of PDFs) and Tesseract with German
 #   bin/server-setup.sh harden   extra hardening: Apache shows no version and no folder listings,
@@ -57,6 +60,8 @@ umask 022
 
 COCKPIT_HOST="${COCKPIT_HOST:-cockpit.steuten-it-solutions.de}"
 STATUS_HOST="${STATUS_HOST:-status.steuten-it-solutions.de}"
+# The cockpit's new address (step "intern"); COCKPIT_HOST stays as a redirect to it.
+INTERN_HOST="${INTERN_HOST:-intern.steuten-it-solutions.de}"
 MAIL_HOST="${MAIL_HOST:-mail.steuten-it-solutions.de}"
 # Company website (step "website"): www serves it, the apex redirects there.
 WEB_HOST="${WEB_HOST:-www.steuten-it-solutions.de}"
@@ -1503,12 +1508,20 @@ node_site() {
     sk="$(cert_line "$STATUS_HOST" SSLCertificateKeyFile)"
     [ -n "$cc" ] && [ -n "$ck" ] && [ -n "$sc" ] && [ -n "$sk" ] || die "no TLS certificate found for $COCKPIT_HOST and $STATUS_HOST (step \"certs\")"
     [ -f /etc/letsencrypt/options-ssl-apache.conf ] && options="Include /etc/letsencrypt/options-ssl-apache.conf"
+    # After the step "intern" (its certificate exists) the cockpit lives on INTERN_HOST and
+    # the old name only redirects there. The port 80 host always answers for INTERN_HOST, so
+    # certbot can prove the name for the first certificate and every renewal.
+    local main="$COCKPIT_HOST" mc="$cc" mk="$ck" moved=no
+    local ic="/etc/letsencrypt/live/$INTERN_HOST/fullchain.pem" ik="/etc/letsencrypt/live/$INTERN_HOST/privkey.pem"
+    if [ -f "$ic" ] && [ -f "$ik" ]; then
+        main="$INTERN_HOST" mc="$ic" mk="$ik" moved=yes
+    fi
     cat <<EOF
 # Written by server-setup.sh cutover: both host names go to the Nuxt cockpit on port $APP_PORT.
 # "cockpit-setup rollback" switches back to the PHP cockpit's sites.
 <VirtualHost *:80>
     ServerName $COCKPIT_HOST
-    ServerAlias $STATUS_HOST
+    ServerAlias $STATUS_HOST $INTERN_HOST
     RewriteEngine on
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
     RewriteRule ^ https://%{SERVER_NAME}%{REQUEST_URI} [END,NE,R=permanent]
@@ -1517,10 +1530,10 @@ node_site() {
 </VirtualHost>
 
 <VirtualHost *:443>
-    ServerName $COCKPIT_HOST
+    ServerName $main
     SSLEngine on
-    SSLCertificateFile $cc
-    SSLCertificateKeyFile $ck
+    SSLCertificateFile $mc
+    SSLCertificateKeyFile $mk
     $options
     ProxyRequests Off
     ProxyPreserveHost On
@@ -1533,9 +1546,27 @@ node_site() {
     </Location>
     ProxyPass "/" "http://127.0.0.1:$APP_PORT/"
     ProxyPassReverse "/" "http://127.0.0.1:$APP_PORT/"
+    ErrorLog \${APACHE_LOG_DIR}/$main-error.log
+    CustomLog \${APACHE_LOG_DIR}/$main-access.log combined
+</VirtualHost>
+EOF
+    if [ "$moved" = "yes" ]; then
+        cat <<EOF
+
+# The old address: everything moves permanently to $INTERN_HOST, path and query kept.
+<VirtualHost *:443>
+    ServerName $COCKPIT_HOST
+    SSLEngine on
+    SSLCertificateFile $cc
+    SSLCertificateKeyFile $ck
+    $options
+    Redirect permanent / https://$INTERN_HOST/
     ErrorLog \${APACHE_LOG_DIR}/$COCKPIT_HOST-error.log
     CustomLog \${APACHE_LOG_DIR}/$COCKPIT_HOST-access.log combined
 </VirtualHost>
+EOF
+    fi
+    cat <<EOF
 
 <VirtualHost *:443>
     ServerName $STATUS_HOST
@@ -1639,6 +1670,69 @@ rollback() {
     fi
     systemctl disable --now cockpit-app.service > /dev/null 2>&1 || true
     echo "Back on the PHP cockpit: its Apache sites and cron job are active, the Node cockpit is stopped."
+}
+
+# Rewrites the Nuxt cockpit's Apache site and reloads Apache; an invalid result is undone.
+# Written beside it first: node_site reads the certificates from the enabled site itself.
+apply_node_site() {
+    local site=/etc/apache2/sites-available/cockpit-node.conf
+    node_site > "$ETC/cockpit-node.conf.new"
+    cp "$site" "$ETC/cockpit-node.conf.old"
+    mv "$ETC/cockpit-node.conf.new" "$site"
+    if ! apache2ctl configtest; then
+        mv "$ETC/cockpit-node.conf.old" "$site"
+        die "the new Apache configuration is invalid; the previous one is back"
+    fi
+    systemctl reload apache2
+}
+
+# Moves the cockpit to INTERN_HOST. Idempotent: run it again after a failed check.
+intern() {
+    [ -e /etc/apache2/sites-enabled/cockpit-node.conf ] || die "the Nuxt cockpit is not live yet (step \"cutover\")"
+    local config="$APP/config/config.php" ip found=no
+
+    echo "1/5 DNS of $INTERN_HOST ..."
+    for ip in $(getent ahostsv4 "$INTERN_HOST" | awk '{print $1}' | sort -u); do
+        if ip -4 -o addr show | awk '{print $4}' | cut -d/ -f1 | grep -qx "$ip"; then found=yes; fi
+    done
+    [ "$found" = "yes" ] || die "$INTERN_HOST does not point to this server yet (DNS); nothing changed"
+
+    echo "2/5 Certificate for $INTERN_HOST ..."
+    a2enmod -q proxy proxy_http headers rewrite ssl alias > /dev/null
+    apply_node_site
+    if [ ! -f "/etc/letsencrypt/live/$INTERN_HOST/fullchain.pem" ]; then
+        certbot certonly --apache --non-interactive --agree-tos --register-unsafely-without-email \
+            --cert-name "$INTERN_HOST" -d "$INTERN_HOST"
+    fi
+
+    echo "3/5 base_url in config.php, restarting the cockpit ..."
+    [ -f "$ETC/config.php.before-intern" ] || cp "$config" "$ETC/config.php.before-intern"
+    sed -i -E "s#('base_url'[[:space:]]*=>[[:space:]]*)'[^']*'#\1'https://$INTERN_HOST'#" "$config"
+    grep -q "'https://$INTERN_HOST'" "$config" || die "base_url not found in $config; set it to https://$INTERN_HOST by hand"
+    write_env "$ETC/app.env"
+    systemctl restart cockpit-app.service
+    [ "$(wait_for "http://127.0.0.1:$APP_PORT/login")" = "200" ] || die "the cockpit does not start again; see journalctl -u cockpit-app"
+
+    echo "4/5 Apache: $INTERN_HOST serves the cockpit, $COCKPIT_HOST redirects ..."
+    apply_node_site
+
+    echo "5/5 Checks ..."
+    local page moved status
+    page="$(curl -s --max-time 10 --resolve "$INTERN_HOST:443:127.0.0.1" "https://$INTERN_HOST/login" || true)"
+    moved="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 --resolve "$COCKPIT_HOST:443:127.0.0.1" \
+        "https://$COCKPIT_HOST/erp/invoices?filter=unpaid" || true)"
+    status="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$STATUS_HOST:443:127.0.0.1" \
+        -X POST --data '{}' "https://$STATUS_HOST/" || true)"
+    [[ "$page" == *__nuxt* ]] || die "https://$INTERN_HOST/login does not show the cockpit"
+    [ "$moved" = "301 https://$INTERN_HOST/erp/invoices?filter=unpaid" ] || die "$COCKPIT_HOST does not redirect as expected: $moved"
+    [ "$status" = "400" ] || [ "$status" = "404" ] || die "the status receiver answers $status"
+
+    cat <<EOF
+
+Done: https://$INTERN_HOST is the cockpit; https://$COCKPIT_HOST redirects there, $STATUS_HOST is unchanged.
+On each device: log in again, switch push notifications on again under Warnungen, and add the
+app to the home screen again (both belong to the address).
+EOF
 }
 
 # crypt() hash for piler's user table (SHA-512, as piler itself writes).
@@ -1948,6 +2042,7 @@ case "${1:-}" in
     rehearsal-stop) rehearsal_stop ;;
     cutover) cutover ;;
     rollback) rollback ;;
+    intern) intern ;;
     ocr) ocr ;;
     website) website ;;
     harden) harden ;;

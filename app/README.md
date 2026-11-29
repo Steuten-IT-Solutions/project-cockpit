@@ -197,6 +197,7 @@ from `main`):
 | `cockpit-setup rehearsal-stop` | Stops the rehearsal and drops the copy. |
 | `cockpit-setup cutover` | Switches both host names to the Node cockpit (details below). |
 | `cockpit-setup rollback` | Back to the PHP cockpit: its Apache sites and cron job again, Node stopped. |
+| `cockpit-setup intern` | Moves the cockpit to `intern.steuten-it-solutions.de`; `cockpit.` redirects there (details below). |
 
 `config/config.php` stays the only place for settings, also after the cutover: the PHP cockpit
 remains deployed as the way back, and both read the same values, database and key files.
@@ -240,3 +241,22 @@ Cutover (about 5 minutes, best when no release is running):
 8. On the phone: open the cockpit once and check that push still works (page "Warnungen").
 
 If something is wrong: `cockpit-setup rollback`, and the PHP cockpit is back as before.
+
+### Move to intern.steuten-it-solutions.de
+
+Since November 2026 the cockpit lives at `https://intern.steuten-it-solutions.de`. The DNS name
+needs no change: Strato's wildcard record already points every subdomain to the server.
+`cockpit-setup intern`:
+
+1. Stops if `intern.` does not resolve to this server.
+2. Lets the port 80 host answer for `intern.` and gets its own Let's Encrypt certificate.
+3. Sets `base_url` in `config.php` to `https://intern.steuten-it-solutions.de` (a copy of the old
+   file stays in `/etc/cockpit/config.php.before-intern`), rewrites `app.env`, restarts Node.
+   Links in alert mails use the new address from now on.
+4. Serves the cockpit on `intern.`; `cockpit.` answers every request with a permanent redirect to
+   the same path on `intern.`. `status.` is unchanged, so the company apps need nothing.
+5. Checks the login page, the redirect and the receiver.
+
+Running it again is safe. Afterwards on every device: log in again (the session cookie belongs to
+the host name), switch push on again under "Warnungen" and add the app to the home screen again.
+The Microsoft 365 connection is not affected (it signs in without a redirect address).

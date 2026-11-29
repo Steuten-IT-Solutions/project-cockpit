@@ -1,9 +1,9 @@
 {
-  "name": "Steuten IT Cockpit",
-  "short_name": "Cockpit",
+  "name": "Steuten IT Solutions intern",
+  "short_name": "Intern",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#1f2937"
+  "background_color": "#111618",
+  "theme_color": "#111618"
 }
