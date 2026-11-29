@@ -95,17 +95,17 @@ const overdue = (i: IncomingInvoice) => i.status === 'open' && i.dueDate !== nul
           <UFormField label="Straße und Hausnummer" hint="optional">
             <UInput v-model="form.street" :maxlength="100" class="w-full" />
           </UFormField>
-          <div class="grid grid-cols-4 gap-3">
+          <div class="grid grid-cols-3 gap-3">
             <UFormField label="PLZ">
               <UInput v-model="form.postcode" :maxlength="10" class="w-full" />
             </UFormField>
             <UFormField label="Ort" class="col-span-2">
               <UInput v-model="form.city" :maxlength="100" class="w-full" />
             </UFormField>
-            <UFormField label="Land">
-              <UInput v-model="form.country" :maxlength="2" placeholder="DE" class="w-full" />
-            </UFormField>
           </div>
+          <UFormField label="Land">
+            <CountrySelect v-model="form.country" />
+          </UFormField>
           <UFormField label="E-Mail" hint="optional">
             <UInput v-model="form.email" type="email" :maxlength="190" class="w-full" />
           </UFormField>
