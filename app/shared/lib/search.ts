@@ -25,20 +25,22 @@ export interface SearchEntry extends SearchHit {
   text: string
 }
 
-/** Headings of the groups in the search window, in this order. */
+/** Headings of the groups in the search window, in this order (also the order of `byGroup`). */
 export const SEARCH_GROUPS: Record<SearchKind, { label: string, icon: string }> = {
   page: { label: 'Seiten', icon: 'i-lucide-layout-grid' },
   setting: { label: 'Einstellungen', icon: 'i-lucide-settings' },
+  // Master data before documents: a supplier comes before its incoming invoices.
   customer: { label: 'Kunden', icon: 'i-lucide-users' },
+  supplier: { label: 'Lieferanten', icon: 'i-lucide-truck' },
+  article: { label: 'Artikel', icon: 'i-lucide-package' },
+  project: { label: 'Projekte', icon: 'i-lucide-folder-git-2' },
+  // Documents
   invoice: { label: 'Rechnungen', icon: 'i-lucide-file-text' },
   quote: { label: 'Angebote', icon: 'i-lucide-file-pen' },
   order: { label: 'Auftragsbestätigungen', icon: 'i-lucide-file-check' },
   incoming: { label: 'Eingangsrechnungen', icon: 'i-lucide-inbox' },
-  supplier: { label: 'Lieferanten', icon: 'i-lucide-truck' },
-  article: { label: 'Artikel', icon: 'i-lucide-package' },
   subscription: { label: 'Wiederkehrende Rechnungen', icon: 'i-lucide-repeat' },
   time: { label: 'Zeiten', icon: 'i-lucide-clock' },
-  project: { label: 'Projekte', icon: 'i-lucide-folder-git-2' },
 }
 
 /** Lower case without accents, so "muller" also finds "Müller" and "strasse" finds "Straße". */
@@ -72,6 +74,27 @@ export function matchScore(words: string[], title: string, text: string): number
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** Position of a kind in SEARCH_GROUPS: master data comes before documents. */
+export function groupRank(kind: SearchKind): number {
+  return Object.keys(SEARCH_GROUPS).indexOf(kind)
+}
+
+const MASTER_DATA: SearchKind[] = ['customer', 'supplier', 'article', 'project']
+
+/**
+ * Cuts the server's hits (best first) to a list for the search window, ordered by group
+ * (SEARCH_GROUPS) and within a group best first. Master data and documents are cut
+ * separately, so a supplier is never pushed out by many of its incoming invoices.
+ */
+export function limitByGroup(hits: SearchHit[], masterLimit = 15, documentLimit = 40): SearchHit[] {
+  const master = hits.filter(h => MASTER_DATA.includes(h.kind)).slice(0, masterLimit)
+  const documents = hits.filter(h => !MASTER_DATA.includes(h.kind)).slice(0, documentLimit)
+  return [...master, ...documents]
+    .map((hit, index) => ({ hit, index }))
+    .sort((a, b) => groupRank(a.hit.kind) - groupRank(b.hit.kind) || a.index - b.index)
+    .map(r => r.hit)
 }
 
 /** The best hits for a query, best first; ties keep the order of `entries`. */
