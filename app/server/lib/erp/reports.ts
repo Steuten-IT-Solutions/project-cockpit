@@ -1,5 +1,6 @@
 import type { Pool } from 'mysql2/promise'
-import { csvAmount, csvRow, day, INCOMING_CATEGORIES, percentText, splitCents } from '#shared/lib/erp'
+import { csvAmount, csvRow, day, INCOMING_CATEGORIES, percentText } from '#shared/lib/erp'
+import { expenseCents, splitSigned } from '#shared/lib/expenses'
 import type { InvoiceRepository } from './invoices'
 import { num, rows } from './sql'
 import { zip, type ZipEntry } from './zip'
@@ -110,7 +111,9 @@ export interface YearReport {
   year: number
   months: { month: number, invoiced: number, received: number, expensesPaid: number, expensesInvoiced: number }[]
   customers: { name: string, net: number }[]
+  /** Revenue net; expenses as on the costs page (gross for a small business). */
   projects: { name: string, revenue: number, expenses: number }[]
+  expensesGross: boolean
   categories: { category: string, gross: number }[]
   totals: { invoicedNet: number, invoicedTax: number, received: number, expensesPaid: number, expensesInvoiced: number, paymentDifferences: number, openReceivables: number, openPayables: number }
   smallBusiness: { previousYearReceived: number, currentYearReceived: number, limits: typeof SMALL_BUSINESS_LIMITS }
@@ -121,7 +124,7 @@ export interface YearReport {
  * negative; "received" counts payments by their date (cash basis, as the EÜR and the
  * § 19 UStG limits do: the Gesamtumsatz is computed from received payments, UStAE 19.2).
  */
-export async function yearReport(pool: Pool, year: number): Promise<YearReport> {
+export async function yearReport(pool: Pool, year: number, smallBusiness: boolean): Promise<YearReport> {
   const from = `${year}-01-01`
   const to = `${year}-12-31`
   const signed = `CASE WHEN i.type = '381' THEN -1 ELSE 1 END`
@@ -148,18 +151,20 @@ export async function yearReport(pool: Pool, year: number): Promise<YearReport> 
     WHERE i.status = 'final' AND i.issue_date BETWEEN ? AND ? GROUP BY p.name`, [from, to])) {
     projectMap.set(r.name ?? 'ohne Projekt', { revenue: num(r.s), expenses: 0 })
   }
-  // An incoming invoice split across projects counts for each with its share of the net
-  // amount; the parts of one invoice add up to its net exactly (splitCents).
-  const shares = new Map<number, { net: number, parts: { name: string | null, bp: number }[] }>()
-  for (const r of await rows<{ id: number, net: unknown, name: string | null, bp: unknown }>(pool, `SELECT i.id, IF(i.kind = 'credit', -1, 1) * i.net_cents AS net, p.name, a.share_bp AS bp
+  // An incoming invoice split across projects counts for each with its share of what it
+  // cost: the gross amount for a small business, which cannot deduct input tax, else the
+  // net amount (expenseCents, as on the costs page). The parts add up exactly (splitSigned).
+  const shares = new Map<number, { cents: number, parts: { name: string | null, bp: number }[] }>()
+  for (const r of await rows<{ id: number, kind: string, net: unknown, gross: unknown, paid: unknown, name: string | null, bp: unknown }>(pool, `SELECT i.id, i.kind, i.net_cents AS net,
+    i.gross_cents AS gross, i.paid_cents AS paid, p.name, a.share_bp AS bp
     FROM incoming_invoices i LEFT JOIN incoming_invoice_projects a ON a.incoming_invoice_id = i.id LEFT JOIN projects p ON p.id = a.project_id
     WHERE i.status <> 'discarded' AND i.issue_date BETWEEN ? AND ? ORDER BY i.id, a.share_bp DESC, a.project_id`, [from, to])) {
-    const entry = shares.get(r.id) ?? { net: num(r.net), parts: [] }
+    const entry = shares.get(r.id) ?? { cents: expenseCents({ kind: r.kind, netCents: num(r.net), grossCents: num(r.gross), paidCents: r.paid === null ? null : num(r.paid) }, smallBusiness), parts: [] }
     entry.parts.push({ name: r.name, bp: r.bp === null ? 10000 : num(r.bp) })
     shares.set(r.id, entry)
   }
-  for (const { net, parts } of shares.values()) {
-    splitCents(net, parts.map(p => p.bp)).forEach((cents, k) => {
+  for (const { cents: total, parts } of shares.values()) {
+    splitSigned(total, parts.map(p => p.bp)).forEach((cents, k) => {
       const key = parts[k]!.name ?? 'ohne Projekt'
       const known = projectMap.get(key) ?? { revenue: 0, expenses: 0 }
       projectMap.set(key, { revenue: known.revenue, expenses: known.expenses + cents })
@@ -185,7 +190,7 @@ export async function yearReport(pool: Pool, year: number): Promise<YearReport> 
   const received = async (y: number) => num((await rows<{ s: unknown }>(pool, 'SELECT SUM(amount_cents) AS s FROM invoice_payments WHERE YEAR(paid_on) = ?', [y]))[0]?.s)
 
   return {
-    year, months, customers, projects,
+    year, months, customers, projects, expensesGross: smallBusiness,
     categories,
     totals: {
       invoicedNet: num(sums?.net), invoicedTax: num(sums?.tax), received: months.reduce((s, m) => s + m.received, 0),

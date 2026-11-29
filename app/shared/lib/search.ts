@@ -108,7 +108,7 @@ export const SEARCH_PAGES: SearchEntry[] = [
   { kind: 'page', title: 'Start', detail: 'Übersicht', to: '/', text: 'erp übersicht start dashboard heute offene posten umsatz' },
   { kind: 'page', title: 'Projekte', detail: 'Betrieb', to: '/projects', text: 'github repositories vercel releases kompanie installationen' },
   { kind: 'page', title: 'Warnungen', detail: 'Betrieb', to: '/alerts', text: 'alerts statusmeldungen fehler kompanie app push benachrichtigungen' },
-  { kind: 'page', title: 'Kosten', detail: 'Betrieb', to: '/costs', text: 'ausgaben vercel abrechnung' },
+  { kind: 'page', title: 'Kosten', detail: 'Betrieb', to: '/costs', text: 'ausgaben vercel abrechnung laufende wiederkehrende abos lieferanten kategorien' },
   { kind: 'page', title: 'Rechnungen', detail: 'ERP', to: '/erp/invoices', text: 'ausgangsrechnungen liste' },
   { kind: 'page', title: 'Offene Rechnungen', detail: 'ERP · Rechnungen', to: '/erp/invoices?filter=unpaid', text: 'unbezahlt offene posten zahlungseingang' },
   { kind: 'page', title: 'Überfällige Rechnungen', detail: 'ERP · Rechnungen', to: '/erp/invoices?filter=overdue', text: 'mahnung zahlungserinnerung fällig' },

@@ -133,19 +133,6 @@ export interface ReleasesBox {
   now: number
 }
 
-export interface Cost {
-  id: number
-  name: string
-  provider: string | null
-  amountCents: number
-  currency: string
-  billingInterval: string
-  projectId: number | null
-  projectName: string | null
-  note: string | null
-  createdAt: string
-}
-
 export interface CronRun {
   startedAt: string
   finishedAt: string | null
@@ -195,6 +182,11 @@ export interface ProjectPage {
   reports: StatusReport[]
   installations: Installation[]
   alertsByInstallation: Record<string, Alert[]>
-  costs: Cost[]
+  /** The project's share of the incoming invoices: this year, and recurring per month. */
+  costs: {
+    year: number
+    yearCents: number
+    recurring: { supplierName: string, intervalMonths: number, monthlyCents: number, missing: boolean }[]
+  }
   history: ProjectNote[]
 }
