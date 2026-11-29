@@ -51,14 +51,31 @@ watch(open, (now) => {
   if (!now) term.value = ''
 })
 
+/**
+ * Scrolls to the #anchor of a link (a card of the settings) once it is drawn. The router's own
+ * scrolling can come too early: the settings first switch to the tab, then draw the card.
+ */
+function scrollToAnchor(to: string) {
+  const id = to.split('#')[1]
+  if (id === undefined || id === '') return
+  let tries = 0
+  const attempt = () => {
+    const target = document.getElementById(id)
+    if (target !== null) target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    else if (++tries < 20) setTimeout(attempt, 100)
+  }
+  nextTick(attempt)
+}
+
 function item(hit: SearchHit): CommandPaletteItem {
   return {
     label: hit.title,
     suffix: hit.detail,
     icon: SEARCH_GROUPS[hit.kind].icon,
-    onSelect: () => {
+    onSelect: async () => {
       open.value = false
-      navigateTo(hit.to)
+      await navigateTo(hit.to)
+      scrollToAnchor(hit.to)
     },
   }
 }
