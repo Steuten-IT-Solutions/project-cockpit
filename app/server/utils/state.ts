@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { firstNameOf } from '#shared/lib/start'
 import type { CockpitSession } from '#shared/types/session'
 
 export type SessionState = Omit<CockpitSession, 'flash'>
@@ -11,7 +12,7 @@ export async function sessionState(event: H3Event): Promise<SessionState> {
   const { users } = useCockpit(event)
   const user = session.userId === null ? null : await users.findById(session.userId)
   return {
-    user: user === null ? null : { id: user.id, username: user.username },
+    user: user === null ? null : { id: user.id, username: user.username, firstName: firstNameOf(user), storedFirstName: user.firstName },
     pending: (await pendingUser(event)) !== null,
     csrf: session.csrf,
     timezone: cockpitConfig(event).timezone,

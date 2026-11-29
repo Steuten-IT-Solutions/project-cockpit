@@ -51,6 +51,11 @@ export class UserRepository {
     await this.db.update(users).set({ passwordHash: hash }).where(eq(users.id, userId))
   }
 
+  /** Stores the first name for the greeting; null removes it. */
+  async setFirstName(userId: number, firstName: string | null): Promise<void> {
+    await this.db.update(users).set({ firstName }).where(eq(users.id, userId))
+  }
+
   async count(): Promise<number> {
     const [row] = await this.db.select({ n: count() }).from(users)
     return row?.n ?? 0

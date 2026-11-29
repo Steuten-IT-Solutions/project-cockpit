@@ -56,4 +56,14 @@ describe('master data pages', () => {
       expect((await client.request(path)).status, path).toBe(200)
     }
   })
+
+  it('greets the user by first name, stored or derived from the username', async () => {
+    // The test user is "christian": without a stored name the username gives it.
+    expect((await client.session()).user).toMatchObject({ firstName: 'Christian', storedFirstName: null })
+    expect((await send('PUT', '/api/account', { firstName: ' Chris ' })).status).toBe(200)
+    expect((await client.session()).user).toMatchObject({ firstName: 'Chris', storedFirstName: 'Chris' })
+    expect((await send('PUT', '/api/account', { firstName: 'x'.repeat(65) })).status).toBe(422)
+    expect((await send('PUT', '/api/account', { firstName: '' })).status).toBe(200)
+    expect((await client.session()).user).toMatchObject({ firstName: 'Christian', storedFirstName: null })
+  })
 })

@@ -81,8 +81,22 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
 }
 
 /** "Guten Morgen" … "Guten Abend" for an hour of the day (0–23). */
-export function greeting(hour: number): string {
-  if (hour >= 5 && hour < 11) return 'Guten Morgen'
-  if (hour >= 11 && hour < 18) return 'Guten Tag'
-  return 'Guten Abend'
+export function greeting(hour: number, firstName: string | null = null): string {
+  const text = hour >= 5 && hour < 11 ? 'Guten Morgen' : hour >= 11 && hour < 18 ? 'Guten Tag' : 'Guten Abend'
+  return firstName === null ? text : `${text}, ${firstName}`
+}
+
+/** Usernames that are roles, not names: no "Guten Tag, Admin". */
+const NOT_NAMES = new Set(['admin', 'administrator', 'root', 'cockpit', 'user', 'benutzer', 'test', 'info', 'office', 'buero', 'büro', 'steuten'])
+
+/**
+ * The first name for the greeting: the stored one, otherwise the first part of the username when it
+ * looks like a name ("christian" or "christian.steuten" → "Christian"), otherwise null.
+ */
+export function firstNameOf(user: { username: string, firstName: string | null }): string | null {
+  const stored = user.firstName?.trim() ?? ''
+  if (stored !== '') return stored
+  const part = user.username.trim().split(/[.@_\s-]/)[0] ?? ''
+  if (!/^\p{L}{2,}$/u.test(part) || NOT_NAMES.has(part.toLowerCase())) return null
+  return part.charAt(0).toLocaleUpperCase('de') + part.slice(1).toLocaleLowerCase('de')
 }
