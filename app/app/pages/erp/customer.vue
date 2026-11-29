@@ -131,12 +131,15 @@ const salesLabel = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QU
           </UFormField>
           <div class="grid grid-cols-3 gap-3">
             <UFormField label="PLZ" required>
-              <UInput v-model="form.postcode" :maxlength="10" inputmode="numeric" class="w-full" />
+              <UInput v-model="form.postcode" :maxlength="10" :inputmode="form.country === 'DE' ? 'numeric' : 'text'" class="w-full" />
             </UFormField>
             <UFormField label="Ort" required class="col-span-2">
               <UInput v-model="form.city" :maxlength="100" class="w-full" />
             </UFormField>
           </div>
+          <UFormField label="Land">
+            <CountrySelect v-model="form.country" />
+          </UFormField>
           <UFormField label="E-Mail für Rechnungen" hint="optional">
             <UInput v-model="form.email" type="email" :maxlength="190" class="w-full" />
           </UFormField>
