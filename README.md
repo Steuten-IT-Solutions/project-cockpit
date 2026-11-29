@@ -225,6 +225,26 @@ mail.steuten-it-solutions.de`, `TXT @ v=spf1 -all`, `TXT _dmarc v=DMARC1; p=reje
 
 `/var/vmail` holds the mail; include it in the server backup.
 
+### Mailboxes in Microsoft 365
+
+When the mailboxes move to Microsoft 365, `bash server-setup.sh mail-m365 <MX host>` (the MX
+value that the Microsoft 365 admin center shows for the domain) turns this server from the
+domain's mailbox server into a relay: Postfix no longer delivers `steuten-it-solutions.de` into
+Dovecot but sends everything for it to Microsoft. That covers mail the server creates itself
+(cockpit alerts, the website's contact form to `info@`, cron mail to root), mail that still arrives
+here because a sender cached the old MX record, and the further domains, whose MX stays on this
+server (`info@steuten-it-solutions.com` is rewritten to `info@steuten-it-solutions.de` as before
+and then relayed). Only known addresses are accepted, so the server is no open relay. Sending
+stays as it is (DKIM `s2026`, the server's SPF entry). Dovecot keeps running so that Microsoft's
+IMAP migration can still copy from the old mailboxes; stop it once the migration is removed.
+`bash server-setup.sh mail-m365 off` delivers locally again (rollback).
+
+Order: run `mail-m365` right before the domain's MX record moves to Microsoft. The
+forwardings (`invoice@`, `belege@`, `postmaster@`, `abuse@`) must exist as extra addresses in
+Microsoft 365 too, because external mail to them no longer passes this server. Mail from other
+domains that this server relays (stragglers, the further domains) reaches Microsoft from an IP
+address that is not in the sender's SPF record; check the Junk folder after the move.
+
 ## Backup
 
 `bash server-setup.sh backup uXXXXX@uXXXXX.your-storagebox.de` sets up an hourly off-site backup
