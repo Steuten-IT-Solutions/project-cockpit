@@ -2,6 +2,7 @@
 # Checks the static company website in website/ before it is deployed (CI, job "website"):
 #   - no open placeholder ("{{OFFEN: ...}}") is left, so an unfinished text never goes live
 #   - no inline script or style and nothing loaded from another host: the site's CSP forbids them
+#     (scripts are allowed only as files from this host)
 #   - every internal link and asset points to a file that exists
 set -euo pipefail
 cd "$(dirname "$0")/../website"
@@ -11,7 +12,9 @@ err() { echo "website: $*" >&2; fail=1; }
 if grep -rn '{{OFFEN' --include='*.html' --include='*.css' --include='*.svg' . ; then
     err "open placeholders left (see above)"
 fi
-if grep -rniE '<script|<style|[[:space:]]style=|[[:space:]]on[a-z]+=' --include='*.html' . ; then
+# Scripts only as files from this host (<script src="/..." defer></script>), never inline.
+if grep -rniE '<script|<style|[[:space:]]style=|[[:space:]]on[a-z]+=' --include='*.html' . \
+        | grep -vE '<script src="/[^"]*" defer></script>' ; then
     err "inline script or style found (see above)"
 fi
 # Links to other sites are fine (the visitor leaves the page); loading anything from them is not.

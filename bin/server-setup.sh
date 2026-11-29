@@ -1617,7 +1617,7 @@ EOF
 
 # Company website on WEB_HOST (www) and WEB_APEX: static files from $APP/website (website/ in
 # the repository, deployed with every merge). No PHP, no .htaccess, a CSP that allows only files
-# from this host. Only the contact form's POST goes to the Node cockpit (needs step "node"
+# from this host (scripts too, but no inline ones). Only the contact form's POST goes to the Node cockpit (needs step "node"
 # and the cutover; until then the form shows its error page). The apex redirects to www. Access logs go to /var/log/website and are deleted
 # after at most 7 days (the privacy notice on the site says so). Without a certificate the site
 # answers on port 80 only; once both names point to this server, the step gets one from Let's
@@ -1655,7 +1655,7 @@ website_site() {
     # Node not running: the form's error page instead of Apache's.
     ErrorDocument 502 /kontakt/fehler/index.html
     ErrorDocument 503 /kontakt/fehler/index.html
-    Header always set Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    Header always set Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     Header always set X-Content-Type-Options "nosniff"
     Header always set Referrer-Policy "no-referrer"
     Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
