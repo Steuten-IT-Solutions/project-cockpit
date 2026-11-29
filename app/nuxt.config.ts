@@ -11,8 +11,14 @@ export default defineNuxtConfig({
       htmlAttrs: { lang: 'de' },
       title: 'Cockpit',
       meta: [{ name: 'robots', content: 'noindex, nofollow' }, { name: 'color-scheme', content: 'light dark' }],
-      // Installable on the phone's home screen (needed for push on iPhones).
-      link: [{ rel: 'manifest', href: '/manifest.webmanifest' }],
+      // Installable on the phone's home screen (needed for push on iPhones). Chrome installs
+      // the app only when the manifest names PNG icons of 192 and 512 px; iPhones take the
+      // apple-touch-icon instead.
+      link: [
+        { rel: 'manifest', href: '/manifest.webmanifest' },
+        { rel: 'icon', href: '/logo-s.svg', type: 'image/svg+xml' },
+        { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
+      ],
     },
   },
 
