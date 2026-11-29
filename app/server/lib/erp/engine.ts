@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
+import { addressCountryLine } from '#shared/lib/countries'
 import type { Language } from '#shared/lib/language'
 
 // The bridge to the PHP e-invoice code (bin/invoice.php). PHP keeps this job because
@@ -19,6 +20,8 @@ export interface PartyDocument {
   email?: string | null
   phone?: string | null
   contactName?: string | null
+  /** Printed as the last address line (foreign buyers only); added by render(), never stored. */
+  countryLine?: string | null
 }
 
 export interface RenderDocument {
@@ -77,7 +80,8 @@ export class InvoiceEngine {
 
   /** PDF (and for mode invoice the XML embedded in it) of a document. */
   async render(document: RenderDocument): Promise<{ pdf: Buffer, xml: string | null }> {
-    const out = await this.run('render', Buffer.from(JSON.stringify(document), 'utf8')) as { pdf: string, xml: string | null }
+    const buyer = { ...document.buyer, countryLine: addressCountryLine(document.buyer.country, document.seller.country, document.language) }
+    const out = await this.run('render', Buffer.from(JSON.stringify({ ...document, buyer }), 'utf8')) as { pdf: string, xml: string | null }
     return { pdf: Buffer.from(out.pdf, 'base64'), xml: out.xml }
   }
 
