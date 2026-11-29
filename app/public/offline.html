@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
+  <title>Keine Verbindung · Steuten IT Solutions</title>
+  <!-- Kept on the device by the service worker (public/sw.js); no company data on this page.
+       Absolute paths: the worker shows it under any address that failed to load. -->
+  <link rel="stylesheet" href="/offline.css">
+  <link rel="icon" href="/logo-s.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <script src="/offline.js" defer></script>
+</head>
+<body>
+  <main>
+    <header class="brand">
+      <img src="/logo-s.svg" alt="" width="40" height="40">
+      <span>Steuten IT Solutions <small>intern</small></span>
+    </header>
+
+    <section class="card" id="connection">
+      <h1 id="title">Keine Verbindung</h1>
+      <p id="lead">Dein Gerät ist gerade offline oder der Server ist nicht erreichbar. Rechnungen, Kunden und andere Daten gibt es nur mit Netz.</p>
+      <a class="button primary" id="retry" href="">Erneut versuchen</a>
+    </section>
+
+    <section class="card">
+      <h2>Beleg offline erfassen</h2>
+      <p class="muted">Fotografiere einen Beleg oder wähle ein PDF. Er bleibt auf diesem Gerät, bis du die App wieder mit Netz öffnest und angemeldet bist. Dann landet er unter Eingangsrechnungen bei den Dateien, die auf das Erfassen warten.</p>
+      <noscript><p class="problem">Dafür muss JavaScript an sein.</p></noscript>
+      <form id="capture" hidden>
+        <div class="choices">
+          <label class="button primary">
+            Foto aufnehmen
+            <input type="file" name="photo" accept="image/*" capture="environment">
+          </label>
+          <label class="button">
+            Datei wählen
+            <input type="file" name="file" accept="image/jpeg,image/png,application/pdf">
+          </label>
+        </div>
+        <p class="chosen" id="chosen" hidden></p>
+        <label class="field">
+          Notiz (freiwillig)
+          <input type="text" name="note" maxlength="200" placeholder="z. B. Tanken Shell, Bewirtung" autocomplete="off">
+        </label>
+        <button type="submit" class="button primary" id="save" disabled>Beleg speichern</button>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="card" id="waiting" hidden>
+      <h2>Warten auf das Hochladen</h2>
+      <ul id="list"></ul>
+    </section>
+  </main>
+</body>
+</html>

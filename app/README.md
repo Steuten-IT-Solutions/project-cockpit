@@ -89,6 +89,14 @@ The same rules as the PHP cockpit, checked by the integration tests:
   bootstrap scripts, which carry a per-response nonce. Styles allow `'unsafe-inline'`, because
   the UI components set style attributes at runtime; injected CSS cannot run code. Framing is
   forbidden, no CORS, `no-store`, `noindex`.
+- **Offline:** the service worker (`public/sw.js`) keeps only the static page
+  `public/offline.html` (with its script, style and logo) on the device and shows it when a page
+  cannot load for lack of network. Pages and data are never cached. On that page receipts can be
+  photographed; they stay in the device's IndexedDB until the app, online and logged in, sends
+  them to `POST /api/erp/incoming/offline` (`app/components/OfflineSync.vue`). They then wait on
+  *Eingangsrechnungen* like mailbox attachments. The page gets its own strict policy in
+  `nuxt.config.ts` (static files get none from nuxt-security). Raise `OFFLINE_CACHE` in `sw.js`
+  whenever one of the offline files changes.
 - **Client IP:** Node listens on localhost only; behind Apache the last `X-Forwarded-For` entry
   is used, which Apache appends and a client cannot forge.
 
