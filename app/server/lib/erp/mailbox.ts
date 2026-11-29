@@ -180,6 +180,7 @@ export interface MailSource {
   list(limit: number): Promise<string[]>
   /** The MIME source of a message; null if it is larger than `limit` bytes. */
   source(id: string, limit: number): Promise<Buffer | null>
+  /** Marks the message as read and moves it into `folder`. */
   move(id: string, folder: string): Promise<void>
   close(): Promise<void>
 }
@@ -238,6 +239,8 @@ export function imapSource(client: ImapFlow): MailSource {
       return message.source
     },
     async move(uid, folder) {
+      // Marked read (\\Seen) before the move, so it arrives read in the target folder.
+      await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true })
       await client.messageMove(uid, folder, { uid: true })
     },
     async close() {

@@ -9,8 +9,23 @@ export function useListState<T extends Record<string, string>>(defaults: T, allo
   const route = useRoute()
   const router = useRouter()
   const state = reactive(readListQuery(route.query, defaults, allowed)) as T
+  // The values last written to or read from the address. A change of the address that only
+  // echoes our own write is skipped, so a slow echo cannot undo a newer keystroke.
+  let synced = JSON.stringify({ ...state })
   watch(() => ({ ...state }), (now) => {
+    synced = JSON.stringify(now)
     router.replace({ query: writeListQuery(route.query, now, defaults) })
+  })
+  // The other way round: a link to the same page with other values (e.g. from the global
+  // search, /erp/settings?tab=belege while the settings are open) changes the list too.
+  const path = route.path
+  watch(() => route.query, (query) => {
+    // Leaving for another page also changes the address; that is not meant for this list.
+    if (route.path !== path) return
+    const read = readListQuery(query, defaults, allowed)
+    if (JSON.stringify(read) === synced) return
+    synced = JSON.stringify(read)
+    Object.assign(state, read)
   })
   return state
 }

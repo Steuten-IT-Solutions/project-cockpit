@@ -77,6 +77,9 @@ function edit(e: TimeEntry) {
   editId.value = e.id
   document.getElementById('time-form')?.scrollIntoView({ behavior: 'smooth' })
 }
+// The global search links here with ?edit=<id>.
+useEditFromQuery(() => data.value?.entries, edit)
+
 async function remove(e: TimeEntry) {
   if (await run(`delete-${e.id}`, () => cockpitSend('DELETE', `/api/erp/time/${e.id}`)) !== null) await refresh()
 }

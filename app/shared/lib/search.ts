@@ -1,0 +1,146 @@
+import { priceText } from './erp'
+
+// The global search (header field, Ctrl+K). Pure, so it is unit tested: the server uses it to
+// search the records (server/api/erp/search.get.ts), the browser to search the pages and
+// settings below without asking the server.
+
+/** What a hit is; decides the group and the icon in the search window. */
+export type SearchKind = 'page' | 'setting' | 'customer' | 'supplier' | 'article' | 'invoice' | 'quote' | 'order'
+  | 'incoming' | 'subscription' | 'time' | 'project'
+
+export interface SearchHit {
+  kind: SearchKind
+  /** Main line, e.g. "R-2026-0001" or "Muster GmbH". */
+  title: string
+  /** Second line, e.g. customer, date and amount. */
+  detail: string
+  /** Where clicking the hit leads (a path in the cockpit). */
+  to: string
+}
+
+/** A record as the search sees it: its hit plus the text it can be found by. */
+export interface SearchEntry extends SearchHit {
+  /** Everything the record can be found by; the title counts too. */
+  text: string
+}
+
+/** Headings of the groups in the search window, in this order. */
+export const SEARCH_GROUPS: Record<SearchKind, { label: string, icon: string }> = {
+  page: { label: 'Seiten', icon: 'i-lucide-layout-grid' },
+  setting: { label: 'Einstellungen', icon: 'i-lucide-settings' },
+  customer: { label: 'Kunden', icon: 'i-lucide-users' },
+  invoice: { label: 'Rechnungen', icon: 'i-lucide-file-text' },
+  quote: { label: 'Angebote', icon: 'i-lucide-file-pen' },
+  order: { label: 'Auftragsbestätigungen', icon: 'i-lucide-file-check' },
+  incoming: { label: 'Eingangsrechnungen', icon: 'i-lucide-inbox' },
+  supplier: { label: 'Lieferanten', icon: 'i-lucide-truck' },
+  article: { label: 'Artikel', icon: 'i-lucide-package' },
+  subscription: { label: 'Wiederkehrende Rechnungen', icon: 'i-lucide-repeat' },
+  time: { label: 'Zeiten', icon: 'i-lucide-clock' },
+  project: { label: 'Projekte', icon: 'i-lucide-folder-git-2' },
+}
+
+/** Lower case without accents, so "muller" also finds "Müller" and "strasse" finds "Straße". */
+export function fold(text: string): string {
+  return text.toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/\p{M}/gu, '')
+}
+
+/** The words of a query, folded; empty words dropped. */
+export function searchWords(query: string): string[] {
+  return fold(query).split(/\s+/).filter(w => w !== '')
+}
+
+/**
+ * How well a text matches: null if any word is missing (every word must occur, e.g.
+ * "muster 2026"), else a score; higher is better. A title starting with the query ranks first,
+ * then titles containing a word at a word start, then matches anywhere.
+ */
+export function matchScore(words: string[], title: string, text: string): number | null {
+  if (words.length === 0) return null
+  const t = fold(title)
+  const all = `${t} ${fold(text)}`
+  if (!words.every(w => all.includes(w))) return null
+  let score = 0
+  if (t.startsWith(words.join(' '))) score += 100
+  for (const w of words) {
+    if (t.includes(w)) score += 10
+    if (new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(w)}`, 'u').test(t)) score += 5
+  }
+  return score
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** The best hits for a query, best first; ties keep the order of `entries`. */
+export function search(entries: SearchEntry[], query: string, limit = 30): SearchHit[] {
+  const words = searchWords(query)
+  if (words.length === 0) return []
+  return entries
+    .map((entry, index) => ({ entry, index, score: matchScore(words, entry.title, entry.text) }))
+    .filter((r): r is { entry: SearchEntry, index: number, score: number } => r.score !== null)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, limit)
+    .map(({ entry }) => ({ kind: entry.kind, title: entry.title, detail: entry.detail, to: entry.to }))
+}
+
+/** Amount as text in both spellings, so "119", "119,00" and "1.190,00" find it. */
+export function amountText(cents: number): string {
+  const plain = priceText(cents)
+  const grouped = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents / 100)
+  return plain === grouped ? plain : `${plain} ${grouped}`
+}
+
+/** A date (YYYY-MM-DD) in both spellings, so "2026-11" and "29.11.2026" find it. */
+export function dateText(iso: string | null | undefined): string {
+  if (iso === null || iso === undefined || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return ''
+  const [y, m, d] = iso.slice(0, 10).split('-')
+  return `${iso.slice(0, 10)} ${d}.${m}.${y}`
+}
+
+/**
+ * The cockpit's pages and the ERP's settings, with the words they can be found by. Fixed text,
+ * searched in the browser. When a page or setting moves, change its `to` here.
+ */
+export const SEARCH_PAGES: SearchEntry[] = [
+  // Pages
+  { kind: 'page', title: 'Projekte', detail: 'Cockpit', to: '/', text: 'github repositories übersicht start dashboard' },
+  { kind: 'page', title: 'Warnungen', detail: 'Cockpit', to: '/alerts', text: 'alerts statusmeldungen fehler kompanie app' },
+  { kind: 'page', title: 'Kosten', detail: 'Cockpit', to: '/costs', text: 'ausgaben vercel abrechnung' },
+  { kind: 'page', title: 'ERP-Übersicht', detail: 'ERP', to: '/erp', text: 'erp start offene posten umsatz' },
+  { kind: 'page', title: 'Rechnungen', detail: 'ERP', to: '/erp/invoices', text: 'ausgangsrechnungen liste' },
+  { kind: 'page', title: 'Offene Rechnungen', detail: 'ERP · Rechnungen', to: '/erp/invoices?filter=unpaid', text: 'unbezahlt offene posten zahlungseingang' },
+  { kind: 'page', title: 'Überfällige Rechnungen', detail: 'ERP · Rechnungen', to: '/erp/invoices?filter=overdue', text: 'mahnung zahlungserinnerung fällig' },
+  { kind: 'page', title: 'Rechnungsentwürfe', detail: 'ERP · Rechnungen', to: '/erp/invoices?filter=draft', text: 'entwurf' },
+  { kind: 'page', title: 'Neue Rechnung', detail: 'ERP · Rechnungen', to: '/erp/invoice?id=new', text: 'rechnung schreiben erstellen anlegen' },
+  { kind: 'page', title: 'Angebote', detail: 'ERP · Angebote & Aufträge', to: '/erp/sales?kind=quote', text: 'angebot kostenvoranschlag' },
+  { kind: 'page', title: 'Neues Angebot', detail: 'ERP · Angebote & Aufträge', to: '/erp/sales-document?id=new&kind=quote', text: 'angebot schreiben erstellen anlegen' },
+  { kind: 'page', title: 'Auftragsbestätigungen', detail: 'ERP · Angebote & Aufträge', to: '/erp/sales?kind=order', text: 'aufträge auftrag ab' },
+  { kind: 'page', title: 'Neue Auftragsbestätigung', detail: 'ERP · Angebote & Aufträge', to: '/erp/sales-document?id=new&kind=order', text: 'auftrag erstellen anlegen' },
+  { kind: 'page', title: 'Zeiten', detail: 'ERP', to: '/erp/time', text: 'zeiterfassung stunden aufwand abrechnen' },
+  { kind: 'page', title: 'Wiederkehrende Rechnungen', detail: 'ERP', to: '/erp/subscriptions', text: 'abo abonnement monatlich jährlich wartung hosting' },
+  { kind: 'page', title: 'Eingangsrechnungen', detail: 'ERP', to: '/erp/incoming', text: 'belege ausgaben lieferanten rechnung erfassen hochladen postfach' },
+  { kind: 'page', title: 'Kunden', detail: 'ERP', to: '/erp/customers', text: 'kontakte adressen kunde anlegen sprache englisch english' },
+  { kind: 'page', title: 'Artikel', detail: 'ERP', to: '/erp/articles', text: 'katalog leistungen produkte preise' },
+  { kind: 'page', title: 'Auswertung', detail: 'ERP', to: '/erp/reports', text: 'bericht euer einnahmen überschuss umsatzsteuer export steuerberater datev csv' },
+  { kind: 'page', title: 'ERP-Einstellungen', detail: 'ERP', to: '/erp/settings', text: 'einstellungen konfiguration' },
+
+  // Settings (ERP → Einstellungen): the tab in ?tab=, the card as #anchor.
+  { kind: 'setting', title: 'Firmendaten', detail: 'Einstellungen · Firma', to: '/erp/settings?tab=firma#firma-daten', text: 'firma name unternehmen inhaber ansprechpartner adresse straße plz ort e-mail telefon website' },
+  { kind: 'setting', title: 'Steuernummer und USt-IdNr.', detail: 'Einstellungen · Steuern und Bank', to: '/erp/settings?tab=firma#firma-steuern', text: 'steuern ust-idnr umsatzsteuer-id vat finanzamt' },
+  { kind: 'setting', title: 'Kleinunternehmerregelung', detail: 'Einstellungen · Steuern und Bank', to: '/erp/settings?tab=firma#firma-steuern', text: '§ 19 ustg keine umsatzsteuer befreiungsgrund steuerbefreiung 0 %' },
+  { kind: 'setting', title: 'Zahlungsziel', detail: 'Einstellungen · Steuern und Bank', to: '/erp/settings?tab=firma#firma-steuern', text: 'tage fälligkeit zahlungsfrist' },
+  { kind: 'setting', title: 'Bankverbindung', detail: 'Einstellungen · Steuern und Bank', to: '/erp/settings?tab=firma#firma-steuern', text: 'iban bic bank konto' },
+  { kind: 'setting', title: 'E-Mail-Absender', detail: 'Einstellungen · E-Mail', to: '/erp/settings?tab=belege#belege-absender', text: 'absender versand mail von rechnung@ info@ eigener absender je beleg' },
+  { kind: 'setting', title: 'Text der E-Mail', detail: 'Einstellungen · E-Mail', to: '/erp/settings?tab=belege#belege-texte', text: 'mailtexte vorlage platzhalter anschreiben eigener text je beleg standardtext englisch english sprache' },
+  { kind: 'setting', title: 'Logo', detail: 'Einstellungen · Firma', to: '/erp/settings?tab=firma#firma-logo', text: 'logo bild briefkopf svg png hochladen' },
+  { kind: 'setting', title: 'Postfach für Eingangsrechnungen', detail: 'Einstellungen · Postfach', to: '/erp/settings?tab=postfach#postfach', text: 'imap mailserver abruf benutzer passwort eingangsrechnung@ belege jetzt abrufen' },
+  { kind: 'setting', title: 'Microsoft 365', detail: 'Einstellungen · Microsoft 365', to: '/erp/settings?tab=microsoft#microsoft365', text: 'graph entra azure m365 outlook exchange mandant tenant client-id anwendungs-id app-registrierung senden abrufen verbindung testen' },
+  { kind: 'setting', title: 'Zertifikat für Microsoft 365', detail: 'Einstellungen · Microsoft 365', to: '/erp/settings?tab=microsoft#microsoft365', text: 'zertifikat certificate entra erneuern ablauf herunterladen' },
+]
+
+/** Pages and settings matching a query, best first (searched in the browser). */
+export function searchPages(query: string, limit = 8): SearchHit[] {
+  return search(SEARCH_PAGES, query, limit)
+}

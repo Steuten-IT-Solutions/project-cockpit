@@ -200,6 +200,7 @@ describe('ERP', () => {
       [13, mail('Hallo', [])],
     ])
     const moved: [number, string][] = []
+    const seen: number[] = []
     const created: string[] = []
     const fake = {
       connect: async () => {},
@@ -208,6 +209,7 @@ describe('ERP', () => {
       getMailboxLock: async () => ({ release: () => {} }),
       search: async () => [...messages.keys()],
       fetchOne: async (uid: string) => ({ source: messages.get(Number(uid)), size: messages.get(Number(uid))!.length }),
+      messageFlagsAdd: async (uid: string, flags: string[]) => { if (flags.includes('\\Seen')) seen.push(Number(uid)) },
       messageMove: async (uid: string, folder: string) => { moved.push([Number(uid), folder]) },
       logout: async () => {},
       close: () => {},
@@ -218,6 +220,7 @@ describe('ERP', () => {
       const result = await fetchMailbox({ host: 'x', user: 'y', password: 'z' }, pool, engine, '2026-11-27 08:05:00', () => fake)
       expect(result).toEqual({ messages: 3, booked: 1, waiting: 1, ignored: 0 })
       expect(moved).toEqual([[11, 'Verarbeitet'], [12, 'Verarbeitet'], [13, 'Ohne Rechnung']])
+      expect(seen).toEqual([11, 12, 13])
       // The same file again (e.g. forwarded twice) is not taken twice.
       moved.length = 0
       expect(await fetchMailbox({ host: 'x', user: 'y', password: 'z' }, pool, engine, '2026-11-27 08:20:00', () => fake)).toEqual({ messages: 3, booked: 0, waiting: 0, ignored: 2 })
@@ -493,6 +496,7 @@ describe('ERP', () => {
     expect((await send('POST', `/api/erp/incoming/${id}/paid`, { paidOn: `${year}-02-03`, paidAmount: '23,80' })).status).toBe(200)
     expect((await client.json<{ invoice: Record<string, unknown> }>(`/api/erp/incoming/${id}`)).invoice).toMatchObject({ paidCents: null })
   })
+
   it('writes documents and e-mails in the customer\'s language', async () => {
     const created = await send('POST', '/api/erp/customers', { kind: 'business', name: 'Example Ltd', street: '1 High Street', postcode: 'SW1A 1AA', city: 'London', country: 'GB', language: 'en', email: 'buyer@example.org' })
     const englishId = created.json.id as number
@@ -524,5 +528,18 @@ describe('ERP', () => {
     const storno = text(Buffer.from(await (await client.request(`/api/erp/invoices/${cancelled.json.id as number}/pdf`)).arrayBuffer()))
     expect(storno).toContain('Cancellation invoice')
     expect(storno).toContain('Reason for cancellation: wrong address')
+  })
+
+  it('finds records with the global search', async () => {
+    const hits = async (q: string) => (await client.json<{ hits: { kind: string, title: string, to: string }[] }>(`/api/erp/search?q=${encodeURIComponent(q)}`)).hits
+    expect(await hits('')).toEqual([])
+    // The invoice of the first test: by number, by customer and by the note, which the list leaves out.
+    expect((await hits(invoiceNumber))[0]).toMatchObject({ kind: 'invoice', title: invoiceNumber, to: `/erp/invoice?id=${invoiceId}` })
+    expect((await hits('erika')).some(h => h.kind === 'customer' && h.to === `/erp/customers?edit=${customerId}`)).toBe(true)
+    expect((await hits('danke kunde')).some(h => h.kind === 'invoice' && h.to === `/erp/invoice?id=${invoiceId}`)).toBe(true)
+    // Position texts of quotes and order confirmations ("Vor Ort" in LINE).
+    expect((await hits('vor ort')).map(h => h.kind)).toEqual(expect.arrayContaining(['invoice', 'quote', 'order']))
+    expect((await hits('KI-Dienst AI-1'))[0]).toMatchObject({ kind: 'incoming' })
+    expect((await fetch(`${BASE}/api/erp/search?q=kunde`)).status).toBe(401)
   })
 })
