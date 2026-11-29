@@ -144,6 +144,20 @@ until it is entered by hand or ignored. The same file is never taken twice (SHA-
 message is moved to "Verarbeitet" (or "Ohne Rechnung"), never deleted, and stays in the mail
 archive.
 
+**Microsoft 365 (Graph).** Under ERP → Einstellungen → Microsoft 365 the cockpit can fetch the
+mailbox and send all its e-mails (documents, alerts, contact form) through Microsoft Graph
+instead of IMAP and the server's sendmail; each part is switched on separately
+(`server/lib/graph`, migration 0027). It signs in as an Entra app with a certificate (OAuth
+client credentials, no password): the cockpit makes the RSA key and a self-signed certificate,
+keeps the key encrypted with the app key, and offers the `.cer` to upload once in the app
+registration. "Verbindung testen" makes a new certificate active once Microsoft accepts it.
+30 days before it runs out, the background job adds the next certificate with Graph `addKey`
+(proven with the current one, no extra permission needed) and removes the old one with
+`removeKey` at the next run. The app gets no Mail.* permission in Entra; access is limited in
+Exchange Online with RBAC for Applications: "Application Mail.ReadWrite" for the incoming
+invoices mailbox (messages are moved) and "Application Mail.Send" for the sender mailboxes.
+`NUXT_MAIL_GRAPH_LOGIN` and `NUXT_MAIL_GRAPH_API` change Microsoft's addresses for tests only.
+
 **Invoices without e-invoice data.** When such a file is entered, the form is filled with
 suggestions (`POST /api/erp/incoming/extract`). The text comes from the PDF itself (pdftotext)
 or, for scans and photos, from Tesseract OCR with the German model (`server/lib/erp/ocr.ts`);

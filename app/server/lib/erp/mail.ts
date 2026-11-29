@@ -6,6 +6,9 @@ import { bareAddress, encodeHeader } from '../status/notifier'
 // sendmail (Postfix) like the alert e-mails. The message is built here as MIME
 // multipart/mixed; text and files are base64 so no line can be too long.
 
+/** A sending error whose (German) message may be shown to the user as it is. */
+export class MailError extends Error {}
+
 export interface Attachment { filename: string, contentType: string, content: Buffer }
 
 export interface OutgoingMail {

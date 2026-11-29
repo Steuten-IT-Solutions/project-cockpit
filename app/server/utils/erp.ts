@@ -7,6 +7,11 @@ import { type DraftInput, InvoiceError } from '../lib/erp/invoices'
 import type { SalesInput, SalesKind } from '../lib/erp/sales'
 import { TimeRepository } from '../lib/erp/timeEntries'
 import { sendmailSender } from '../lib/erp/mail'
+import { MicrosoftGraph } from '../lib/graph/microsoft'
+import { switchingSender } from '../lib/graph/send'
+import type { CockpitConfig } from '../lib/config'
+import type { Crypto } from '../lib/crypto'
+import type { Pool } from 'mysql2/promise'
 import { MasterData } from '../lib/erp/masterData'
 import { utc } from '../lib/time'
 
@@ -26,15 +31,23 @@ export function erpEngine(event?: H3Event): InvoiceEngine {
   return engine.instance
 }
 
+/** Microsoft 365 (Graph): settings, certificates and the client of the Entra app. */
+export function microsoftGraph(pool: Pool, crypto: Crypto, config: CockpitConfig): MicrosoftGraph {
+  return new MicrosoftGraph(pool, crypto, { login: config.mail.graphLogin, api: config.mail.graphApi })
+}
+
 export function useErp(event: H3Event) {
   const { pool, config, crypto } = useCockpit(event)
+  const graph = microsoftGraph(pool, crypto, config)
   return {
     pool,
     config,
     crypto,
     master: new MasterData(pool),
     engine: erpEngine(event),
-    mail: sendmailSender(config.mail.sendmail),
+    graph,
+    // Through Microsoft 365 when switched on in the settings, else through the server's sendmail.
+    mail: switchingSender(graph, sendmailSender(config.mail.sendmail), utc),
     /** Today in the cockpit's time zone (invoice dates are local days). */
     today: () => today(config.timezone),
     now: () => utc(),

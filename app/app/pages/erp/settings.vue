@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { MAIL_SENDERS } from '#shared/lib/erp'
-import type { CompanySettings, MailboxSettings } from '#shared/types/erp'
+import { day, MAIL_SENDERS } from '#shared/lib/erp'
+import type { CompanySettings, GraphCertificateInfo, GraphSettings, MailboxSettings } from '#shared/types/erp'
 
 // Own company data, printed on every document and copied into each invoice when it
 // is finalized (later changes do not touch issued invoices). Also the logo and the
@@ -75,6 +75,40 @@ async function saveMailbox() {
 }
 async function fetchMailbox() {
   await run('mailbox-fetch', () => cockpitSend('POST', '/api/erp/mailbox/fetch'))
+}
+
+// Microsoft 365 (server/lib/graph): the Entra app the cockpit signs in with by certificate,
+// to fetch the mailbox and to send e-mails. Off until switched on here; then IMAP and the
+// server's sendmail are no longer used for that part.
+const { data: graph, refresh: refreshGraph } = await useFetch<GraphSettings>('/api/erp/graph')
+const graphForm = reactive({
+  tenantId: graph.value?.tenantId ?? '',
+  clientId: graph.value?.clientId ?? '',
+  appObjectId: graph.value?.appObjectId ?? '',
+  mailbox: graph.value?.mailbox ?? 'eingangsrechnung@steuten-it-solutions.de',
+  fetchEnabled: graph.value?.fetchEnabled ?? false,
+  sendEnabled: graph.value?.sendEnabled ?? false,
+})
+const CERT_STATUS: Record<GraphCertificateInfo['status'], { label: string, color: 'success' | 'warning' | 'neutral' }> = {
+  pending: { label: 'Noch nicht bestätigt', color: 'warning' },
+  active: { label: 'Aktiv', color: 'success' },
+  retiring: { label: 'Ersetzt, wird entfernt', color: 'neutral' },
+  retired: { label: 'Entfernt', color: 'neutral' },
+}
+async function saveGraph() {
+  if (await run('graph', () => cockpitSend('PUT', '/api/erp/graph', { ...graphForm })) === null) {
+    // Refused (e.g. switched on too early): show the stored state again.
+    graphForm.fetchEnabled = graph.value?.fetchEnabled ?? false
+    graphForm.sendEnabled = graph.value?.sendEnabled ?? false
+  }
+  await refreshGraph()
+}
+async function testGraph() {
+  await run('graph-test', () => cockpitSend('POST', '/api/erp/graph/test'))
+  await refreshGraph()
+}
+async function createCertificate() {
+  if (await run('graph-cert', () => cockpitSend('POST', '/api/erp/graph/certificate')) !== null) await refreshGraph()
 }
 
 async function removeLogo() {
@@ -259,6 +293,78 @@ async function removeLogo() {
           </UButton>
         </div>
       </form>
+    </UCard>
+
+    <UCard v-if="graph">
+      <template #header>
+        <h2 class="font-semibold text-highlighted">
+          Microsoft 365
+        </h2>
+      </template>
+      <div class="space-y-4">
+        <p class="text-xs text-muted">
+          Das Cockpit meldet sich mit einem eigenen Zertifikat bei Microsoft an (App-Registrierung in Entra, ohne Passwort). Damit holt es die Eingangsrechnungen aus dem Postfach und verschickt Rechnungen, Mahnungen, Angebote und Warnungen. Solange die Schalter aus sind, bleibt es bei IMAP und dem Mailserver auf dem Server.
+        </p>
+        <div>
+          <p class="mb-2 text-sm font-medium">
+            Zertifikat
+          </p>
+          <p v-if="graph.certificates.length === 0" class="text-sm text-muted">
+            Noch keins. Erzeuge eins, lade es herunter und dann in der App-Registrierung unter „Zertifikate & Geheimnisse“ hoch.
+          </p>
+          <ul v-else class="divide-y divide-default">
+            <li v-for="c in graph.certificates" :key="c.id" class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+              <div class="min-w-0">
+                <p class="truncate font-mono text-xs">
+                  {{ c.thumbprint }}
+                </p>
+                <p class="text-xs text-muted">
+                  gültig bis {{ day(c.notAfter.slice(0, 10)) }}<span v-if="c.lastUsedAt"> · zuletzt benutzt {{ day(c.lastUsedAt.slice(0, 10)) }}</span>
+                </p>
+              </div>
+              <div class="flex items-center gap-2">
+                <UBadge :color="CERT_STATUS[c.status].color" variant="subtle" :label="CERT_STATUS[c.status].label" />
+                <UButton :to="`/api/erp/graph/certificate/${c.id}`" external size="xs" color="neutral" variant="outline" icon="i-lucide-download">
+                  .cer
+                </UButton>
+              </div>
+            </li>
+          </ul>
+          <p class="mt-2 text-xs text-muted">
+            Das Cockpit erneuert das Zertifikat 30 Tage vor Ablauf selbst und entfernt das alte bei Microsoft. Ein neu erzeugtes Zertifikat wird aktiv, sobald die Anmeldung damit klappt.
+          </p>
+          <UButton class="mt-2" size="xs" color="neutral" variant="outline" icon="i-lucide-key-round" :loading="busy === 'graph-cert'" @click="createCertificate">
+            Neues Zertifikat erzeugen
+          </UButton>
+        </div>
+        <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="saveGraph">
+          <UFormField label="Mandanten-ID (Verzeichnis-ID)">
+            <UInput v-model="graphForm.tenantId" :maxlength="36" placeholder="00000000-0000-0000-0000-000000000000" class="w-full font-mono" />
+          </UFormField>
+          <UFormField label="Anwendungs-ID (Client-ID)">
+            <UInput v-model="graphForm.clientId" :maxlength="36" class="w-full font-mono" />
+          </UFormField>
+          <UFormField label="Objekt-ID der App-Registrierung" help="Unter „App-Registrierungen“, nicht unter „Unternehmensanwendungen“. Nötig für die Erneuerung des Zertifikats.">
+            <UInput v-model="graphForm.appObjectId" :maxlength="36" class="w-full font-mono" />
+          </UFormField>
+          <UFormField label="Postfach für Eingangsrechnungen">
+            <UInput v-model="graphForm.mailbox" type="email" :maxlength="190" class="w-full" />
+          </UFormField>
+          <USwitch v-model="graphForm.fetchEnabled" label="Eingangsrechnungen über Microsoft 365 abrufen (statt IMAP)" class="sm:col-span-2" />
+          <USwitch v-model="graphForm.sendEnabled" label="E-Mails über Microsoft 365 senden (statt über den Mailserver auf dem Server)" class="sm:col-span-2" />
+          <p class="text-xs text-muted sm:col-span-2">
+            Jeder Absender (z. B. rechnung@, noreply@) muss ein Postfach bei Microsoft sein, das die App benutzen darf.
+          </p>
+          <div class="flex flex-wrap gap-2 sm:col-span-2">
+            <UButton type="submit" :loading="busy === 'graph'">
+              Speichern
+            </UButton>
+            <UButton color="neutral" variant="outline" icon="i-lucide-plug" :loading="busy === 'graph-test'" @click="testGraph">
+              Verbindung testen
+            </UButton>
+          </div>
+        </form>
+      </div>
     </UCard>
   </div>
 </template>

@@ -25,6 +25,8 @@ import type { Crypto } from '../crypto'
 import type { InvoiceEngine } from '../erp/engine'
 import { InvoiceRepository } from '../erp/invoices'
 import { fetchIncomingMail, fetchSummary } from '../erp/mailbox'
+import { MicrosoftGraph } from '../graph/microsoft'
+import { switchingMailer } from '../graph/send'
 import { SubscriptionRepository } from '../erp/subscriptions'
 import { Notifier, sendmail } from '../status/notifier'
 import { cut } from '../text'
@@ -53,7 +55,7 @@ export interface JobContext {
   /** Reads a key file; tests replace it. */
   readKey?: (path: string) => Promise<string>
   /** For the mailbox of incoming invoices; without it that step is skipped. */
-  erp?: { engine: InvoiceEngine, crypto: Crypto }
+  erp?: { engine: InvoiceEngine, crypto: Crypto, fetch?: typeof fetch }
 }
 
 export interface JobResult { status: 'ok' | 'warn', message: string | null }
@@ -209,11 +211,22 @@ async function execute(ctx: JobContext, trigger: string | null): Promise<JobResu
   // Incoming invoices by e-mail (server/lib/erp/mailbox.ts), if a mailbox is set up.
   if (ctx.erp !== undefined) {
     try {
-      const result = await fetchIncomingMail(pool, ctx.erp.crypto, ctx.erp.engine, utc())
+      const result = await fetchIncomingMail(pool, ctx.erp.crypto, ctx.erp.engine, utc(), undefined, graphOf(ctx))
       if (result !== null && result.messages > 0) messages.push(fetchSummary(result))
     }
     catch (e) {
       fail(`Postfach: ${(e as Error).message}`)
+    }
+  }
+
+  // Microsoft 365: renew the app's certificate in time and remove replaced ones (server/lib/graph).
+  if (ctx.erp !== undefined) {
+    try {
+      const renewed = await graphOf(ctx)!.renew(new Date(), utc())
+      if (renewed !== null) messages.push(renewed)
+    }
+    catch (e) {
+      fail(`Microsoft-Zertifikat: ${(e as Error).message}`)
     }
   }
 
@@ -226,6 +239,12 @@ async function execute(ctx: JobContext, trigger: string | null): Promise<JobResu
   await new StatusRepository(db).pruneBefore(utc(-REPORT_KEEP_DAYS * 86400))
 
   return { status, message }
+}
+
+/** Microsoft 365 (Graph) of the ERP, if the app key is known (the private keys are encrypted with it). */
+function graphOf(ctx: JobContext): MicrosoftGraph | undefined {
+  if (ctx.erp === undefined) return undefined
+  return new MicrosoftGraph(ctx.pool, ctx.erp.crypto, { login: ctx.config.mail.graphLogin, api: ctx.config.mail.graphApi }, ctx.erp.fetch)
 }
 
 /** E-mail and push as configured; null if neither is. A broken push key does not stop the e-mails. */
@@ -256,7 +275,7 @@ async function buildNotifier(ctx: JobContext, readKey: (path: string) => Promise
     config.alerts === null ? null : { to: config.alerts.email, from: config.alerts.from },
     push,
     push === null ? null : new PushSubscriptionRepository(ctx.db),
-    sendmail(config.mail.sendmail),
+    ctx.erp === undefined ? sendmail(config.mail.sendmail) : switchingMailer(graphOf(ctx)!, sendmail(config.mail.sendmail), utc),
   ), pushError]
 }
 
