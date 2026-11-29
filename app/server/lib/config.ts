@@ -15,7 +15,8 @@ export interface CockpitConfig {
   push: { privateKeyFile: string, subject: string } | null
   bugReports: { repo: string, labelPrefix: string, clientId: string | null, privateKeyFile: string | null } | null
   releases: { repo: string, webhookSecret: string | null } | null
-  mail: { sendmail: string }
+  /** sendmail for Postfix; the Microsoft addresses can be changed for tests only. */
+  mail: { sendmail: string, graphLogin: string, graphApi: string }
 }
 
 /** The shape of runtimeConfig in nuxt.config.ts. Nuxt turns "true"/"false" into booleans. */
@@ -30,7 +31,7 @@ export interface RawConfig {
   push?: { privateKeyFile?: string, subject?: string }
   bugReports?: { repo?: string, labelPrefix?: string, clientId?: string, privateKeyFile?: string }
   releases?: { repo?: string, webhookSecret?: string }
-  mail?: { sendmail?: string }
+  mail?: { sendmail?: string, graphLogin?: string, graphApi?: string }
 }
 
 const ORIGIN = /^https?:\/\/[^/]+$/
@@ -59,6 +60,13 @@ function validTimezone(tz: string): boolean {
   catch {
     return false
   }
+}
+
+/** An origin like https://host, or the default when empty. */
+function origin(v: unknown, fallback: string, name: string): string {
+  const s = value(v) || fallback
+  if (!ORIGIN.test(s)) throw new Error(`${name} must be an origin without a trailing slash.`)
+  return s
 }
 
 export function parseConfig(raw: RawConfig): CockpitConfig {
@@ -190,6 +198,10 @@ export function parseConfig(raw: RawConfig): CockpitConfig {
     push,
     bugReports,
     releases,
-    mail: { sendmail: value(raw.mail?.sendmail) || '/usr/sbin/sendmail' },
+    mail: {
+      sendmail: value(raw.mail?.sendmail) || '/usr/sbin/sendmail',
+      graphLogin: origin(raw.mail?.graphLogin, 'https://login.microsoftonline.com', 'mail.graph_login'),
+      graphApi: origin(raw.mail?.graphApi, 'https://graph.microsoft.com', 'mail.graph_api'),
+    },
   }
 }

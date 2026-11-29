@@ -1,5 +1,4 @@
 import type { H3Event } from 'h3'
-import { sendmailSender } from '../../lib/erp/mail'
 import { ContactLimiter, contactMail, contactResultPath, MAX_BODY, parseContactForm } from '../../lib/website/contact'
 
 // The contact form of the company website. The website itself is static HTML that Apache
@@ -44,8 +43,8 @@ export default defineEventHandler(async (event) => {
   if (!limiter.allow(clientIp(event), Math.floor(Date.now() / 1000))) return done('fehler')
 
   try {
-    const send = sendmailSender(cockpitConfig(event).mail.sendmail)
-    await send(contactMail(result.form, website.contactTo, website.contactFrom))
+    // Through Microsoft 365 or the server's sendmail, as set in ERP → Einstellungen.
+    await useErp(event).mail(contactMail(result.form, website.contactTo, website.contactFrom))
   }
   catch (e) {
     console.error('[website contact] sending failed:', e)

@@ -1,11 +1,11 @@
 import { isEmail, MAIL_SENDERS, type MailKind, senderFor } from '#shared/lib/erp'
 import type { CompanySettings } from '#shared/types/erp'
 import { InvoiceError } from './invoices'
-import type { Attachment, MailSender } from './mail'
+import { type Attachment, MailError, type MailSender } from './mail'
 
 // Sends a document (invoice, reminder, quote, order confirmation) to a customer from
-// the sender set for that kind of document, else the general sender of the settings. Postfix archives every outgoing mail (always_bcc
-// to the mail archive), so the sent message is kept as GoBD asks.
+// the sender set for that kind of document, else the general sender of the settings. The sent message reaches the mail archive as GoBD
+// asks: from Postfix by always_bcc, from Microsoft 365 by the journal rule.
 
 /** The recipient: the address typed in the dialog or the customer's. */
 export function recipient(typed: unknown, customerEmail: string | null): string {
@@ -26,6 +26,7 @@ export async function sendDocument(mail: MailSender, settings: CompanySettings |
   }
   catch (e) {
     console.error('[cockpit erp] mail:', (e as Error).message)
+    if (e instanceof MailError) throw new InvoiceError(e.message)
     throw new InvoiceError('Die E-Mail konnte nicht übergeben werden. Bitte versuche es später noch einmal.')
   }
 }

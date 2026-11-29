@@ -40,7 +40,8 @@ export default defineNuxtConfig({
     push: { privateKeyFile: '', subject: '' },
     bugReports: { repo: '', labelPrefix: '', clientId: '', privateKeyFile: '' },
     releases: { repo: '', webhookSecret: '' },
-    mail: { sendmail: '' },
+    // graphLogin/graphApi: Microsoft's addresses; only the integration tests change them.
+    mail: { sendmail: '', graphLogin: '', graphApi: '' },
     // The ERP's e-invoice engine: PHP binary and the folder with bin/invoice.php and vendor/.
     // Empty: 'php' from PATH and the folder above the app (on the server <app>/node/..).
     erp: { phpBinary: '', phpDir: '' },
@@ -53,7 +54,7 @@ export default defineNuxtConfig({
     // receiver (server/routes/_receiver) answers only requests for that host.
     receiverHost: '',
     // The contact form of the company website (server/routes/_website). It answers only for
-    // this host name; the message goes from contactFrom to contactTo through sendmail.
+    // this host name; the message goes from contactFrom to contactTo (sendmail or Microsoft 365).
     website: {
       host: 'www.steuten-it-solutions.de',
       contactTo: 'info@steuten-it-solutions.de',

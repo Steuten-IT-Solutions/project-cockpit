@@ -239,3 +239,29 @@ export interface TimeEntry {
 
 /** A short choice list for selects: customers, projects, orders. */
 export interface Choice { id: number, name: string }
+
+/** A certificate of the Entra app (Microsoft 365, server/lib/graph). */
+export interface GraphCertificateInfo {
+  id: number
+  /** SHA-1 in hex, as the Entra portal shows it. */
+  thumbprint: string
+  notBefore: string
+  notAfter: string
+  /** pending: made, not yet accepted by Microsoft; active: in use; retiring: replaced, removed soon. */
+  status: 'pending' | 'active' | 'retiring' | 'retired'
+  lastUsedAt: string | null
+  /** Added by the cockpit itself (true) or uploaded by hand (false). */
+  addedByCockpit: boolean
+}
+
+/** Microsoft 365 (Graph) as shown on the settings page. */
+export interface GraphSettings {
+  tenantId: string | null
+  clientId: string | null
+  appObjectId: string | null
+  mailbox: string | null
+  fetchEnabled: boolean
+  sendEnabled: boolean
+  /** Not retired ones, newest first. */
+  certificates: GraphCertificateInfo[]
+}

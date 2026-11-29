@@ -4,6 +4,9 @@ import { type Attachment, simpleParser } from 'mailparser'
 import type { Pool } from 'mysql2/promise'
 import type { IncomingMailFile, MailboxSettings } from '#shared/types/erp'
 import type { Crypto } from '../crypto'
+import { GraphError } from '../graph/client'
+import { graphSource } from '../graph/mailbox'
+import { graphProblem, type MicrosoftGraph } from '../graph/microsoft'
 import { withLock } from '../lock'
 import type { InvoiceEngine } from './engine'
 import { incomingType } from './files'
@@ -18,7 +21,8 @@ import { exec, one, rows } from './sql'
 // "Eingangsrechnungen" or ignored. Forwarded mails work too, also when forwarded "as
 // attachment". The message itself is never deleted: it moves to the folder
 // "Verarbeitet" (or "Ohne Rechnung" if it had no usable attachment) and stays in the mail
-// archive, as GoBD asks for received documents.
+// archive, as GoBD asks for received documents. The mailbox is read over IMAP or, with
+// Microsoft 365, through Microsoft Graph (both as a MailSource below).
 
 export const DONE_FOLDER = 'Verarbeitet'
 export const NOTHING_FOLDER = 'Ohne Rechnung'
@@ -165,50 +169,87 @@ export function fetchSummary(r: FetchResult): string {
 }
 
 /**
- * Fetches up to BATCH messages from the inbox, keeps their attachments and moves each
+ * Where the messages come from: the IMAP server, or Microsoft 365 through Graph
+ * (server/lib/graph/mailbox.ts). Both offer the same few steps, so the handling of the
+ * messages below is the same for both.
+ */
+export interface MailSource {
+  /** Creates the folders DONE_FOLDER and NOTHING_FOLDER if missing. */
+  prepare(): Promise<void>
+  /** Ids of up to `limit` messages in the inbox, oldest first. */
+  list(limit: number): Promise<string[]>
+  /** The MIME source of a message; null if it is larger than `limit` bytes. */
+  source(id: string, limit: number): Promise<Buffer | null>
+  move(id: string, folder: string): Promise<void>
+  close(): Promise<void>
+}
+
+/**
+ * Takes up to BATCH messages from the inbox, keeps their attachments and moves each
  * message away once its attachments are stored. A message whose handling fails stays in
  * the inbox and is tried again next time.
  */
-export async function fetchMailbox(access: MailboxAccess, pool: Pool, engine: InvoiceEngine, now: string,
-  connect: (access: MailboxAccess) => ImapFlow = imapClient): Promise<FetchResult> {
+export async function processMailbox(source: MailSource, pool: Pool, engine: InvoiceEngine, now: string): Promise<FetchResult> {
   const repository = new MailFileRepository(pool)
   const result: FetchResult = { messages: 0, booked: 0, waiting: 0, ignored: 0 }
   await repository.settle(now)
-  const client = connect(access)
-  await client.connect()
   try {
-    for (const folder of [DONE_FOLDER, NOTHING_FOLDER]) {
-      if (!(await client.list()).some(m => m.path === folder)) await client.mailboxCreate(folder)
-    }
-    const lock = await client.getMailboxLock('INBOX')
-    try {
-      const uids = (await client.search({ all: true }, { uid: true })) || []
-      for (const uid of uids.slice(0, BATCH)) {
-        const message = await client.fetchOne(String(uid), { source: true, size: true }, { uid: true })
-        if (message === false) continue
-        let target = NOTHING_FOLDER
-        if (message.source !== undefined && (message.size ?? 0) <= MAX_MESSAGE_BYTES) {
-          const mail = await parseMail(message.source)
-          for (const file of mail.files) {
-            const outcome = await repository.take(mail, file, engine, now)
-            if (outcome === 'booked') result.booked++
-            else if (outcome === 'new') result.waiting++
-            else result.ignored++
-          }
-          if (mail.files.length > 0) target = DONE_FOLDER
+    await source.prepare()
+    for (const id of await source.list(BATCH)) {
+      const raw = await source.source(id, MAX_MESSAGE_BYTES)
+      let target = NOTHING_FOLDER
+      if (raw !== null) {
+        const mail = await parseMail(raw)
+        for (const file of mail.files) {
+          const outcome = await repository.take(mail, file, engine, now)
+          if (outcome === 'booked') result.booked++
+          else if (outcome === 'new') result.waiting++
+          else result.ignored++
         }
-        await client.messageMove(String(uid), target, { uid: true })
-        result.messages++
+        if (mail.files.length > 0) target = DONE_FOLDER
       }
-    }
-    finally {
-      lock.release()
+      await source.move(id, target)
+      result.messages++
     }
   }
   finally {
-    await client.logout().catch(() => client.close())
+    await source.close()
   }
   return result
+}
+
+/** The IMAP server as a MailSource; the inbox stays locked from prepare() to close(). */
+export function imapSource(client: ImapFlow): MailSource {
+  let lock: { release: () => void } | null = null
+  return {
+    async prepare() {
+      await client.connect()
+      for (const folder of [DONE_FOLDER, NOTHING_FOLDER]) {
+        if (!(await client.list()).some(m => m.path === folder)) await client.mailboxCreate(folder)
+      }
+      lock = await client.getMailboxLock('INBOX')
+    },
+    async list(limit) {
+      return ((await client.search({ all: true }, { uid: true })) || []).slice(0, limit).map(String)
+    },
+    async source(uid, limit) {
+      const message = await client.fetchOne(uid, { source: true, size: true }, { uid: true })
+      if (message === false || message.source === undefined || (message.size ?? 0) > limit) return null
+      return message.source
+    },
+    async move(uid, folder) {
+      await client.messageMove(uid, folder, { uid: true })
+    },
+    async close() {
+      lock?.release()
+      await client.logout().catch(() => client.close())
+    },
+  }
+}
+
+export async function fetchMailbox(access: MailboxAccess, pool: Pool, engine: InvoiceEngine, now: string,
+  connect: (access: MailboxAccess) => ImapFlow = imapClient): Promise<FetchResult> {
+  return processMailbox(imapSource(connect(access)), pool, engine, now)
 }
 
 function imapClient(access: MailboxAccess): ImapFlow {
@@ -252,11 +293,37 @@ export class MailboxSettingsRepository {
 }
 
 /**
+ * The address fetched for incoming invoices: the Microsoft 365 mailbox when fetching through
+ * Graph is switched on, else the IMAP user; null if neither is set up.
+ */
+export async function fetchedMailbox(pool: Pool, crypto: Crypto, graph?: MicrosoftGraph): Promise<string | null> {
+  if (graph !== undefined && await graph.enabled('fetch')) return (await graph.settings()).mailbox
+  return (await new MailboxSettingsRepository(pool, crypto).settings()).user
+}
+
+/**
  * One fetch of the mailbox, if it is set up: null if not set up or if a fetch is running.
- * Errors of the connection (wrong password, server unreachable) are thrown in German.
+ * With Graph switched on (ERP → Einstellungen → Microsoft 365) the mailbox is read there,
+ * else over IMAP. Errors of the connection (wrong password, server unreachable) are thrown in German.
  */
 export async function fetchIncomingMail(pool: Pool, crypto: Crypto, engine: InvoiceEngine, now: string,
-  connect?: (access: MailboxAccess) => ImapFlow): Promise<FetchResult | null> {
+  connect?: (access: MailboxAccess) => ImapFlow, graph?: MicrosoftGraph): Promise<FetchResult | null> {
+  if (graph !== undefined && await graph.enabled('fetch')) {
+    const mailbox = (await graph.settings()).mailbox
+    const client = await graph.client()
+    if (mailbox === null || client === null) return null
+    return withLock(pool, LOCK, async () => {
+      try {
+        const result = await processMailbox(graphSource(client, mailbox), pool, engine, now)
+        await graph.remember(client, now)
+        return result
+      }
+      catch (e) {
+        if (e instanceof GraphError) throw new InvoiceError(graphProblem(e))
+        throw e
+      }
+    })
+  }
   const access = await new MailboxSettingsRepository(pool, crypto).access()
   if (access === null) return null
   return withLock(pool, LOCK, async () => {
