@@ -80,6 +80,14 @@ The same rules as the PHP cockpit, checked by the integration tests:
   a TOTP code or a single-use recovery code. 5 failures per account or 20 per IP within 15 minutes
   block further attempts. Every login, failure and logout goes to `auth_events` with a keyed hash
   of the IP.
+- **Users and roles:** roles `super` (everything), `sales` (Verkauf) and `purchasing` (Einkauf),
+  several per user (`users.roles`). `server/middleware/session.ts` checks the area of every API
+  route before it runs (`server/lib/access.ts`; unlisted routes need super, and a unit test lists
+  every route file). Super users create users in Einstellungen → Benutzer; the user sets password
+  and TOTP through a one-time link valid for 48 hours (`user_invitations`, token stored as
+  SHA-256). Disabling ends the sessions at once. The last active super user cannot be disabled,
+  demoted or reset, and nobody can do that to themselves. The PHP cockpit (rollback only) knows
+  no roles: there every set-up user, disabled ones included, could do everything.
 - **Sessions:** stored in `web_sessions`; the cookie holds a random token, the table only its
   SHA-256. New token on every login step, 2 h idle and 12 h absolute timeout, deleted on logout.
   Cookie `HttpOnly`, `SameSite=Strict`, `Secure` with the `__Host-` prefix.

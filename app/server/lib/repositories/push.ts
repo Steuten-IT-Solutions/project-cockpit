@@ -1,5 +1,5 @@
-import { asc, eq, sql } from 'drizzle-orm'
-import { pushSubscriptions } from '../../database/schema'
+import { and, asc, eq, isNull, like, ne, or, sql } from 'drizzle-orm'
+import { pushSubscriptions, users } from '../../database/schema'
 import type { Database } from '../db'
 import { utc } from '../time'
 
@@ -24,8 +24,23 @@ export class PushSubscriptionRepository {
     await this.db.update(pushSubscriptions).set({ lastError: [...error].slice(0, 255).join('') }).where(eq(pushSubscriptions.endpoint, endpoint))
   }
 
+  /**
+   * The devices to notify: only those of active super users, because the pushes announce
+   * alerts of the operations area. A user who loses super or is disabled gets none.
+   */
   async all(): Promise<PushSubscription[]> {
     return this.db.select({ endpoint: pushSubscriptions.endpoint, createdAt: pushSubscriptions.createdAt, lastError: pushSubscriptions.lastError })
-      .from(pushSubscriptions).orderBy(asc(pushSubscriptions.createdAt))
+      .from(pushSubscriptions)
+      .innerJoin(users, eq(users.id, pushSubscriptions.userId))
+      .where(and(
+        isNull(users.disabledAt),
+        ne(users.passwordHash, ''),
+        or(eq(users.roles, 'super'), like(users.roles, 'super,%'), like(users.roles, '%,super'), like(users.roles, '%,super,%')),
+      ))
+      .orderBy(asc(pushSubscriptions.createdAt))
+  }
+
+  async removeForUser(userId: number): Promise<void> {
+    await this.db.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId))
   }
 }

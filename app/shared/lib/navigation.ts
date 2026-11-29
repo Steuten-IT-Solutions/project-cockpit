@@ -1,7 +1,9 @@
 // The navigation of the whole app: the sidebar on wide screens, the "Mehr" page with tiles and
 // the tab bar on phones all read these lists, so a new page is added in one place only.
 // The ERP is the main application; the former cockpit (projects, installations, alerts, costs)
-// is the group "Betrieb".
+// is the group "Betrieb". Each user sees only what their roles open (navFor, shared/lib/access.ts).
+
+import { canOpen, type Role } from './access'
 
 export interface NavItem {
   to: string
@@ -77,4 +79,13 @@ export function navIcon(path: string): string | null {
   const items = NAV_GROUPS.flatMap(g => g.items).concat(SETTINGS_ITEM)
   const to = activeNav(path, items)
   return items.find(i => i.to === to)?.icon ?? null
+}
+
+/** The groups with only the items the roles open; empty groups are left out. */
+export function navFor(roles: Role[]): NavGroup[] {
+  return NAV_GROUPS.map(g => ({ ...g, items: g.items.filter(i => canOpen(roles, i.to)) })).filter(g => g.items.length > 0)
+}
+
+export function quickActionsFor(roles: Role[]): typeof QUICK_ACTIONS {
+  return QUICK_ACTIONS.filter(a => canOpen(roles, a.to))
 }

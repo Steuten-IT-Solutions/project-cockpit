@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
-import { AuthLog, Throttle, UserRepository } from '../lib/auth'
+import { canAccess, parseRoles, type Area } from '#shared/lib/access'
+import { AuthLog, isActive, Throttle, UserRepository } from '../lib/auth'
 import { type CockpitConfig, parseConfig, type RawConfig } from '../lib/config'
 import { Crypto, deriveAppKey } from '../lib/crypto'
 import { database, databasePool } from '../lib/db'
@@ -55,14 +56,34 @@ export function requireSession(event: H3Event): Session {
   return session
 }
 
-/** The logged-in user; answers 401 otherwise. Every API route except login calls it. */
+/**
+ * The logged-in user; answers 401 otherwise, also for a disabled user or one whose access was
+ * reset. Every API route except login calls it. Loaded once per request.
+ */
 export async function requireUser(event: H3Event) {
   const session = requireSession(event)
-  const user = session.userId === null ? null : await useCockpit(event).users.findById(session.userId)
-  if (user === null) {
+  if (event.context.user === undefined || event.context.user?.id !== session.userId) {
+    event.context.user = session.userId === null ? null : await useCockpit(event).users.findById(session.userId)
+  }
+  const user = event.context.user
+  if (user === null || !isActive(user)) {
     throw createError({ statusCode: 401, statusMessage: 'Bitte melde dich an.' })
   }
   return user
+}
+
+/** The logged-in user if their roles open the area; 401 or 403 otherwise. */
+export async function requireArea(event: H3Event, area: Area) {
+  const user = await requireUser(event)
+  if (!canAccess(parseRoles(user.roles), area)) {
+    throw createError({ statusCode: 403, statusMessage: 'Dafür fehlt dir die Berechtigung. Frag einen Benutzer mit der Rolle Super.' })
+  }
+  return user
+}
+
+/** The roles of the logged-in user (requireUser first). */
+export async function userRoles(event: H3Event) {
+  return parseRoles((await requireUser(event)).roles)
 }
 
 /** Writes changes of the session and (re)sends its cookie. Call before answering. */

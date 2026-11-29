@@ -1,3 +1,4 @@
+import { canOpen, type Role } from './access'
 import { priceText } from './erp'
 
 // The global search (header field, Ctrl+K). Pure, so it is unit tested: the server uses it to
@@ -151,7 +152,7 @@ export const SEARCH_PAGES: SearchEntry[] = [
   { kind: 'page', title: 'Einstellungen', detail: 'ERP', to: '/erp/settings', text: 'einstellungen konfiguration' },
 
   // Settings (ERP → Einstellungen): the tab in ?tab=, the card as #anchor.
-  { kind: 'setting', title: 'Dein Vorname', detail: 'Einstellungen · Konto', to: '/erp/settings?tab=konto#konto', text: 'konto vorname name begrüßung profil benutzer' },
+  { kind: 'setting', title: 'Benutzer und Rollen', detail: 'Einstellungen · Benutzer', to: '/erp/settings?tab=benutzer#benutzer', text: 'benutzer anlegen einladen rollen rechte super einkauf verkauf zugang vorname mitarbeiter deaktivieren zurücksetzen' },
   { kind: 'setting', title: 'Firmendaten', detail: 'Einstellungen · Firma', to: '/erp/settings?tab=firma#firma-daten', text: 'firma name unternehmen inhaber ansprechpartner adresse straße plz ort e-mail telefon website' },
   { kind: 'setting', title: 'Steuernummer und USt-IdNr.', detail: 'Einstellungen · Steuern und Bank', to: '/erp/settings?tab=firma#firma-steuern', text: 'steuern ust-idnr umsatzsteuer-id vat finanzamt' },
   { kind: 'setting', title: 'Kleinunternehmerregelung', detail: 'Einstellungen · Steuern und Bank', to: '/erp/settings?tab=firma#firma-steuern', text: '§ 19 ustg keine umsatzsteuer befreiungsgrund steuerbefreiung 0 %' },
@@ -165,7 +166,12 @@ export const SEARCH_PAGES: SearchEntry[] = [
   { kind: 'setting', title: 'Zertifikat für Microsoft 365', detail: 'Einstellungen · Microsoft 365', to: '/erp/settings?tab=microsoft#microsoft365', text: 'zertifikat certificate entra erneuern ablauf herunterladen' },
 ]
 
+/** The pages and settings the roles open. */
+export function pagesFor(roles: Role[]): SearchEntry[] {
+  return SEARCH_PAGES.filter(p => canOpen(roles, p.to))
+}
+
 /** Pages and settings matching a query, best first (searched in the browser). */
-export function searchPages(query: string, limit = 8): SearchHit[] {
-  return search(SEARCH_PAGES, query, limit)
+export function searchPages(query: string, roles: Role[], limit = 8): SearchHit[] {
+  return search(pagesFor(roles), query, limit)
 }

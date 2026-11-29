@@ -14,6 +14,8 @@ export interface SessionData {
   flash?: string
   /** First account being set up: name, password hash and the encrypted TOTP secret. */
   setup?: { username: string, passwordHash: string, secretEnc: string }
+  /** Invitation being accepted (server/api/invite): password hash and encrypted TOTP secret. */
+  invite?: { invitationId: number, userId: number, passwordHash: string, secretEnc: string }
 }
 
 export interface SessionOptions {

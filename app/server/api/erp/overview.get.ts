@@ -2,16 +2,23 @@ import { InvoiceRepository } from '../../lib/erp/invoices'
 import { IncomingRepository } from '../../lib/erp/incoming'
 import { SubscriptionRepository } from '../../lib/erp/subscriptions'
 import { TimeRepository } from '../../lib/erp/timeEntries'
+import { canAccess } from '#shared/lib/access'
 import { addDays, openAmount } from '#shared/lib/erp'
 
-// The ERP's start page: what needs attention.
+// The ERP's start page: what needs attention. Everyone logged in may ask; each part is filled
+// only for the roles that open it (sales: invoices, subscriptions, time; purchasing: incoming
+// invoices; super: whether the company data is missing). The rest stays empty.
 export default defineEventHandler(async (event) => {
-  await requireUser(event)
+  const roles = await userRoles(event)
+  const sales = canAccess(roles, 'sales')
   const erp = useErp(event)
   const today = erp.today()
   const [invoices, incoming, subscriptions, time, settings] = await Promise.all([
-    new InvoiceRepository(erp.pool).list(today), new IncomingRepository(erp.pool).list(), new SubscriptionRepository(erp.pool).list(),
-    new TimeRepository(erp.pool).list(addDays(today, -1)), erp.master.settings(),
+    sales ? new InvoiceRepository(erp.pool).list(today) : [],
+    canAccess(roles, 'purchasing') ? new IncomingRepository(erp.pool).list() : [],
+    sales ? new SubscriptionRepository(erp.pool).list() : [],
+    sales ? new TimeRepository(erp.pool).list(addDays(today, -1)) : [],
+    canAccess(roles, 'super') ? erp.master.settings() : true,
   ])
   const unpaid = invoices.filter(i => i.state === 'open' || i.state === 'overdue')
   const overdue = unpaid.filter(i => i.state === 'overdue')

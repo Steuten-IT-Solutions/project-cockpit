@@ -46,13 +46,13 @@ export class Client {
  * A client that is logged in. The replay protection accepts each TOTP step once, so
  * the stored step is reset first: tests may log in several times within 30 seconds.
  */
-export async function loggedIn(): Promise<Client> {
+export async function loggedIn(account: { username: string, password: string, totp: string } = USER): Promise<Client> {
   await sql('UPDATE users SET totp_last_step = 0')
   const client = new Client()
   await client.session()
-  await client.post('/api/login', { username: USER.username, password: USER.password })
+  await client.post('/api/login', { username: account.username, password: account.password })
   await client.session()
-  const response = await client.post('/api/login/code', { code: codeAt(USER.totp, Math.floor(Date.now() / 30000)) })
+  const response = await client.post('/api/login/code', { code: codeAt(account.totp, Math.floor(Date.now() / 30000)) })
   if (response.status !== 200) {
     throw new Error(`login failed: ${response.status}`)
   }
