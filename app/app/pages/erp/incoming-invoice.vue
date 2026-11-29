@@ -83,6 +83,8 @@ async function discard() {
     await refresh()
   }
 }
+// Files open in a new tab, or as a download in the installed app (see useOpenFile).
+const { open: openFile, busy: fileBusy } = useOpenFile()
 </script>
 
 <template>
@@ -112,7 +114,7 @@ v-if="ibanChanged" color="error" variant="subtle" icon="i-lucide-shield-alert"
             <h2 class="font-semibold text-highlighted">
               {{ data.parsed ? 'Inhalt der E-Rechnung' : 'Beleg' }}
             </h2>
-            <UButton size="sm" :to="`/api/erp/incoming/${data.invoice.id}/file`" target="_blank" external color="neutral" variant="outline" icon="i-lucide-file">
+            <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-file" :loading="fileBusy" @click="openFile(`/api/erp/incoming/${data.invoice.id}/file`)">
               Originaldatei
             </UButton>
           </div>
