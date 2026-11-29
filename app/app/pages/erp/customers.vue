@@ -65,7 +65,6 @@ async function archive(c: Customer) {
 
 <template>
   <div v-if="data" class="space-y-4">
-    <ErpNav />
     <h1 class="text-2xl font-semibold text-highlighted">
       Kunden
     </h1>

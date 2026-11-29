@@ -15,7 +15,6 @@ const label = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QUOTE_S
 
 <template>
   <div v-if="data" class="space-y-4">
-    <ErpNav />
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h1 class="text-2xl font-semibold text-highlighted">
         Angebote & Aufträge

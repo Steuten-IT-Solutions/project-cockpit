@@ -55,7 +55,7 @@ async function toggleHidden() {
 
 <template>
   <div v-if="data" class="space-y-4">
-    <NuxtLink to="/" class="text-sm text-muted hover:underline">
+    <NuxtLink to="/projects" class="text-sm text-muted hover:underline">
       ← Alle Projekte
     </NuxtLink>
     <div>

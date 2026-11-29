@@ -16,7 +16,7 @@ Nuxt finds most files by their folder, so there are few imports and no route tab
 ```
 app/                  everything that runs in the browser (and is rendered on the server first)
   app.vue             root component: the Nuxt UI wrapper around every page
-  layouts/default.vue frame of every page: header with user and logout
+  layouts/default.vue frame of every page: sidebar (wide screens) or tab bar (phones), search, logout
   pages/              one file per URL: pages/index.vue is "/", pages/login/code.vue is "/login/code"
   middleware/         runs before a page opens: auth.global.ts sends logged-out visitors to /login
   composables/        shared functions for pages, e.g. useCockpitSession()

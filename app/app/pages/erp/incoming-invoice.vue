@@ -87,7 +87,6 @@ async function discard() {
 
 <template>
   <div v-if="data" class="space-y-4">
-    <ErpNav />
     <NuxtLink to="/erp/incoming" class="text-sm text-muted hover:underline">
       ← Alle Eingangsrechnungen
     </NuxtLink>

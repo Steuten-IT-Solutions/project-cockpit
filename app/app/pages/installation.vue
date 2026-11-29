@@ -30,7 +30,7 @@ const sum = (errors: Record<string, number>) => Object.values(errors).reduce((a,
 
 <template>
   <div v-if="data" class="space-y-4">
-    <NuxtLink to="/#installationen" class="text-sm text-muted hover:underline">
+    <NuxtLink to="/projects#installationen" class="text-sm text-muted hover:underline">
       ← Alle Installationen
     </NuxtLink>
     <div>

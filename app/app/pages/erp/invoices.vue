@@ -30,7 +30,6 @@ const overdueSum = computed(() => open.value.filter(i => i.state === 'overdue').
 
 <template>
   <div v-if="data" class="space-y-4">
-    <ErpNav />
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h1 class="text-2xl font-semibold text-highlighted">
         Rechnungen

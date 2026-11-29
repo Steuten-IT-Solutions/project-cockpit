@@ -76,7 +76,6 @@ async function remove(s: Subscription) {
 
 <template>
   <div v-if="data" class="space-y-4">
-    <ErpNav />
     <h1 class="text-2xl font-semibold text-highlighted">
       Wiederkehrende Rechnungen
     </h1>

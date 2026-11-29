@@ -105,10 +105,10 @@ export function dateText(iso: string | null | undefined): string {
  */
 export const SEARCH_PAGES: SearchEntry[] = [
   // Pages
-  { kind: 'page', title: 'Projekte', detail: 'Cockpit', to: '/', text: 'github repositories übersicht start dashboard' },
-  { kind: 'page', title: 'Warnungen', detail: 'Cockpit', to: '/alerts', text: 'alerts statusmeldungen fehler kompanie app' },
-  { kind: 'page', title: 'Kosten', detail: 'Cockpit', to: '/costs', text: 'ausgaben vercel abrechnung' },
-  { kind: 'page', title: 'ERP-Übersicht', detail: 'ERP', to: '/erp', text: 'erp start offene posten umsatz' },
+  { kind: 'page', title: 'Start', detail: 'Übersicht', to: '/', text: 'erp übersicht start dashboard heute offene posten umsatz' },
+  { kind: 'page', title: 'Projekte', detail: 'Betrieb', to: '/projects', text: 'github repositories vercel releases kompanie installationen' },
+  { kind: 'page', title: 'Warnungen', detail: 'Betrieb', to: '/alerts', text: 'alerts statusmeldungen fehler kompanie app push benachrichtigungen' },
+  { kind: 'page', title: 'Kosten', detail: 'Betrieb', to: '/costs', text: 'ausgaben vercel abrechnung' },
   { kind: 'page', title: 'Rechnungen', detail: 'ERP', to: '/erp/invoices', text: 'ausgangsrechnungen liste' },
   { kind: 'page', title: 'Offene Rechnungen', detail: 'ERP · Rechnungen', to: '/erp/invoices?filter=unpaid', text: 'unbezahlt offene posten zahlungseingang' },
   { kind: 'page', title: 'Überfällige Rechnungen', detail: 'ERP · Rechnungen', to: '/erp/invoices?filter=overdue', text: 'mahnung zahlungserinnerung fällig' },
@@ -124,7 +124,7 @@ export const SEARCH_PAGES: SearchEntry[] = [
   { kind: 'page', title: 'Kunden', detail: 'ERP', to: '/erp/customers', text: 'kontakte adressen kunde anlegen' },
   { kind: 'page', title: 'Artikel', detail: 'ERP', to: '/erp/articles', text: 'katalog leistungen produkte preise' },
   { kind: 'page', title: 'Auswertung', detail: 'ERP', to: '/erp/reports', text: 'bericht euer einnahmen überschuss umsatzsteuer export steuerberater datev csv' },
-  { kind: 'page', title: 'ERP-Einstellungen', detail: 'ERP', to: '/erp/settings', text: 'einstellungen konfiguration' },
+  { kind: 'page', title: 'Einstellungen', detail: 'ERP', to: '/erp/settings', text: 'einstellungen konfiguration' },
 
   // Settings (ERP → Einstellungen): the tab in ?tab=, the card as #anchor.
   { kind: 'setting', title: 'Firmendaten', detail: 'Einstellungen · Firma', to: '/erp/settings?tab=firma#firma-daten', text: 'firma name unternehmen inhaber ansprechpartner adresse straße plz ort e-mail telefon website' },
