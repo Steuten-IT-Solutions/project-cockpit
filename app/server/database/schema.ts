@@ -17,6 +17,7 @@ const dt = (name: string) => datetime(name, { mode: 'string' })
 export const users = mysqlTable('users', {
   id: int('id', { unsigned: true }).primaryKey().autoincrement(),
   username: varchar('username', { length: 64 }).notNull(),
+  firstName: varchar('first_name', { length: 64 }),
   passwordHash: varchar('password_hash', { length: 255 }).notNull(),
   totpSecretEnc: varchar('totp_secret_enc', { length: 255 }).notNull(),
   totpLastStep: bigint('totp_last_step', { mode: 'number' }),

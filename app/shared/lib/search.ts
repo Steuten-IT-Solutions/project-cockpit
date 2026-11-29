@@ -128,6 +128,7 @@ export const SEARCH_PAGES: SearchEntry[] = [
   { kind: 'page', title: 'Einstellungen', detail: 'ERP', to: '/erp/settings', text: 'einstellungen konfiguration' },
 
   // Settings (ERP → Einstellungen): the tab in ?tab=, the card as #anchor.
+  { kind: 'setting', title: 'Dein Vorname', detail: 'Einstellungen · Konto', to: '/erp/settings?tab=konto#konto', text: 'konto vorname name begrüßung profil benutzer' },
   { kind: 'setting', title: 'Firmendaten', detail: 'Einstellungen · Firma', to: '/erp/settings?tab=firma#firma-daten', text: 'firma name unternehmen inhaber ansprechpartner adresse straße plz ort e-mail telefon website' },
   { kind: 'setting', title: 'Steuernummer und USt-IdNr.', detail: 'Einstellungen · Steuern und Bank', to: '/erp/settings?tab=firma#firma-steuern', text: 'steuern ust-idnr umsatzsteuer-id vat finanzamt' },
   { kind: 'setting', title: 'Kleinunternehmerregelung', detail: 'Einstellungen · Steuern und Bank', to: '/erp/settings?tab=firma#firma-steuern', text: '§ 19 ustg keine umsatzsteuer befreiungsgrund steuerbefreiung 0 %' },

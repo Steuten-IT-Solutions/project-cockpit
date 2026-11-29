@@ -78,7 +78,7 @@ const opsTiles = computed(() => {
   <div v-if="erp" class="space-y-6">
     <div>
       <h1 class="text-2xl font-semibold text-highlighted">
-        {{ greeting(hour) }}
+        {{ greeting(hour, useCockpitSession().value?.user?.firstName ?? null) }}
       </h1>
       <p class="text-sm text-muted">
         {{ dateText }} · {{ urgent === 0 ? 'nichts Dringendes' : urgent === 1 ? '1 Sache braucht dich' : `${urgent} Dinge brauchen dich` }}

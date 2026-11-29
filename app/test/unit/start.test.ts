@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { attentionItems, greeting, type AttentionInput } from '../../shared/lib/start'
+import { attentionItems, firstNameOf, greeting, type AttentionInput } from '../../shared/lib/start'
 
 const empty: AttentionInput = { hasSettings: true, drafts: 0, incomingDueSoon: 0, overdueList: [], mailWaiting: 0, alerts: [], projects: [] }
 
@@ -38,5 +38,28 @@ describe('greeting', () => {
     expect(greeting(5)).toBe('Guten Morgen')
     expect(greeting(11)).toBe('Guten Tag')
     expect(greeting(18)).toBe('Guten Abend')
+  })
+
+  it('names the user when the name is known', () => {
+    expect(greeting(9, 'Christian')).toBe('Guten Morgen, Christian')
+    expect(greeting(9, null)).toBe('Guten Morgen')
+  })
+})
+
+describe('firstNameOf', () => {
+  it('prefers the stored first name', () => {
+    expect(firstNameOf({ username: 'admin', firstName: ' Chris ' })).toBe('Chris')
+  })
+
+  it('derives a name from the username where it looks like one', () => {
+    expect(firstNameOf({ username: 'christian', firstName: null })).toBe('Christian')
+    expect(firstNameOf({ username: 'christian.steuten@example.org', firstName: '' })).toBe('Christian')
+    expect(firstNameOf({ username: 'JÖRG', firstName: null })).toBe('Jörg')
+  })
+
+  it('does not greet roles or codes', () => {
+    expect(firstNameOf({ username: 'admin', firstName: null })).toBeNull()
+    expect(firstNameOf({ username: 'cs2026', firstName: null })).toBeNull()
+    expect(firstNameOf({ username: 'c', firstName: null })).toBeNull()
   })
 })
