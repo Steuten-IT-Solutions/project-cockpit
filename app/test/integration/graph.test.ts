@@ -65,6 +65,7 @@ describe('Microsoft Graph', () => {
     await graph.save({ tenantId: TENANT, clientId: CLIENT, appObjectId: OBJECT, mailbox: MAILBOX, fetchEnabled: true, sendEnabled: false }, NOW)
     expect(await fetchIncomingMail(pool, crypto, engine, NOW, undefined, graph)).toEqual({ messages: 2, booked: 0, waiting: 1, ignored: 0 })
     expect(fake.messages.map(m => m.folder)).toEqual(['folder-Verarbeitet', 'folder-Ohne Rechnung'])
+    expect(fake.messages.map(m => m.isRead)).toEqual([true, true])
     const [files] = await pool.query('SELECT file_name AS name, sender, status FROM incoming_mail_files') as unknown as [{ name: string, sender: string, status: string }[]]
     expect(files).toEqual([{ name: 'beleg.png', sender: 'Lieferant <rechnung@lieferant.example>', status: 'new' }])
     // The folders exist now and are not created again.

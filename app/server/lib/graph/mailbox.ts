@@ -31,6 +31,10 @@ export function graphSource(client: GraphClient, mailbox: string): MailSource {
       return client.bytes(`${base}/messages/${encodeURIComponent(id)}/$value`, limit)
     },
     async move(id, folder) {
+      // Marked read first: the move gives the message a new id. A message marked read whose
+      // move then fails stays in the inbox and is still fetched next time (list ignores isRead).
+      // https://learn.microsoft.com/graph/api/message-update
+      await client.call('PATCH', `${base}/messages/${encodeURIComponent(id)}`, { json: { isRead: true } })
       await client.call('POST', `${base}/messages/${encodeURIComponent(id)}/move`, { json: { destinationId: folders.get(folder) } })
     },
     async close() {},
