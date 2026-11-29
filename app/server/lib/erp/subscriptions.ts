@@ -1,5 +1,6 @@
 import type { Pool } from 'mysql2/promise'
-import { addMonths, day, type Line, period } from '#shared/lib/erp'
+import { addMonths, type Line, period } from '#shared/lib/erp'
+import { NOTES } from '#shared/lib/language'
 import type { Subscription } from '#shared/types/erp'
 import type { SubscriptionInput } from './forms'
 import type { InvoiceRepository } from './invoices'
@@ -70,7 +71,8 @@ export class SubscriptionRepository {
       const s = locked === null ? null : await this.find(id, db)
       if (s === null || !s.active || (s.endDate !== null && s.nextDate > s.endDate)) return null
       const range = period(s.nextDate, s.intervalMonths)
-      const note = [`Leistungszeitraum ${day(range.from)} – ${day(range.to)}`, s.note].filter(v => v !== null && v !== '').join('\n')
+      const customer = await new MasterData(db).customer(s.customerId)
+      const note = [NOTES.servicePeriod(customer?.language ?? 'de', range.from, range.to), s.note].filter(v => v !== null && v !== '').join('\n')
       const invoiceId = await invoices.createDraft({
         customerId: s.customerId, projectId: s.projectId, deliveryDate: range.to, paymentDays: settings?.paymentDays ?? 14,
         note, lines: s.lines, source: { type: 'subscription', id },

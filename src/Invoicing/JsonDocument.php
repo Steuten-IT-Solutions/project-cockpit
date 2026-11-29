@@ -51,6 +51,7 @@ final class JsonDocument
             self::optional($data, 'exemptionReason'),
             self::optional($data, 'note'),
             self::optional($data, 'precedingNumber'),
+            self::language($data),
         );
     }
 
@@ -65,6 +66,7 @@ final class JsonDocument
     public static function options(array $data, Invoice $invoice): array
     {
         $options = [];
+        $words = $invoice->texts();
         $logo = $data['logo'] ?? null;
         if (is_array($logo)) {
             $bytes = base64_decode(self::string($logo, 'data'), true);
@@ -75,39 +77,37 @@ final class JsonDocument
         }
         $mode = self::mode($data);
         if ($mode === 'draft' || ($data['draft'] ?? null) === true) {
-            $options['watermark'] = 'ENTWURF';
+            $options['watermark'] = $words->get('draft');
         }
         if (($data['correction'] ?? null) === true && $invoice->type === Invoice::TYPE_CREDIT_NOTE) {
             // A partial correction: the same e-invoice type 381 as a cancellation, but it
             // reduces the invoice instead of cancelling it.
-            $options['title'] = 'Rechnungskorrektur';
+            $options['title'] = $words->get('correction');
             $options['meta'] = [
-                'Nummer' => $invoice->number,
-                'Datum' => $invoice->issueDate->format('d.m.Y'),
-                'Leistungsdatum' => $invoice->deliveryDate->format('d.m.Y'),
-                'Korrektur zu' => (string)$invoice->precedingNumber,
+                $words->get('number') => $invoice->number,
+                $words->get('date') => $words->date($invoice->issueDate),
+                $words->get('deliveryDate') => $words->date($invoice->deliveryDate),
+                $words->get('corrects') => (string)$invoice->precedingNumber,
             ];
-            $options['closing'] = 'Diese Rechnungskorrektur mindert den Betrag der Rechnung ' . $invoice->precedingNumber
-                . ' um die oben aufgeführten Positionen. Bereits gezahlte Beträge erstatten wir oder verrechnen sie.';
+            $options['closing'] = $words->get('correctionClosing', (string)$invoice->precedingNumber);
         }
         if ($mode === 'quote') {
-            $options['title'] = 'Angebot';
+            $options['title'] = $words->get('quote');
             $options['meta'] = [
-                'Angebotsnummer' => $invoice->number,
-                'Datum' => $invoice->issueDate->format('d.m.Y'),
-                'Gültig bis' => $invoice->dueDate->format('d.m.Y'),
+                $words->get('quoteNumber') => $invoice->number,
+                $words->get('date') => $words->date($invoice->issueDate),
+                $words->get('validUntil') => $words->date($invoice->dueDate),
             ];
-            $options['closing'] = 'Dieses Angebot gilt bis zum ' . $invoice->dueDate->format('d.m.Y')
-                . '. Wir freuen uns auf Ihren Auftrag.';
+            $options['closing'] = $words->get('quoteClosing', $words->date($invoice->dueDate));
         }
         if ($mode === 'order') {
-            $options['title'] = 'Auftragsbestätigung';
+            $options['title'] = $words->get('order');
             $options['meta'] = [
-                'Auftragsnummer' => $invoice->number,
-                'Datum' => $invoice->issueDate->format('d.m.Y'),
-                'Leistung bis' => $invoice->deliveryDate->format('d.m.Y'),
+                $words->get('orderNumber') => $invoice->number,
+                $words->get('date') => $words->date($invoice->issueDate),
+                $words->get('deliveryUntil') => $words->date($invoice->deliveryDate),
             ];
-            $options['closing'] = 'Vielen Dank für Ihren Auftrag. Die Rechnung folgt nach Erbringung der Leistung.';
+            $options['closing'] = $words->get('orderClosing');
         }
 
         return $options;
@@ -122,6 +122,21 @@ final class JsonDocument
         }
 
         return $mode;
+    }
+
+    /**
+     * The customer's language for all printed texts; documents without one are German.
+     *
+     * @param array<mixed> $data
+     */
+    private static function language(array $data): string
+    {
+        $language = self::optional($data, 'language') ?? 'de';
+        if (!in_array($language, Texts::LANGUAGES, true)) {
+            throw new InvalidArgumentException("Unknown language '$language'.");
+        }
+
+        return $language;
     }
 
     /** @param array<mixed> $data */

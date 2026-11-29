@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
+import type { Language } from '#shared/lib/language'
 
 // The bridge to the PHP e-invoice code (bin/invoice.php). PHP keeps this job because
 // horstoeko/zugferd is the mature library for ZUGFeRD/XRechnung and CI checks its
@@ -41,6 +42,8 @@ export interface RenderDocument {
   /** A 381 that corrects only part of the invoice (Rechnungskorrektur), not a cancellation. */
   correction?: boolean
   logo?: { data: string, type: string } | null
+  /** Language of every printed text, numbers and dates (src/Invoicing/Texts.php). */
+  language: Language
 }
 
 /** The fields of an incoming e-invoice, see src/Invoicing/IncomingReader.php. */

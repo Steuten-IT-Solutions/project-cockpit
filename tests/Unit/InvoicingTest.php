@@ -7,9 +7,9 @@ namespace Cockpit\Tests\Unit;
 use Cockpit\Invoicing\HybridInvoice;
 use Cockpit\Invoicing\Invoice;
 use Cockpit\Invoicing\InvoiceLine;
-use Cockpit\Invoicing\InvoicePdf;
 use Cockpit\Invoicing\Party;
 use Cockpit\Invoicing\Samples;
+use Cockpit\Invoicing\Texts;
 use Cockpit\Invoicing\ZugferdXml;
 use DateTimeImmutable;
 use DOMDocument;
@@ -138,10 +138,45 @@ final class InvoicingTest extends TestCase
 
     public function testFormatsGermanNumbers(): void
     {
-        self::assertSame("1.234,50\u{00A0}€", InvoicePdf::money(123450));
-        self::assertSame('1,5', InvoicePdf::quantity(1500));
-        self::assertSame('2', InvoicePdf::quantity(2000));
-        self::assertSame('0,25', InvoicePdf::quantity(250));
+        $de = new Texts('de');
+        self::assertSame("1.234,50\u{00A0}€", $de->money(123450));
+        self::assertSame('1,5', $de->quantity(1500));
+        self::assertSame('2', $de->quantity(2000));
+        self::assertSame('1.000', $de->quantity(1000000));
+        self::assertSame('0,25', $de->quantity(250));
+        self::assertSame("12,5\u{00A0}%", $de->percent(1250));
+        self::assertSame("100\u{00A0}%", $de->percent(10000));
+        self::assertSame('29.11.2026', $de->date(new DateTimeImmutable('2026-11-29')));
+    }
+
+    public function testFormatsEnglishNumbersAndDates(): void
+    {
+        $en = new Texts('en');
+        self::assertSame("\u{20AC}1,234.50", $en->money(123450));
+        self::assertSame("-\u{20AC}12.00", $en->money(-1200));
+        self::assertSame('1.5', $en->quantity(1500));
+        self::assertSame('1,000', $en->quantity(1000000));
+        self::assertSame('12.5%', $en->percent(1250));
+        self::assertSame('10%', $en->percent(1000));
+        self::assertSame('9 Mar 2026', $en->date(new DateTimeImmutable('2026-03-09')));
+        self::assertSame('h', $en->unit('HUR'));
+        self::assertSame('Invoice no.', $en->get('invoiceNumber'));
+        self::assertSame('This cancellation invoice cancels invoice R-1 in full.', $en->get('cancellationClosing', 'R-1'));
+    }
+
+    public function testRefusesUnknownLanguages(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        new Texts('fr');
+    }
+
+    public function testWritesEnglishTextsIntoTheXml(): void
+    {
+        $base = Samples::all()['kleinunternehmer'];
+        $invoice = new Invoice($base->number, $base->issueDate, $base->deliveryDate, $base->dueDate, $base->seller, $base->buyer, $base->lines, true, $base->iban, language: 'en');
+        $xpath = self::xpath(ZugferdXml::xml($invoice));
+        self::assertSame((new Texts('en'))->get('smallBusiness'), $xpath->evaluate('string(//ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax/ram:ExemptionReason)'));
+        self::assertStringStartsWith('Payable without deduction by ', $xpath->evaluate('string(//ram:SpecifiedTradePaymentTerms/ram:Description)'));
     }
 
     private static function xpath(string $xml): DOMXPath

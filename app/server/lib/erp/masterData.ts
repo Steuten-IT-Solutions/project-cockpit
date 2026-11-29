@@ -2,6 +2,7 @@ import type { CatalogItem, Choice, CompanySettings, Customer } from '#shared/typ
 import type { PartyDocument } from './engine'
 import type { CatalogInput, CustomerInput, SettingsInput } from './forms'
 import { exec, one, rows, type Sql } from './sql'
+import { type Language, languageOf } from '#shared/lib/language'
 
 // Own company data (one row), customers and the catalog of products and services.
 
@@ -11,9 +12,11 @@ const SETTINGS_COLUMNS = `name, contact_name AS contactName, street, postcode, c
   mail_from_invoice AS mailFromInvoice, mail_from_cancellation AS mailFromCancellation, mail_from_reminder AS mailFromReminder,
   mail_from_quote AS mailFromQuote, mail_from_order AS mailFromOrder, mail_text AS mailText,
   mail_text_invoice AS mailTextInvoice, mail_text_cancellation AS mailTextCancellation, mail_text_quote AS mailTextQuote, mail_text_order AS mailTextOrder,
+  mail_text_en AS mailTextEn, mail_text_invoice_en AS mailTextInvoiceEn, mail_text_cancellation_en AS mailTextCancellationEn,
+  mail_text_quote_en AS mailTextQuoteEn, mail_text_order_en AS mailTextOrderEn, exemption_reason_en AS exemptionReasonEn,
   logo IS NOT NULL AS hasLogo`
 
-const CUSTOMER_COLUMNS = `id, kind, name, contact_name AS contactName, street, postcode, city, country, email,
+const CUSTOMER_COLUMNS = `id, kind, name, contact_name AS contactName, street, postcode, city, country, language, email,
   vat_id AS vatId, project_id AS projectId, note, archived_at IS NOT NULL AS archived`
 
 const CATALOG_COLUMNS = `id, name, description, unit, unit_price_cents AS unitPriceCents, vat_rate AS vatRate, archived_at IS NOT NULL AS archived`
@@ -36,11 +39,13 @@ export class MasterData {
     const values = [s.name, s.contactName, s.street, s.postcode, s.city, s.country, s.email, s.phone, s.website, s.taxNumber, s.vatId,
       s.iban, s.bic, s.bankName, s.smallBusiness ? 1 : 0, s.paymentDays, s.exemptionReason, s.mailFrom,
       s.mailFromInvoice, s.mailFromCancellation, s.mailFromReminder, s.mailFromQuote, s.mailFromOrder, s.mailText,
-      s.mailTextInvoice, s.mailTextCancellation, s.mailTextQuote, s.mailTextOrder, now]
+      s.mailTextInvoice, s.mailTextCancellation, s.mailTextQuote, s.mailTextOrder,
+      s.mailTextEn, s.mailTextInvoiceEn, s.mailTextCancellationEn, s.mailTextQuoteEn, s.mailTextOrderEn, s.exemptionReasonEn, now]
     await exec(this.db, `INSERT INTO company_settings (id, name, contact_name, street, postcode, city, country, email, phone, website,
       tax_number, vat_id, iban, bic, bank_name, small_business, payment_days, exemption_reason, mail_from,
       mail_from_invoice, mail_from_cancellation, mail_from_reminder, mail_from_quote, mail_from_order, mail_text,
-      mail_text_invoice, mail_text_cancellation, mail_text_quote, mail_text_order, updated_at)
+      mail_text_invoice, mail_text_cancellation, mail_text_quote, mail_text_order,
+      mail_text_en, mail_text_invoice_en, mail_text_cancellation_en, mail_text_quote_en, mail_text_order_en, exemption_reason_en, updated_at)
       VALUES (1, ${values.map(() => '?').join(', ')})
       ON DUPLICATE KEY UPDATE name = VALUES(name), contact_name = VALUES(contact_name), street = VALUES(street),
       postcode = VALUES(postcode), city = VALUES(city), country = VALUES(country), email = VALUES(email), phone = VALUES(phone),
@@ -50,7 +55,10 @@ export class MasterData {
       mail_from_invoice = VALUES(mail_from_invoice), mail_from_cancellation = VALUES(mail_from_cancellation),
       mail_from_reminder = VALUES(mail_from_reminder), mail_from_quote = VALUES(mail_from_quote), mail_from_order = VALUES(mail_from_order), mail_text = VALUES(mail_text),
       mail_text_invoice = VALUES(mail_text_invoice), mail_text_cancellation = VALUES(mail_text_cancellation),
-      mail_text_quote = VALUES(mail_text_quote), mail_text_order = VALUES(mail_text_order), updated_at = VALUES(updated_at)`, values)
+      mail_text_quote = VALUES(mail_text_quote), mail_text_order = VALUES(mail_text_order),
+      mail_text_en = VALUES(mail_text_en), mail_text_invoice_en = VALUES(mail_text_invoice_en),
+      mail_text_cancellation_en = VALUES(mail_text_cancellation_en), mail_text_quote_en = VALUES(mail_text_quote_en),
+      mail_text_order_en = VALUES(mail_text_order_en), exemption_reason_en = VALUES(exemption_reason_en), updated_at = VALUES(updated_at)`, values)
   }
 
   async logo(): Promise<{ data: Buffer, type: string } | null> {
@@ -78,12 +86,17 @@ export class MasterData {
 
   async customers(includeArchived = true): Promise<Customer[]> {
     const list = await rows<Customer>(this.db, `SELECT ${CUSTOMER_COLUMNS} FROM customers ${includeArchived ? '' : 'WHERE archived_at IS NULL'} ORDER BY name, id`)
-    return list.map(c => bool(c, 'archived'))
+    return list.map(c => ({ ...bool(c, 'archived'), language: languageOf(c.language) }))
   }
 
   async customer(id: number): Promise<Customer | null> {
     const row = await one<Customer>(this.db, `SELECT ${CUSTOMER_COLUMNS} FROM customers WHERE id = ?`, [id])
-    return row === null ? null : bool(row, 'archived')
+    return row === null ? null : { ...bool(row, 'archived'), language: languageOf(row.language) }
+  }
+
+  /** The exemption reason printed for positions with 0 % in a language (English falls back to the German text). */
+  static exemptionReason(s: CompanySettings, language: Language): string | null {
+    return language === 'en' ? s.exemptionReasonEn ?? s.exemptionReason : s.exemptionReason
   }
 
   async customerIds(): Promise<number[]> {
@@ -91,14 +104,14 @@ export class MasterData {
   }
 
   async addCustomer(c: CustomerInput, now: string): Promise<number> {
-    const result = await exec(this.db, `INSERT INTO customers (kind, name, contact_name, street, postcode, city, country, email, vat_id, project_id, note, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [c.kind, c.name, c.contactName, c.street, c.postcode, c.city, c.country, c.email, c.vatId, c.projectId, c.note, now])
+    const result = await exec(this.db, `INSERT INTO customers (kind, name, contact_name, street, postcode, city, country, language, email, vat_id, project_id, note, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [c.kind, c.name, c.contactName, c.street, c.postcode, c.city, c.country, c.language, c.email, c.vatId, c.projectId, c.note, now])
     return result.insertId
   }
 
   async updateCustomer(id: number, c: CustomerInput): Promise<void> {
-    await exec(this.db, `UPDATE customers SET kind = ?, name = ?, contact_name = ?, street = ?, postcode = ?, city = ?, country = ?,
-      email = ?, vat_id = ?, project_id = ?, note = ? WHERE id = ?`, [c.kind, c.name, c.contactName, c.street, c.postcode, c.city, c.country, c.email, c.vatId, c.projectId, c.note, id])
+    await exec(this.db, `UPDATE customers SET kind = ?, name = ?, contact_name = ?, street = ?, postcode = ?, city = ?, country = ?, language = ?,
+      email = ?, vat_id = ?, project_id = ?, note = ? WHERE id = ?`, [c.kind, c.name, c.contactName, c.street, c.postcode, c.city, c.country, c.language, c.email, c.vatId, c.projectId, c.note, id])
   }
 
   /** Customers are archived, not deleted: invoices keep referring to them. */

@@ -1,5 +1,6 @@
 import { parseAmount } from './costs'
 import { decimal } from './format'
+import { dateIn, DEFAULT_MAIL_TEXTS, type DocumentKind, documentWord, type Language, moneyIn, ourDocumentIn, REMINDER_TITLES } from './language'
 
 // Rules of the ERP shared by the pages (live totals while typing) and the server (the
 // figures that are stored and printed). Amounts are whole cents in EUR, quantities
@@ -341,72 +342,101 @@ export function senderFor(settings: { mailFrom: string | null } & Record<MailSen
 }
 
 /**
- * Kinds of documents that can have their own e-mail text (the settings field); empty uses
- * the general text. Reminders are missing on purpose: their text is generated from the
- * overdue invoice (reminderText).
+ * Kinds of documents that can have their own e-mail text (the settings field, one per
+ * language); empty uses the general text of that language. Reminders are missing on
+ * purpose: their text is generated from the overdue invoice (reminderText).
  */
 export const MAIL_TEXTS = [
-  { kind: 'invoice', field: 'mailTextInvoice', label: 'Rechnungen' },
-  { kind: 'cancellation', field: 'mailTextCancellation', label: 'Stornorechnungen und Rechnungskorrekturen' },
-  { kind: 'quote', field: 'mailTextQuote', label: 'Angebote' },
-  { kind: 'order', field: 'mailTextOrder', label: 'Auftragsbestätigungen' },
+  { kind: 'invoice', field: 'mailTextInvoice', fieldEn: 'mailTextInvoiceEn', label: 'Rechnungen' },
+  { kind: 'cancellation', field: 'mailTextCancellation', fieldEn: 'mailTextCancellationEn', label: 'Stornorechnungen und Rechnungskorrekturen' },
+  { kind: 'quote', field: 'mailTextQuote', fieldEn: 'mailTextQuoteEn', label: 'Angebote' },
+  { kind: 'order', field: 'mailTextOrder', fieldEn: 'mailTextOrderEn', label: 'Auftragsbestätigungen' },
 ] as const
 
 export type MailTextKind = typeof MAIL_TEXTS[number]['kind']
-export type MailTextField = typeof MAIL_TEXTS[number]['field']
+/** Every stored mail text: the general ones (mailText, mailTextEn) and those per kind and language. */
+export type MailTextField = 'mailText' | 'mailTextEn' | typeof MAIL_TEXTS[number]['field'] | typeof MAIL_TEXTS[number]['fieldEn']
 
-/** The template for a kind of document: its own text, else the general one (null: the default text). */
-export function textFor(settings: ({ mailText: string | null } & Record<MailTextField, string | null>) | null, kind: MailTextKind): string | null {
-  if (settings === null) return null
-  const own = MAIL_TEXTS.find(t => t.kind === kind)!.field
-  return settings[own] ?? settings.mailText
+/** All of them, for reading and saving the settings. */
+export const MAIL_TEXT_FIELDS: MailTextField[] = ['mailText', 'mailTextEn', ...MAIL_TEXTS.flatMap(t => [t.field, t.fieldEn])]
+
+/** The settings field of a text: the German one, or its English twin ending in "En". */
+export function mailTextField(kind: MailTextKind | 'general', language: Language): MailTextField {
+  const entry = MAIL_TEXTS.find(t => t.kind === kind)
+  if (entry === undefined) return language === 'en' ? 'mailTextEn' : 'mailText'
+  return language === 'en' ? entry.fieldEn : entry.field
 }
 
-export const REMINDER_LEVELS: Record<number, string> = { 1: 'Zahlungserinnerung', 2: '1. Mahnung', 3: '2. Mahnung' }
+/** The template for a kind of document in a language: its own text, else the general one (null: the default text). */
+export function textFor(settings: Partial<Record<MailTextField, string | null>> | null, kind: MailTextKind, language: Language = 'de'): string | null {
+  if (settings === null) return null
+  return settings[mailTextField(kind, language)] ?? settings[mailTextField('general', language)] ?? null
+}
+
+/** Dunning levels as shown in the cockpit (German); the customer's language is in REMINDER_TITLES. */
+export const REMINDER_LEVELS: Record<number, string> = REMINDER_TITLES.de
 
 /** Days the customer gets after a reminder. */
 export const REMINDER_DAYS = 10
 
-/** Text of a reminder e-mail (German, formal "Sie" towards customers). */
-export function reminderText(r: { level: number, number: string, issueDate: string, dueDate: string, openCents: number, newDueDate: string, sellerName: string, iban: string, contactName: string | null }): string {
+/** Text of a reminder e-mail (formal "Sie" towards customers in German). */
+export function reminderText(r: { level: number, number: string, issueDate: string, dueDate: string, openCents: number, newDueDate: string, sellerName: string, iban: string, contactName: string | null }, language: Language = 'de'): string {
+  const d = (date: string) => dateIn(language, date)
+  const signature = [r.contactName ?? r.sellerName, r.contactName !== null ? r.sellerName : '']
+  if (language === 'en') {
+    const opening = r.level === 1
+      ? `This may have escaped your attention: our invoice ${r.number} of ${d(r.issueDate)} was due on ${d(r.dueDate)}, and we have not yet received your payment.`
+      : `Despite our ${r.level === 2 ? 'payment reminder' : 'first reminder'}, we have not yet received payment of our invoice ${r.number} of ${d(r.issueDate)} (due on ${d(r.dueDate)}).`
+    return [
+      'Dear Sir or Madam,',
+      '',
+      opening,
+      '',
+      `Amount outstanding: ${moneyIn('en', r.openCents)}`,
+      `Please transfer the amount by ${d(r.newDueDate)} to the account ${ibanText(r.iban)}, quoting the invoice number ${r.number}.`,
+      '',
+      'If your payment has crossed with this message, please disregard it.',
+      '',
+      'The invoice is attached to this e-mail once more.',
+      '',
+      'Kind regards',
+      ...signature,
+    ].join('\n').trimEnd() + '\n'
+  }
   const opening = r.level === 1
-    ? `sicher ist es Ihrer Aufmerksamkeit entgangen: Unsere Rechnung ${r.number} vom ${day(r.issueDate)} war am ${day(r.dueDate)} fällig, ein Zahlungseingang ist bei uns bisher nicht verzeichnet.`
-    : `leider konnten wir zu unserer Rechnung ${r.number} vom ${day(r.issueDate)} (fällig am ${day(r.dueDate)}) trotz ${r.level === 2 ? 'unserer Zahlungserinnerung' : 'unserer Mahnung'} noch keinen Zahlungseingang feststellen.`
+    ? `sicher ist es Ihrer Aufmerksamkeit entgangen: Unsere Rechnung ${r.number} vom ${d(r.issueDate)} war am ${d(r.dueDate)} fällig, ein Zahlungseingang ist bei uns bisher nicht verzeichnet.`
+    : `leider konnten wir zu unserer Rechnung ${r.number} vom ${d(r.issueDate)} (fällig am ${d(r.dueDate)}) trotz ${r.level === 2 ? 'unserer Zahlungserinnerung' : 'unserer Mahnung'} noch keinen Zahlungseingang feststellen.`
   return [
     'Sehr geehrte Damen und Herren,',
     '',
     opening,
     '',
     `Offener Betrag: ${euro(r.openCents)}`,
-    `Bitte überweisen Sie den Betrag bis zum ${day(r.newDueDate)} auf das Konto ${ibanText(r.iban)} unter Angabe der Rechnungsnummer ${r.number}.`,
+    `Bitte überweisen Sie den Betrag bis zum ${d(r.newDueDate)} auf das Konto ${ibanText(r.iban)} unter Angabe der Rechnungsnummer ${r.number}.`,
     '',
     'Sollte sich Ihre Zahlung mit diesem Schreiben überschnitten haben, betrachten Sie es bitte als gegenstandslos.',
     '',
     'Die Rechnung hängt dieser E-Mail noch einmal an.',
     '',
     'Mit freundlichen Grüßen',
-    r.contactName ?? r.sellerName,
-    r.contactName !== null ? r.sellerName : '',
+    ...signature,
   ].join('\n').trimEnd() + '\n'
 }
 
-export const DEFAULT_MAIL_TEXT = 'Sehr geehrte Damen und Herren,\n\nanbei erhalten Sie {unser_dokument} {nummer} über {betrag}.\n\nMit freundlichen Grüßen\n{absender}'
+export const DEFAULT_MAIL_TEXT = DEFAULT_MAIL_TEXTS.de
 
-/** Document names that are neuter in German ("das Angebot"); all others are feminine ("die Rechnung"). */
-const NEUTER_DOCUMENTS = new Set(['Angebot'])
-
-/** "unsere Rechnung", "unser Angebot": the possessive must agree with the document's gender. */
-export function ourDocument(document: string): string {
-  return `${NEUTER_DOCUMENTS.has(document) ? 'unser' : 'unsere'} ${document}`
-}
-
-/** Fills {unser_dokument}, {dokument}, {nummer}, {betrag}, {faellig} and {absender} into the mail text. */
-export function mailText(template: string | null, values: { document: string, number: string, grossCents: number, dueDate: string | null, sender: string }): string {
+/**
+ * Fills {unser_dokument}, {dokument}, {nummer}, {betrag}, {faellig} and {absender} into
+ * the mail text, in the language of the document: "unsere Rechnung … 135,00 €" or
+ * "our invoice … €135.00". The placeholders keep their German names in both languages.
+ */
+export function mailText(template: string | null, values: { kind: DocumentKind, language: Language, number: string, grossCents: number, dueDate: string | null, sender: string }): string {
+  const l = values.language
   const map: Record<string, string> = {
-    unser_dokument: ourDocument(values.document), dokument: values.document, nummer: values.number, betrag: euro(values.grossCents),
-    faellig: day(values.dueDate), absender: values.sender,
+    unser_dokument: ourDocumentIn(l, values.kind), dokument: documentWord(l, values.kind), nummer: values.number, betrag: moneyIn(l, values.grossCents),
+    faellig: dateIn(l, values.dueDate), absender: values.sender,
   }
-  return (template ?? DEFAULT_MAIL_TEXT).replace(/\{(unser_dokument|dokument|nummer|betrag|faellig|absender)\}/g, (_, key: string) => map[key]!)
+  return (template ?? DEFAULT_MAIL_TEXTS[l]).replace(/\{(unser_dokument|dokument|nummer|betrag|faellig|absender)\}/g, (_, key: string) => map[key]!)
 }
 
 /** Billing period of a recurring invoice: from the date to the day before the next one. */

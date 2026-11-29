@@ -62,6 +62,28 @@ final class JsonDocumentTest extends TestCase
         self::assertArrayNotHasKey('title', JsonDocument::options($cancellation, JsonDocument::invoice($cancellation)));
     }
 
+    public function testPrintsTheCustomersLanguage(): void
+    {
+        $data = ['language' => 'en'] + self::document();
+        $invoice = JsonDocument::invoice($data);
+        self::assertSame('en', $invoice->language);
+        self::assertSame('de', JsonDocument::invoice(self::document())->language, 'Without a language the document stays German.');
+        $quote = JsonDocument::options(['mode' => 'quote', 'draft' => true] + $data, $invoice);
+        self::assertSame(['Quotation', 'DRAFT', '10 Dec 2026'], [$quote['title'] ?? null, $quote['watermark'] ?? null, $quote['meta']['Valid until'] ?? null]);
+        $correction = ['type' => '381', 'precedingNumber' => 'R-2026-0001', 'correction' => true, 'number' => 'R-2026-0002'] + $data;
+        self::assertSame('Credit note', JsonDocument::options($correction, JsonDocument::invoice($correction))['title'] ?? null);
+        // The English PDF still renders (FPDF's encoding has no gaps for these texts).
+        $files = HybridInvoice::create($invoice, true, JsonDocument::options($data, $invoice));
+        self::assertStringStartsWith('%PDF', $files['pdf']);
+        self::assertStringContainsString('Section 19', $files['xml']);
+    }
+
+    public function testRefusesUnknownLanguages(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        JsonDocument::invoice(['language' => 'fr'] + self::document());
+    }
+
     public function testRefusesInvalidInput(): void
     {
         $this->expectException(InvalidArgumentException::class);

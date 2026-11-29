@@ -497,6 +497,40 @@ describe('ERP', () => {
     expect((await client.json<{ invoice: Record<string, unknown> }>(`/api/erp/incoming/${id}`)).invoice).toMatchObject({ paidCents: null })
   })
 
+  it('writes documents and e-mails in the customer\'s language', async () => {
+    const created = await send('POST', '/api/erp/customers', { kind: 'business', name: 'Example Ltd', street: '1 High Street', postcode: 'SW1A 1AA', city: 'London', country: 'GB', language: 'en', email: 'buyer@example.org' })
+    const englishId = created.json.id as number
+    const text = (pdf: Buffer) => execFileSync('pdftotext', ['-', '-'], { input: pdf }).toString()
+
+    // A quote preview is printed in English with the English watermark.
+    const quote = await send('POST', '/api/erp/sales', { kind: 'quote', customerId: englishId, lines: [LINE] })
+    const quotePdf = Buffer.from(await (await client.request(`/api/erp/sales/${quote.json.id as number}/preview`)).arrayBuffer())
+    expect(text(quotePdf)).toContain('Quotation DRAFT')
+    expect(text(quotePdf)).toContain('Valid until')
+
+    const draft = await send('POST', '/api/erp/invoices', { customerId: englishId, deliveryDate: '2026-11-20', lines: [LINE] })
+    const id = draft.json.id as number
+    await send('POST', `/api/erp/invoices/${id}/finalize`)
+    const pdf = text(Buffer.from(await (await client.request(`/api/erp/invoices/${id}/pdf`)).arrayBuffer()))
+    expect(pdf).toContain('Invoice no.')
+    expect(pdf).toContain('€135.00')
+    expect(pdf).toContain('Section 19 of the German VAT Act')
+    expect(await (await client.request(`/api/erp/invoices/${id}/xml`)).text()).toContain('Payable without deduction by')
+
+    // The invoice keeps its language when the customer is switched back to German later.
+    await send('PUT', `/api/erp/customers/${englishId}`, { kind: 'business', name: 'Example Ltd', street: '1 High Street', postcode: 'SW1A 1AA', city: 'London', country: 'GB', language: 'de', email: 'buyer@example.org' })
+    expect((await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${id}`)).invoice.language).toBe('en')
+    await send('POST', `/api/erp/invoices/${id}/send`, {})
+    const mail = readFileSync(mails, 'utf8').split('----').at(-2)!
+    expect(Buffer.from(mail.split('\r\n\r\n')[2]!.split('\r\n--')[0]!.replaceAll('\r\n', ''), 'base64').toString()).toContain('Please find attached our invoice R-')
+
+    // A cancellation follows the invoice's language, including the reason's label.
+    const cancelled = await send('POST', `/api/erp/invoices/${id}/cancel`, { reason: 'wrong address' })
+    const storno = text(Buffer.from(await (await client.request(`/api/erp/invoices/${cancelled.json.id as number}/pdf`)).arrayBuffer()))
+    expect(storno).toContain('Cancellation invoice')
+    expect(storno).toContain('Reason for cancellation: wrong address')
+  })
+
   it('finds records with the global search', async () => {
     const hits = async (q: string) => (await client.json<{ hits: { kind: string, title: string, to: string }[] }>(`/api/erp/search?q=${encodeURIComponent(q)}`)).hits
     expect(await hits('')).toEqual([])

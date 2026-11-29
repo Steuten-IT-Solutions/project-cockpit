@@ -1,6 +1,7 @@
 import { parseAmount } from '#shared/lib/costs'
 import type { ProjectShare } from '#shared/types/erp'
-import { cleanText, CURRENCIES, CUSTOMER_KINDS, INCOMING_CATEGORIES, isEmail, isoDate, isValidIban, isVatId, MAIL_SENDERS, MAIL_TEXTS, type MailSenderField, type MailTextField, parsePercent, parseQuantity, SUBSCRIPTION_INTERVALS, euroParts, UNITS, VAT_RATES } from '#shared/lib/erp'
+import { cleanText, CURRENCIES, CUSTOMER_KINDS, INCOMING_CATEGORIES, isEmail, isoDate, isValidIban, isVatId, MAIL_SENDERS, MAIL_TEXT_FIELDS, type MailSenderField, type MailTextField, parsePercent, parseQuantity, SUBSCRIPTION_INTERVALS, euroParts, UNITS, VAT_RATES } from '#shared/lib/erp'
+import { isLanguage, type Language } from '#shared/lib/language'
 
 // Validation of the ERP's forms. Each function takes the request body and returns the
 // clean values or a German message for the user. Pure, unit tested.
@@ -36,7 +37,7 @@ function address(body: Body, required: boolean): { street: string | null, postco
 
 export interface CustomerInput {
   kind: string, name: string, contactName: string | null, street: string, postcode: string, city: string, country: string
-  email: string | null, vatId: string | null, projectId: number | null, note: string | null
+  language: Language, email: string | null, vatId: string | null, projectId: number | null, note: string | null
 }
 
 export function customerFromBody(body: Body, projectIds: number[]): CustomerInput | string {
@@ -52,9 +53,12 @@ export function customerFromBody(body: Body, projectIds: number[]): CustomerInpu
   if (vatId !== null && !isVatId(vatId)) return 'Die USt-IdNr. hat nicht das Format DE123456789.'
   const projectId = idField(field(body, 'projectId'))
   if (projectId === 'invalid' || (projectId !== null && !projectIds.includes(projectId))) return 'Unbekanntes Projekt.'
+  // Missing (an older form) means German; anything else must be a known language.
+  const language = field(body, 'language') ?? 'de'
+  if (!isLanguage(language)) return 'Bitte wähle Deutsch oder Englisch als Sprache.'
   return {
     kind, name, contactName: optional(body, 'contactName', 100), street: place.street!, postcode: place.postcode!, city: place.city!,
-    country: place.country!, email, vatId: kind === 'business' ? vatId : null, projectId, note: optional(body, 'note', 255),
+    country: place.country!, language, email, vatId: kind === 'business' ? vatId : null, projectId, note: optional(body, 'note', 255),
   }
 }
 
@@ -77,7 +81,7 @@ export interface SettingsInput extends Record<MailSenderField | MailTextField, s
   name: string, contactName: string | null, street: string, postcode: string, city: string, country: string
   email: string | null, phone: string | null, website: string | null, taxNumber: string | null, vatId: string | null
   iban: string, bic: string | null, bankName: string | null, smallBusiness: boolean, paymentDays: number
-  exemptionReason: string | null, mailFrom: string | null, mailText: string | null
+  exemptionReason: string | null, exemptionReasonEn: string | null, mailFrom: string | null
 }
 
 /** "Name <address>" or a bare address. */
@@ -114,8 +118,8 @@ export function settingsFromBody(body: Body): SettingsInput | string {
     name, contactName: optional(body, 'contactName', 100), street: place.street!, postcode: place.postcode!, city: place.city!, country: place.country!,
     email, phone: optional(body, 'phone', 50), website: optional(body, 'website', 190), taxNumber, vatId, iban, bic,
     bankName: optional(body, 'bankName', 100), smallBusiness: field(body, 'smallBusiness') === true, paymentDays,
-    exemptionReason: optional(body, 'exemptionReason', 255), mailFrom, ...senders, mailText: cleanText(field(body, 'mailText'), 2000, true),
-    ...Object.fromEntries(MAIL_TEXTS.map(t => [t.field, cleanText(field(body, t.field), 2000, true)])) as Record<MailTextField, string | null>,
+    exemptionReason: optional(body, 'exemptionReason', 255), exemptionReasonEn: optional(body, 'exemptionReasonEn', 255), mailFrom, ...senders,
+    ...Object.fromEntries(MAIL_TEXT_FIELDS.map(key => [key, cleanText(field(body, key), 2000, true)])) as Record<MailTextField, string | null>,
   }
 }
 

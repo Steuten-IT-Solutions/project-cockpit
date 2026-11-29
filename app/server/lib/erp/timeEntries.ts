@@ -1,8 +1,10 @@
 import type { Pool } from 'mysql2/promise'
-import { day, type Line } from '#shared/lib/erp'
+import type { Line } from '#shared/lib/erp'
+import { type Language, NOTES } from '#shared/lib/language'
 import type { TimeEntry } from '#shared/types/erp'
 import type { TimeInput } from './forms'
 import { InvoiceError, type InvoiceRepository } from './invoices'
+import { MasterData } from './masterData'
 import { exec, one, rows, transaction } from './sql'
 
 // Time and services to bill later (module 6): hours worked or flat services per
@@ -16,11 +18,11 @@ const COLUMNS = `t.id, t.work_date AS workDate, t.customer_id AS customerId, c.n
 const FROM = `FROM time_entries t JOIN customers c ON c.id = t.customer_id
   LEFT JOIN sales_documents o ON o.id = t.order_id LEFT JOIN invoices i ON i.id = t.invoice_id`
 
-/** One position per entry: the first line of the text as name, the date and the rest as description. */
-export function entryLine(e: Pick<TimeEntry, 'workDate' | 'description' | 'quantityMilli' | 'unit' | 'unitPriceCents' | 'vatRate'>): Line {
+/** One position per entry: the first line of the text as name, the date (in the customer's language) and the rest as description. */
+export function entryLine(e: Pick<TimeEntry, 'workDate' | 'description' | 'quantityMilli' | 'unit' | 'unitPriceCents' | 'vatRate'>, language: Language = 'de'): Line {
   const [first = '', ...rest] = e.description.split('\n')
   const name = [...first].length > 150 ? `${[...first].slice(0, 149).join('')}…` : first
-  const description = [`Leistung am ${day(e.workDate)}`, ...rest].join('\n')
+  const description = [NOTES.serviceOn(language, e.workDate), ...rest].join('\n')
   return { name, description: [...description].slice(0, 500).join(''), quantityMilli: e.quantityMilli, unit: e.unit, unitPriceCents: e.unitPriceCents, vatRate: e.vatRate, discountBp: 0 }
 }
 
@@ -68,13 +70,14 @@ export class TimeRepository {
       const first = entries[0]!.workDate
       const last = entries.at(-1)!.workDate
       const orders = [...new Set(entries.map(e => e.orderNumber).filter(n => n !== null))]
+      const language = (await new MasterData(db).customer(entries[0]!.customerId))?.language ?? 'de'
       const note = [
-        first === last ? null : `Leistungszeitraum ${day(first)} – ${day(last)}`,
-        orders.length > 0 ? `Zu ${orders.length === 1 ? 'Auftrag' : 'Aufträgen'} ${orders.join(', ')}` : null,
+        first === last ? null : NOTES.servicePeriod(language, first, last),
+        orders.length > 0 ? NOTES.forOrders(language, orders) : null,
       ].filter(v => v !== null).join('\n') || null
       const invoiceId = await invoices.createDraft({
         customerId: entries[0]!.customerId, projectId: projects.size === 1 ? entries[0]!.projectId : null, deliveryDate: last,
-        paymentDays, note, lines: entries.map(entryLine), source: { type: 'time', id: entries[0]!.id },
+        paymentDays, note, lines: entries.map(e => entryLine(e, language)), source: { type: 'time', id: entries[0]!.id },
       }, now, db)
       await exec(db, 'UPDATE time_entries SET invoice_id = ?, updated_at = ? WHERE id IN (?)', [invoiceId, now, ids])
       return invoiceId

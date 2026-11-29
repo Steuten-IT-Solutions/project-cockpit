@@ -21,7 +21,7 @@ final class ZugferdXml
             $b->addDocumentNote($invoice->note);
         }
         if ($invoice->smallBusiness) {
-            $b->addDocumentNote(Invoice::SMALL_BUSINESS_NOTE);
+            $b->addDocumentNote($invoice->exemptionText());
         }
         if ($invoice->precedingNumber !== null) {
             $b->setDocumentInvoiceReferencedDocument($invoice->precedingNumber);
@@ -60,7 +60,7 @@ final class ZugferdXml
         $b->setDocumentSupplyChainEvent($invoice->deliveryDate);
         if ($invoice->type === Invoice::TYPE_INVOICE) {
             $b->addDocumentPaymentMeanToCreditTransfer(strtoupper(str_replace(' ', '', $invoice->iban)), $seller->name, null, $invoice->bic, $invoice->number);
-            $b->addDocumentPaymentTerm('Zahlbar ohne Abzug bis ' . $invoice->dueDate->format('d.m.Y') . '.', $invoice->dueDate);
+            $b->addDocumentPaymentTerm($invoice->texts()->get('paymentTerm', $invoice->texts()->date($invoice->dueDate)), $invoice->dueDate);
         }
 
         foreach ($invoice->vatBreakdown() as $group) {
@@ -89,7 +89,7 @@ final class ZugferdXml
                     $line->discountBp / 100,
                     self::eur($line->amountBeforeDiscountCents()),
                     '95',
-                    'Rabatt',
+                    $invoice->texts()->get('discountReason'),
                 );
             }
             $b->setDocumentPositionLineSummation(self::eur($line->netCents()));
