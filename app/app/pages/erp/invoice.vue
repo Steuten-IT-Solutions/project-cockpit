@@ -284,7 +284,9 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
               <dt class="text-muted">
                 Kunde
               </dt>
-              <dd>{{ invoice.customerName }}</dd>
+              <dd>
+                <NuxtLink :to="`/erp/customer?id=${invoice.customerId}`" class="text-primary hover:underline">{{ invoice.customerName }}</NuxtLink>
+              </dd>
             </div>
             <div>
               <dt class="text-muted">

@@ -1,6 +1,11 @@
+import { customerFigures, groupBy } from '#shared/lib/masterData'
+import { InvoiceRepository } from '../../../lib/erp/invoices'
+
+// The customers list with the figures of each customer's invoices; projects for the form.
 export default defineEventHandler(async (event) => {
   await requireUser(event)
-  const { master } = useErp(event)
-  const [customers, projects] = await Promise.all([master.customers(), master.projects()])
-  return { customers, projects }
+  const erp = useErp(event)
+  const [customers, projects, invoices] = await Promise.all([erp.master.customers(), erp.master.projects(), new InvoiceRepository(erp.pool).list(erp.today())])
+  const byCustomer = groupBy(invoices, i => i.customerId)
+  return { customers: customers.map(c => ({ ...c, figures: customerFigures(byCustomer.get(c.id) ?? []) })), projects }
 })

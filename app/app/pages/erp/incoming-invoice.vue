@@ -92,7 +92,7 @@ async function discard() {
     </NuxtLink>
     <div class="flex flex-wrap items-center gap-3">
       <PageTitle>
-        {{ data.invoice.supplierName }} · {{ data.invoice.number }}
+        <NuxtLink :to="`/erp/supplier?id=${data.invoice.supplierId}`" class="hover:underline">{{ data.invoice.supplierName }}</NuxtLink> · {{ data.invoice.number }}
       </PageTitle>
       <UBadge v-if="isCredit" color="warning" variant="subtle" label="Gutschrift" />
       <UBadge v-if="data.invoice.status === 'paid'" color="success" variant="subtle" :label="`${isCredit ? 'Erstattet' : 'Bezahlt'} am ${day(data.invoice.paidOn)}`" />

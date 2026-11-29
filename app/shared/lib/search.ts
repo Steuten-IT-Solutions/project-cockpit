@@ -123,6 +123,7 @@ export const SEARCH_PAGES: SearchEntry[] = [
   { kind: 'page', title: 'Eingangsrechnungen', detail: 'ERP', to: '/erp/incoming', text: 'belege ausgaben lieferanten rechnung erfassen hochladen postfach' },
   { kind: 'page', title: 'Kunden', detail: 'ERP', to: '/erp/customers', text: 'kontakte adressen kunde anlegen sprache englisch english' },
   { kind: 'page', title: 'Artikel', detail: 'ERP', to: '/erp/articles', text: 'katalog leistungen produkte preise' },
+  { kind: 'page', title: 'Lieferanten', detail: 'ERP', to: '/erp/suppliers', text: 'lieferant kreditoren anbieter adressen' },
   { kind: 'page', title: 'Auswertung', detail: 'ERP', to: '/erp/reports', text: 'bericht euer einnahmen überschuss umsatzsteuer export steuerberater datev csv' },
   { kind: 'page', title: 'Einstellungen', detail: 'ERP', to: '/erp/settings', text: 'einstellungen konfiguration' },
 
