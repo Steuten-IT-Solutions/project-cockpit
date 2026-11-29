@@ -18,6 +18,7 @@ export const users = mysqlTable('users', {
   id: int('id', { unsigned: true }).primaryKey().autoincrement(),
   username: varchar('username', { length: 64 }).notNull(),
   firstName: varchar('first_name', { length: 64 }),
+  lastName: varchar('last_name', { length: 64 }),
   /** Comma-separated roles (shared/lib/access.ts), e.g. "sales,purchasing". */
   roles: varchar('roles', { length: 64 }).notNull().default(''),
   email: varchar('email', { length: 255 }),

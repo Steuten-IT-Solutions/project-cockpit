@@ -1,8 +1,9 @@
 -- Several users with roles (super, purchasing, sales), created by a super user and invited by
--- a one-time link. roles is a comma-separated list; existing users (the owner) become super.
+-- a one-time link. The username is suggested from first and last name. roles is a comma-separated list; existing users (the owner) become super.
 -- A user invited but not set up yet has an empty password_hash and totp_secret_enc: no
 -- password verifies against an empty hash, in the PHP cockpit neither.
 ALTER TABLE users
+    ADD COLUMN last_name VARCHAR(64) NULL AFTER first_name,
     ADD COLUMN roles VARCHAR(64) NOT NULL DEFAULT '' AFTER first_name,
     ADD COLUMN email VARCHAR(255) NULL AFTER roles,
     ADD COLUMN disabled_at DATETIME NULL AFTER last_login_at;

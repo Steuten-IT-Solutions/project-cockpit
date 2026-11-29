@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { canAccess, canOpen, keepsSuper, pageArea, parseRoles, rolesFromInput, storeRoles } from '../../shared/lib/access'
+import { canAccess, canOpen, keepsSuper, pageArea, parseRoles, rolesFromInput, storeRoles, suggestUsername } from '../../shared/lib/access'
 import { NAV_GROUPS, navFor, QUICK_ACTIONS, quickActionsFor, SETTINGS_ITEM } from '../../shared/lib/navigation'
 import { pagesFor } from '../../shared/lib/search'
 import { apiArea } from '../../server/lib/access'
@@ -131,5 +131,18 @@ describe('keepsSuper', () => {
     expect(keepsSuper([{ roles: ['super'], active: false }, { roles: ['sales'], active: true }])).toBe(false)
     expect(keepsSuper([{ roles: ['sales', 'purchasing'], active: true }])).toBe(false)
     expect(keepsSuper([])).toBe(false)
+  })
+})
+
+describe('suggestUsername', () => {
+  it('joins first and last name like the existing usernames', () => {
+    expect(suggestUsername('Christian', 'Steuten')).toBe('ChristianSteuten')
+    expect(suggestUsername(' Jürgen ', 'Groß')).toBe('JuergenGross')
+    expect(suggestUsername('Anne Marie', 'Müller-Lüdenscheidt')).toBe('AnneMarieMuellerLuedenscheidt')
+    expect(suggestUsername('José', "O'Brien")).toBe('JoseOBrien')
+    expect(suggestUsername('anna', 'von der Heide')).toBe('AnnaVonDerHeide')
+    expect(suggestUsername('Anna', '')).toBe('Anna')
+    expect(suggestUsername('', '')).toBe('')
+    expect(suggestUsername('x'.repeat(40), 'y'.repeat(40))).toHaveLength(64)
   })
 })

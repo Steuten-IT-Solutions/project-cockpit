@@ -91,3 +91,20 @@ export const SEARCH_KIND_AREA: Record<string, Area> = {
 export function keepsSuper(after: { roles: Role[], active: boolean }[]): boolean {
   return after.some(u => u.active && u.roles.includes('super'))
 }
+
+/**
+ * The username suggested from first and last name, written like the owner's "ChristianSteuten":
+ * each word with a capital letter, joined without spaces or hyphens. Umlauts are written out
+ * ("Jürgen Groß" → "JuergenGross"), other accents dropped, anything but letters and digits
+ * removed. At most 64 characters (the username rule); '' if nothing is left.
+ */
+export function suggestUsername(firstName: string, lastName: string): string {
+  const plain = `${firstName} ${lastName}`
+    .replace(/Ä/g, 'Ae').replace(/Ö/g, 'Oe').replace(/Ü/g, 'Ue').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .normalize('NFD').replace(/\p{M}/gu, '')
+  return plain.split(/[^A-Za-z0-9]+/)
+    .filter(w => w !== '')
+    .map(w => w[0]!.toUpperCase() + w.slice(1))
+    .join('')
+    .slice(0, 64)
+}

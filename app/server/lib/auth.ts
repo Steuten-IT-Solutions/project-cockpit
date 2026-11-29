@@ -21,7 +21,7 @@ export function isActive(user: Pick<User, 'passwordHash' | 'disabledAt'>): boole
 /** A change refused because it would break a rule, e.g. the last super user; message in German. */
 export class UserChangeError extends Error {}
 
-export interface UserProfile { firstName: string | null, email: string | null, roles: Role[] }
+export interface UserProfile { firstName: string | null, lastName: string | null, email: string | null, roles: Role[] }
 
 export interface Invitation { id: number, userId: number, expiresAt: string }
 
@@ -92,7 +92,7 @@ export class UserRepository {
   async createInvited(username: string, profile: UserProfile): Promise<number | null> {
     try {
       const [created] = await this.db.insert(users).values({
-        username, firstName: profile.firstName, email: profile.email, roles: storeRoles(profile.roles),
+        username, firstName: profile.firstName, lastName: profile.lastName, email: profile.email, roles: storeRoles(profile.roles),
         passwordHash: '', totpSecretEnc: '', createdAt: utc(),
       }).$returningId()
       return created!.id
@@ -105,7 +105,7 @@ export class UserRepository {
 
   async updateProfile(userId: number, profile: UserProfile): Promise<void> {
     await this.guarded(userId, u => ({ ...u, roles: profile.roles }), async (tx) => {
-      await tx.update(users).set({ firstName: profile.firstName, email: profile.email, roles: storeRoles(profile.roles) }).where(eq(users.id, userId))
+      await tx.update(users).set({ firstName: profile.firstName, lastName: profile.lastName, email: profile.email, roles: storeRoles(profile.roles) }).where(eq(users.id, userId))
     })
   }
 

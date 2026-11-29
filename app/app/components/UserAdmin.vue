@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type Role, ROLES, roleLabels } from '#shared/lib/access'
+import { type Role, ROLES, roleLabels, suggestUsername } from '#shared/lib/access'
 import type { InvitationResult, ManagedUser } from '#shared/types/users'
 
 // Einstellungen → Benutzer: create users, give them roles, invite them by link, disable them or
@@ -19,15 +19,21 @@ const STATUS: Record<ManagedUser['status'], { label: string, color: 'success' | 
 // One form for "new" and for editing; editId null = new user.
 const editId = ref<number | null>(null)
 const formOpen = ref(false)
-const form = reactive({ username: '', firstName: '', email: '', roles: [] as Role[] })
+const form = reactive({ username: '', firstName: '', lastName: '', email: '', roles: [] as Role[] })
+// A new user's username follows first and last name ("VornameNachname") until it is typed by hand.
+const usernameTyped = ref(false)
+watch(() => [form.firstName, form.lastName], () => {
+  if (editId.value === null && !usernameTyped.value) form.username = suggestUsername(form.firstName, form.lastName)
+})
 function openNew() {
   editId.value = null
-  Object.assign(form, { username: '', firstName: '', email: '', roles: [] })
+  Object.assign(form, { username: '', firstName: '', lastName: '', email: '', roles: [] })
+  usernameTyped.value = false
   formOpen.value = true
 }
 function openEdit(u: ManagedUser) {
   editId.value = u.id
-  Object.assign(form, { username: u.username, firstName: u.firstName ?? '', email: u.email ?? '', roles: [...u.roles] })
+  Object.assign(form, { username: u.username, firstName: u.firstName ?? '', lastName: u.lastName ?? '', email: u.email ?? '', roles: [...u.roles] })
   formOpen.value = true
 }
 function toggleRole(role: Role, on: boolean | 'indeterminate') {
@@ -49,7 +55,7 @@ async function copyLink() {
 }
 
 async function save() {
-  const body = { firstName: form.firstName, email: form.email, roles: form.roles }
+  const body = { firstName: form.firstName, lastName: form.lastName, email: form.email, roles: form.roles }
   if (editId.value === null) {
     const result = await run('save', () => cockpitPost<InvitationResult & { id: number }>('/api/users', { ...body, username: form.username }))
     if (result === null) return
@@ -133,20 +139,23 @@ async function remove(u: ManagedUser) {
         </div>
       </template>
 
-      <form v-if="formOpen" class="mb-4 grid gap-3 rounded-lg border border-default p-3 sm:grid-cols-3" @submit.prevent="save">
-        <h3 class="font-medium text-highlighted sm:col-span-3">
+      <form v-if="formOpen" class="mb-4 grid gap-3 rounded-lg border border-default p-3 sm:grid-cols-2" @submit.prevent="save">
+        <h3 class="font-medium text-highlighted sm:col-span-2">
           {{ editId === null ? 'Neuer Benutzer' : `${form.username} bearbeiten` }}
         </h3>
-        <UFormField label="Benutzername" :help="editId === null ? 'Zum Anmelden; später nicht änderbar.' : undefined">
-          <UInput v-model="form.username" :disabled="editId !== null" autocapitalize="none" :spellcheck="false" required :minlength="3" :maxlength="64" class="w-full" />
-        </UFormField>
         <UFormField label="Vorname" help="Für die Begrüßung auf der Startseite.">
           <UInput v-model="form.firstName" required :maxlength="64" class="w-full" />
+        </UFormField>
+        <UFormField label="Nachname">
+          <UInput v-model="form.lastName" required :maxlength="64" autocomplete="off" class="w-full" />
+        </UFormField>
+        <UFormField label="Benutzername" :help="editId === null ? 'Vorschlag aus Vor- und Nachname; später nicht änderbar.' : undefined">
+          <UInput v-model="form.username" :disabled="editId !== null" autocapitalize="none" :spellcheck="false" required :minlength="3" :maxlength="64" class="w-full" @update:model-value="usernameTyped = true" />
         </UFormField>
         <UFormField label="E-Mail" help="Bekommt den Einladungslink. Ohne Adresse gibst du ihn selbst weiter.">
           <UInput v-model="form.email" type="email" :maxlength="255" class="w-full" />
         </UFormField>
-        <fieldset class="space-y-2 sm:col-span-3">
+        <fieldset class="space-y-2 sm:col-span-2">
           <legend class="mb-1 text-sm font-medium text-highlighted">
             Rollen
           </legend>
@@ -159,7 +168,7 @@ async function remove(u: ManagedUser) {
             @update:model-value="toggleRole(r.value, $event)"
           />
         </fieldset>
-        <div class="flex gap-2 sm:col-span-3">
+        <div class="flex gap-2 sm:col-span-2">
           <UButton type="submit" :loading="busy === 'save'">
             {{ editId === null ? 'Anlegen und einladen' : 'Speichern' }}
           </UButton>
@@ -173,7 +182,7 @@ async function remove(u: ManagedUser) {
         <li v-for="u in data.users" :key="u.id" class="flex flex-col gap-2 py-3 sm:flex-row sm:items-center">
           <div class="min-w-0 flex-1">
             <p class="flex flex-wrap items-center gap-2 font-medium text-highlighted">
-              {{ u.firstName ?? u.username }}
+              {{ [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username }}
               <span class="text-sm font-normal text-muted">{{ u.username }}</span>
               <UBadge :color="STATUS[u.status].color" variant="subtle" size="sm" :label="STATUS[u.status].label" />
               <UBadge v-if="u.id === data.me" color="neutral" variant="outline" size="sm" label="Du" />

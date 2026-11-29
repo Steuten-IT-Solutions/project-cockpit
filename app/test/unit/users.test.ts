@@ -3,23 +3,25 @@ import { isActive, type User } from '../../server/lib/auth'
 import { invitationMail, managedUser, profileFromInput } from '../../server/lib/users'
 
 const user: User = {
-  id: 2, username: 'anna', firstName: 'Anna', roles: 'sales', email: 'anna@example.com', passwordHash: '$argon2id$x', totpSecretEnc: 'enc',
+  id: 2, username: 'anna', firstName: 'Anna', lastName: 'Muster', roles: 'sales', email: 'anna@example.com', passwordHash: '$argon2id$x', totpSecretEnc: 'enc',
   totpLastStep: 1, createdAt: '2026-11-29 20:00:00', lastLoginAt: null, disabledAt: null,
 }
 
 describe('profileFromInput', () => {
   it('accepts a complete form', () => {
-    expect(profileFromInput({ firstName: ' Anna ', email: ' anna@example.com ', roles: ['purchasing', 'sales'] }))
-      .toEqual({ firstName: 'Anna', email: 'anna@example.com', roles: ['sales', 'purchasing'] })
-    expect(profileFromInput({ firstName: 'Anna', email: '', roles: ['super'] })).toEqual({ firstName: 'Anna', email: null, roles: ['super'] })
+    expect(profileFromInput({ firstName: ' Anna ', lastName: ' Muster ', email: ' anna@example.com ', roles: ['purchasing', 'sales'] }))
+      .toEqual({ firstName: 'Anna', lastName: 'Muster', email: 'anna@example.com', roles: ['sales', 'purchasing'] })
+    expect(profileFromInput({ firstName: 'Anna', lastName: 'Muster', email: '', roles: ['super'] })).toEqual({ firstName: 'Anna', lastName: 'Muster', email: null, roles: ['super'] })
   })
 
   it('names the first problem', () => {
     expect(profileFromInput({ firstName: '', roles: ['sales'] })).toMatch(/Vornamen/)
     expect(profileFromInput({ firstName: 'x'.repeat(65), roles: ['sales'] })).toMatch(/64 Zeichen/)
-    expect(profileFromInput({ firstName: 'Anna', email: 'kein-at', roles: ['sales'] })).toMatch(/E-Mail/)
-    expect(profileFromInput({ firstName: 'Anna', roles: [] })).toMatch(/mindestens eine Rolle/)
-    expect(profileFromInput({ firstName: 'Anna', roles: ['admin'] })).toBe('Unbekannte Rolle.')
+    expect(profileFromInput({ firstName: 'Anna', roles: ['sales'] })).toMatch(/Nachnamen/)
+    const named = { firstName: 'Anna', lastName: 'Muster' }
+    expect(profileFromInput({ ...named, email: 'kein-at', roles: ['sales'] })).toMatch(/E-Mail/)
+    expect(profileFromInput({ ...named, roles: [] })).toMatch(/mindestens eine Rolle/)
+    expect(profileFromInput({ ...named, roles: ['admin'] })).toBe('Unbekannte Rolle.')
   })
 })
 

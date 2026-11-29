@@ -47,12 +47,12 @@ describe('users and roles', () => {
   })
 
   it('creates, invites and enforces a sales user', async () => {
-    expect((await send(admin, 'POST', '/api/users', { username: 'anna', firstName: 'Anna', roles: [] })).status).toBe(422)
-    expect((await send(admin, 'POST', '/api/users', { username: 'a', firstName: 'Anna', roles: ['sales'] })).status).toBe(422)
-    const created = await send(admin, 'POST', '/api/users', { username: 'anna', firstName: 'Anna', roles: ['sales'] })
+    expect((await send(admin, 'POST', '/api/users', { username: 'anna', firstName: 'Anna', lastName: 'Muster', roles: [] })).status).toBe(422)
+    expect((await send(admin, 'POST', '/api/users', { username: 'a', firstName: 'Anna', lastName: 'Muster', roles: ['sales'] })).status).toBe(422)
+    const created = await send(admin, 'POST', '/api/users', { username: 'anna', firstName: 'Anna', lastName: 'Muster', roles: ['sales'] })
     expect(created.status).toBe(200)
     expect(created.json).toMatchObject({ mailed: false })
-    expect((await send(admin, 'POST', '/api/users', { username: 'anna', firstName: 'Anna', roles: ['sales'] })).status).toBe(422)
+    expect((await send(admin, 'POST', '/api/users', { username: 'anna', firstName: 'Anna', lastName: 'Muster', roles: ['sales'] })).status).toBe(422)
 
     // Not set up yet: no login with any password.
     const early = new Client()
@@ -71,7 +71,7 @@ describe('users and roles', () => {
       expect((await anna.request(path)).status, path).toBe(403)
     }
     expect((await send(anna, 'PUT', '/api/erp/settings', { name: 'x' })).status).toBe(403)
-    expect((await send(anna, 'POST', '/api/users', { username: 'evil', firstName: 'E', roles: ['super'] })).status).toBe(403)
+    expect((await send(anna, 'POST', '/api/users', { username: 'evil', firstName: 'E', lastName: 'Muster', roles: ['super'] })).status).toBe(403)
     // The start page's data answers with her part only.
     expect((await anna.request('/api/erp/overview')).status).toBe(200)
     expect(await anna.json('/api/badges')).toMatchObject({ alerts: 0, mailWaiting: 0 })
@@ -91,7 +91,7 @@ describe('users and roles', () => {
     const anna = await loggedIn({ username: 'anna', password: 'anna has a long password', totp: secret })
 
     // Roles are read on every request: the open session follows the change right away.
-    expect((await send(admin, 'PUT', `/api/users/${id}`, { firstName: 'Anni', roles: ['purchasing'] })).status).toBe(200)
+    expect((await send(admin, 'PUT', `/api/users/${id}`, { firstName: 'Anni', lastName: 'Muster', roles: ['purchasing'] })).status).toBe(200)
     expect((await anna.request('/api/erp/incoming')).status).toBe(200)
     expect((await anna.request('/api/erp/invoices')).status).toBe(403)
     expect((await anna.session()).user).toMatchObject({ firstName: 'Anni', roles: ['purchasing'] })
@@ -109,17 +109,17 @@ describe('users and roles', () => {
 
   it('never leaves the company without an active super user', async () => {
     const me = (await admin.session()).user as unknown as { id: number }
-    expect((await send(admin, 'PUT', `/api/users/${me.id}`, { firstName: 'Christian', roles: ['sales'] })).status).toBe(422)
+    expect((await send(admin, 'PUT', `/api/users/${me.id}`, { firstName: 'Christian', lastName: 'Muster', roles: ['sales'] })).status).toBe(422)
     expect((await send(admin, 'POST', `/api/users/${me.id}/disable`)).status).toBe(422)
     expect((await send(admin, 'POST', `/api/users/${me.id}/invite`, { reset: true })).status).toBe(422)
 
     // A second super user may take super from the first one, but not from the last one.
-    const created = await send(admin, 'POST', '/api/users', { username: 'boss', firstName: 'Bea', roles: ['super'] })
+    const created = await send(admin, 'POST', '/api/users', { username: 'boss', firstName: 'Bea', lastName: 'Muster', roles: ['super'] })
     const bossId = created.json.id as number
     const boss = await loggedIn({ username: 'boss', password: 'bea has a long password', totp: await accept(created.json.link as string, 'bea has a long password') })
-    expect((await send(boss, 'PUT', `/api/users/${me.id}`, { firstName: 'Christian', roles: ['sales'] })).status).toBe(200)
-    expect((await send(boss, 'PUT', `/api/users/${bossId}`, { firstName: 'Bea', roles: ['sales'] })).status).toBe(422)
-    expect((await send(boss, 'PUT', `/api/users/${me.id}`, { firstName: 'Christian', roles: ['super'] })).status).toBe(200)
+    expect((await send(boss, 'PUT', `/api/users/${me.id}`, { firstName: 'Christian', lastName: 'Muster', roles: ['sales'] })).status).toBe(200)
+    expect((await send(boss, 'PUT', `/api/users/${bossId}`, { firstName: 'Bea', lastName: 'Muster', roles: ['sales'] })).status).toBe(422)
+    expect((await send(boss, 'PUT', `/api/users/${me.id}`, { firstName: 'Christian', lastName: 'Muster', roles: ['super'] })).status).toBe(200)
   })
 
   it('resets the access of a user with a new link', async () => {
@@ -140,7 +140,7 @@ describe('users and roles', () => {
   })
 
   it('deletes only users who never set up their access', async () => {
-    const created = await send(admin, 'POST', '/api/users', { username: 'tippfehler', firstName: 'X', roles: ['sales'] })
+    const created = await send(admin, 'POST', '/api/users', { username: 'tippfehler', firstName: 'X', lastName: 'Muster', roles: ['sales'] })
     expect((await send(admin, 'DELETE', `/api/users/${created.json.id as number}`)).status).toBe(200)
     const list = await admin.json<{ users: { id: number, username: string }[] }>('/api/users')
     expect((await send(admin, 'DELETE', `/api/users/${list.users.find(u => u.username === 'anna')!.id}`)).status).toBe(422)

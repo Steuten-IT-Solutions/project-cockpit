@@ -5,6 +5,7 @@ export interface ManagedUser {
   id: number
   username: string
   firstName: string | null
+  lastName: string | null
   email: string | null
   roles: Role[]
   /** invited: has not set password and authenticator app yet (new, or after a reset). */

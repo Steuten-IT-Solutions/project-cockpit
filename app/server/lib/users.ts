@@ -12,14 +12,17 @@ export const USERNAME = /^[A-Za-z0-9._-]{3,64}$/
 /** The checked profile of a form, or the German message of the first problem. */
 export function profileFromInput(body: Record<string, unknown>): UserProfile | string {
   const firstName = typeof body.firstName === 'string' ? body.firstName.trim() : ''
+  const lastName = typeof body.lastName === 'string' ? body.lastName.trim() : ''
   const email = typeof body.email === 'string' ? body.email.trim() : ''
   const roles = rolesFromInput(body.roles)
   if (firstName === '') return 'Bitte gib den Vornamen ein. Er erscheint in der Begrüßung.'
   if ([...firstName].length > 64) return 'Der Vorname darf höchstens 64 Zeichen lang sein.'
+  if (lastName === '') return 'Bitte gib den Nachnamen ein.'
+  if ([...lastName].length > 64) return 'Der Nachname darf höchstens 64 Zeichen lang sein.'
   if (email !== '' && (email.length > 255 || !isEmail(email))) return 'Die E-Mail-Adresse sieht nicht gültig aus.'
   if (roles === null) return 'Unbekannte Rolle.'
   if (roles.length === 0) return 'Bitte wähle mindestens eine Rolle.'
-  return { firstName, email: email === '' ? null : email, roles }
+  return { firstName, lastName, email: email === '' ? null : email, roles }
 }
 
 export function managedUser(user: User, inviteExpiresAt: string | null): ManagedUser {
@@ -27,6 +30,7 @@ export function managedUser(user: User, inviteExpiresAt: string | null): Managed
     id: user.id,
     username: user.username,
     firstName: user.firstName,
+    lastName: user.lastName,
     email: user.email,
     roles: parseRoles(user.roles),
     status: user.disabledAt !== null ? 'disabled' : isActive(user) ? 'active' : 'invited',
