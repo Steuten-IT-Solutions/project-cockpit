@@ -33,7 +33,7 @@ watch(error, async (e) => {
       </h2>
     </template>
     <p v-if="!data || data.repo === null" class="text-sm text-muted">
-      Für diese Anzeige die Einstellungen <code>NUXT_RELEASES_REPO</code> setzen (siehe README).
+      Noch nicht eingerichtet. Führe dafür auf dem Server einmal <code>cockpit-setup releases</code> aus. Die Releases erscheinen dann spätestens nach 15 Minuten oder mit „Jetzt aktualisieren“.
     </p>
     <p v-else-if="data.summary === null" class="text-sm text-muted">
       Noch keine Daten. Sie erscheinen nach dem nächsten Lauf der Hintergrundjobs.
