@@ -2,8 +2,12 @@ name: Website screenshots
 
 # Refreshes the app screenshots on the company website once a week (bin/website-screenshots.py).
 # Christian chose fully automatic updates: when a picture changed noticeably, this workflow
-# commits it to main itself and starts the deployment. A commit made with GITHUB_TOKEN does not
-# trigger other workflows, so deploy.yml is started explicitly (it runs CI first, as always).
+# commits it to a branch, opens a pull request, merges it and starts the deployment. main is
+# protected by a ruleset that requires a pull request, so a direct push would be refused. The
+# merge happens at once because the ruleset requires no approvals and no status checks; the
+# deployment runs CI first, as always. A merge made with GITHUB_TOKEN does not trigger other
+# workflows, so deploy.yml is started explicitly. Needs "Allow GitHub Actions to create and
+# approve pull requests" in the repository's Actions settings.
 # If an app is down or shows an unexpected page, the script fails and nothing is changed;
 # GitHub then reports the failed run by e-mail.
 
@@ -14,6 +18,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
   actions: write
 
 concurrency:
@@ -47,9 +52,21 @@ jobs:
             echo "No picture changed."
             exit 0
           fi
+          branch="chore/website-screenshots-${GITHUB_RUN_ID}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
           git add website/assets/projects
           git commit -m "chore(website): refresh app screenshots"
-          git push origin HEAD:main
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "chore(website): refresh app screenshots" \
+            --body "Weekly screenshot refresh by the Website screenshots workflow (run ${GITHUB_RUN_ID})."
+          # GitHub needs a moment to compute whether the new pull request can be merged.
+          for attempt in 1 2 3 4 5; do
+            gh pr merge "$branch" --squash && break
+            [ "$attempt" -lt 5 ] || exit 1
+            sleep 10
+          done
+          git push origin --delete "$branch"
           gh workflow run deploy.yml --ref main

@@ -142,8 +142,9 @@ motion. The CSP (`cockpit-setup website`) allows scripts from this host only (`s
   (English, used by `website/en/`) are refreshed every Monday by
   `.github/workflows/website-screenshots.yml` (`bin/website-screenshots.py`, phone view; the apps
   choose their language from the browser locale, `de-DE` or `en-US`).
-  A picture is only replaced when it looks noticeably different; then the workflow commits to
-  `main` itself and starts `deploy.yml` (fully automatic, as Christian decided). If an app does
+  A picture is only replaced when it looks noticeably different; then the workflow commits to a
+  branch, opens a pull request, merges it and starts `deploy.yml` (fully automatic, as Christian
+  decided; see "Protected main branch" for the setting it needs). If an app does
   not answer or shows an unexpected page, the run fails and nothing changes. Run it by hand under
   Actions → "Website screenshots" → "Run workflow". To add an app, add it to `APPS` in the script.
 - **Server:** `cockpit-setup website` writes the Apache site `cockpit-website` (no PHP, strict
@@ -566,6 +567,22 @@ curl -i -X POST -H "Authorization: Bearer $TOKEN" https://cockpit.steuten-it-sol
   SameSite=Strict), new ID on every privilege change, 2 h idle / 12 h absolute timeout.
 - CSRF token on every POST; strict CSP without inline scripts or styles; HSTS; `noindex`.
 - Errors are logged server-side; the browser sees a generic message.
+
+### Protected main branch
+
+`main` deploys to production, and `cockpit-setup` on the server downloads its scripts from `main`
+and runs them as root, so nobody may change `main` without a pull request. A repository ruleset
+(Settings → Rules → Rulesets) named `main` enforces it:
+
+- Enforcement status *Active*, no bypass list, target *Default branch*.
+- *Restrict deletions*, *Block force pushes*, *Require a pull request before merging* with
+  0 required approvals (there is only one maintainer, who cannot approve their own pull requests).
+- No required status checks: `deploy.yml` runs all checks again before it deploys, and the
+  screenshot workflow merges its pull request at once (pull requests opened with `GITHUB_TOKEN`
+  start no checks, so required checks would block it forever).
+
+The screenshot workflow also needs Settings → Actions → General → Workflow permissions →
+*Allow GitHub Actions to create and approve pull requests*.
 
 ## Development
 
