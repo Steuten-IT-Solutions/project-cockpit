@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { day, MAIL_SENDERS, MAIL_TEXTS } from '#shared/lib/erp'
+import { day, MAIL_SENDERS, MAIL_TEXTS, mailTextField } from '#shared/lib/erp'
+import { type Language, LANGUAGES } from '#shared/lib/language'
 import type { CompanySettings, GraphCertificateInfo, GraphSettings, MailboxSettings } from '#shared/types/erp'
 
 // Own company data, printed on every document and copied into each invoice when it
@@ -16,19 +17,26 @@ const TABS = [
   { value: 'microsoft', label: 'Microsoft 365', icon: 'i-lucide-cloud' },
 ]
 const view = useListState({ tab: 'firma' }, { tab: TABS.map(t => t.value) })
-const { data, refresh } = await useFetch<{ settings: CompanySettings | null, defaultMailText: string }>('/api/erp/settings')
+const { data, refresh } = await useFetch<{ settings: CompanySettings | null, defaultMailText: string, defaultMailTextEn: string }>('/api/erp/settings')
 const { busy, run } = useAction()
 
 const form = reactive({
   name: '', contactName: '', street: '', postcode: '', city: '', country: 'DE', email: '', phone: '', website: '',
   taxNumber: '', vatId: '', iban: '', bic: '', bankName: '', smallBusiness: true, paymentDays: '14',
-  exemptionReason: '', mailFrom: '', mailFromInvoice: '', mailFromCancellation: '', mailFromReminder: '', mailFromQuote: '',
+  exemptionReason: '', exemptionReasonEn: '', mailFrom: '', mailFromInvoice: '', mailFromCancellation: '', mailFromReminder: '', mailFromQuote: '',
   mailFromOrder: '', mailText: '', mailTextInvoice: '', mailTextCancellation: '', mailTextQuote: '', mailTextOrder: '',
+  mailTextEn: '', mailTextInvoiceEn: '', mailTextCancellationEn: '', mailTextQuoteEn: '', mailTextOrderEn: '',
 })
+// The e-mail texts exist once per language (the customer's language decides which one is
+// sent); this switch only chooses which set is shown for editing.
+const textLanguage = ref<Language>('de')
+const languageTabs = Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }))
+const generalField = computed(() => mailTextField('general', textLanguage.value))
 function fill() {
   const s = data.value?.settings
   if (!s) {
     form.mailText = data.value?.defaultMailText ?? ''
+    form.mailTextEn = data.value?.defaultMailTextEn ?? ''
     return
   }
   for (const key of Object.keys(form) as (keyof typeof form)[]) {
@@ -38,6 +46,7 @@ function fill() {
     else (form as Record<string, unknown>)[key] = value ?? ''
   }
   if (form.mailText === '') form.mailText = data.value?.defaultMailText ?? ''
+  if (form.mailTextEn === '') form.mailTextEn = data.value?.defaultMailTextEn ?? ''
 }
 fill()
 
@@ -198,6 +207,9 @@ async function removeLogo() {
           <UFormField v-if="!form.smallBusiness" label="Befreiungsgrund für Positionen mit 0 %" hint="z. B. Steuerbefreiung nach § 4 Nr. … UStG">
             <UInput v-model="form.exemptionReason" :maxlength="255" class="w-full" />
           </UFormField>
+          <UFormField v-if="!form.smallBusiness" label="Befreiungsgrund auf Englisch" hint="optional" help="Für Kunden mit englischen Belegen; leer: der deutsche Text.">
+            <UInput v-model="form.exemptionReasonEn" :maxlength="255" class="w-full" />
+          </UFormField>
           <UFormField label="Zahlungsziel (Tage)" help="Vorschlag für neue Rechnungen.">
             <UInput v-model="form.paymentDays" type="number" min="0" max="120" class="w-full" />
           </UFormField>
@@ -285,11 +297,17 @@ async function removeLogo() {
           </h2>
         </template>
         <div class="space-y-3">
+          <!-- Which language's texts are edited; each customer gets the texts of their language. -->
+          <UTabs v-model="textLanguage" :items="languageTabs" :content="false" variant="pill" size="sm" />
           <p class="text-xs text-muted">
+            Jeder Kunde bekommt die Texte in seiner Sprache (Kunden → Sprache).
             Platzhalter: {unser_dokument} (passend zur Belegart, z. B. „unsere Rechnung“, „unser Angebot“), {dokument}, {nummer}, {betrag}, {faellig} (Fälligkeit bzw. „gültig bis“ beim Angebot), {absender}.
+            <template v-if="textLanguage === 'en'">
+              Auf Englisch werden sie englisch gefüllt: „our invoice“, „invoice“ (klein geschrieben), „€135.00“, „10 Dec 2026“.
+            </template>
           </p>
-          <UFormField label="Standardtext" help="Gilt für alle Belege ohne eigenen Text.">
-            <UTextarea v-model="form.mailText" :rows="7" :maxlength="2000" autoresize class="w-full" />
+          <UFormField :label="textLanguage === 'en' ? 'Standardtext (Englisch)' : 'Standardtext'" help="Gilt für alle Belege ohne eigenen Text.">
+            <UTextarea v-model="form[generalField]" :rows="7" :maxlength="2000" autoresize class="w-full" />
           </UFormField>
           <!-- Optional own text per kind of document; empty uses the standard text above.
                Reminders are missing: their text is written from the overdue invoice. -->
@@ -300,8 +318,8 @@ async function removeLogo() {
             <p class="text-xs text-muted">
               Leer lassen, dann gilt der Standardtext. Zahlungserinnerungen und Mahnungen haben einen eigenen, festen Text.
             </p>
-            <UFormField v-for="text in MAIL_TEXTS" :key="text.kind" :label="text.label" hint="optional">
-              <UTextarea v-model="form[text.field]" :rows="3" :maxlength="2000" autoresize placeholder="Standardtext" class="w-full" />
+            <UFormField v-for="text in MAIL_TEXTS" :key="`${text.kind}-${textLanguage}`" :label="text.label" hint="optional">
+              <UTextarea v-model="form[textLanguage === 'en' ? text.fieldEn : text.field]" :rows="3" :maxlength="2000" autoresize placeholder="Standardtext" class="w-full" />
             </UFormField>
           </fieldset>
         </div>

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Pool, PoolConnection } from 'mysql2/promise'
-import { addDays, documentNumber, euro, invoiceState, type Line, SMALL_BUSINESS_NOTE, totals } from '#shared/lib/erp'
+import { addDays, documentNumber, euro, invoiceState, type Line, totals } from '#shared/lib/erp'
+import { DRAFT_NUMBER, type Language, languageOf, NOTES } from '#shared/lib/language'
 import type { CompanySettings, InvoiceDetail, InvoiceEvent, InvoiceSummary, Payment, Reminder } from '#shared/types/erp'
 import { EngineInputError, type InvoiceEngine, type PartyDocument, type RenderDocument } from './engine'
 import { MasterData } from './masterData'
@@ -35,20 +36,20 @@ const SUMMARY = `SELECT i.id, i.type, i.status, i.number, i.customer_id AS custo
   (SELECT COALESCE(SUM(p.amount_cents), 0) FROM invoice_payments p WHERE p.invoice_id = i.id) AS paidCents,
   (SELECT COALESCE(MAX(r.level), 0) FROM invoice_reminders r WHERE r.invoice_id = i.id) AS reminderLevel,
   (SELECT MAX(e.created_at) FROM invoice_events e WHERE e.invoice_id = i.id AND e.event = 'sent') AS sentAt,
-  pre.number AS precedingNumber, i.partial AS correction,
+  pre.number AS precedingNumber, i.partial AS correction, IF(i.status = 'final', i.language, c.language) AS language,
   (SELECT s.number FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.type = '381' AND s.partial = 0 AND s.status = 'final' ORDER BY s.id LIMIT 1) AS cancelledBy,
   (SELECT COALESCE(SUM(s.gross_cents), 0) FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.type = '381' AND s.partial = 1 AND s.status = 'final') AS creditedCents
   FROM invoices i JOIN customers c ON c.id = i.customer_id LEFT JOIN invoices pre ON pre.id = i.preceding_invoice_id`
 
-type SummaryRow = Omit<InvoiceSummary, 'state' | 'correction'> & { correction: number | boolean, paymentDays: number, note: string | null, hash: string | null, customerEmail: string | null }
+type SummaryRow = Omit<InvoiceSummary, 'state' | 'correction' | 'language'> & { language: string, correction: number | boolean, paymentDays: number, note: string | null, hash: string | null, customerEmail: string | null }
 
-function summary(row: SummaryRow, today: string): Omit<SummaryRow, 'correction'> & { correction: boolean, state: InvoiceSummary['state'] } {
+function summary(row: SummaryRow, today: string): Omit<SummaryRow, 'correction' | 'language'> & { correction: boolean, language: Language, state: InvoiceSummary['state'] } {
   const paidCents = num(row.paidCents)
   const reminderLevel = num(row.reminderLevel)
   const creditedCents = num(row.creditedCents)
   const correction = Number(row.correction) === 1
   return {
-    ...row, paidCents, creditedCents, correction, reminderLevel, netCents: num(row.netCents), taxCents: num(row.taxCents), grossCents: num(row.grossCents),
+    ...row, paidCents, creditedCents, correction, reminderLevel, language: languageOf(row.language), netCents: num(row.netCents), taxCents: num(row.taxCents), grossCents: num(row.grossCents),
     state: invoiceState({ ...row, paidCents, creditedCents, correction, cancelled: row.cancelledBy !== null }, today),
   }
 }
@@ -179,22 +180,24 @@ export class InvoiceRepository {
       'SELECT status, customer_id AS customerId, delivery_date AS deliveryDate, payment_days AS paymentDays, note FROM invoices WHERE id = ?', [id])
     if (draft === null) throw new InvoiceError('Die Rechnung existiert nicht.')
     const [settings, customer, lines, logo] = await Promise.all([master.settings(), master.customer(draft.customerId), this.lines(id), master.logo()])
-    const problem = finalizeProblem(lines, settings, settings?.smallBusiness ?? true, settings?.exemptionReason ?? null)
-    if (problem !== null) throw new InvoiceError(problem)
     if (customer === null) throw new InvoiceError('Der Kunde existiert nicht mehr.')
-    const document = this.document('draft', 'ENTWURF', today, draft.deliveryDate, addDays(today, draft.paymentDays), MasterData.seller(settings!),
-      MasterData.buyer(customer), lines, settings!, draft.note, logo)
+    const problem = finalizeProblem(lines, settings, settings?.smallBusiness ?? true, settings === null ? null : MasterData.exemptionReason(settings, customer.language))
+    if (problem !== null) throw new InvoiceError(problem)
+    const language = customer.language
+    const document = this.document('draft', DRAFT_NUMBER[language], today, draft.deliveryDate, addDays(today, draft.paymentDays), MasterData.seller(settings!),
+      MasterData.buyer(customer), lines, { smallBusiness: settings!.smallBusiness, exemptionReason: MasterData.exemptionReason(settings!, language) }, draft.note, logo, language)
     return (await render(engine, document)).pdf
   }
 
   private document(mode: RenderDocument['mode'], number: string, issueDate: string, deliveryDate: string, dueDate: string, seller: Seller,
     buyer: PartyDocument, lines: Line[], tax: { smallBusiness: boolean, exemptionReason: string | null }, note: string | null,
-    logo: { data: Buffer, type: string } | null, type: '380' | '381' = '380', precedingNumber: string | null = null, correction = false): RenderDocument {
+    logo: { data: Buffer, type: string } | null, language: Language, type: '380' | '381' = '380', precedingNumber: string | null = null, correction = false): RenderDocument {
     const { iban, bic, bankName: _bank, ...party } = seller
     return {
-      mode, number, type, issueDate, deliveryDate, dueDate, seller: party, buyer, lines, iban, bic, note, precedingNumber, correction,
+      mode, number, type, issueDate, deliveryDate, dueDate, seller: party, buyer, lines, iban, bic, note, precedingNumber, correction, language,
       smallBusiness: tax.smallBusiness,
-      exemptionReason: tax.smallBusiness ? SMALL_BUSINESS_NOTE : tax.exemptionReason,
+      // A small business's note comes from the PHP side in the document's language (Texts.php).
+      exemptionReason: tax.smallBusiness ? null : tax.exemptionReason,
       logo: logo === null ? null : { data: logo.data.toString('base64'), type: logo.type },
     }
   }
@@ -218,22 +221,26 @@ export class InvoiceRepository {
 
   private async finalizeIn(db: PoolConnection, id: number, engine: InvoiceEngine, settings: CompanySettings | null,
     logo: { data: Buffer, type: string } | null, today: string, now: string,
-    cancellation: { precedingNumber: string, buyer: PartyDocument, smallBusiness: boolean, exemptionReason: string | null, correction: boolean } | null): Promise<string> {
+    cancellation: { precedingNumber: string, buyer: PartyDocument, smallBusiness: boolean, exemptionReason: string | null, correction: boolean, language: Language } | null): Promise<string> {
     const draft = await one<{ status: string, type: '380' | '381', customerId: number, deliveryDate: string, paymentDays: number, note: string | null }>(db,
       'SELECT status, type, customer_id AS customerId, delivery_date AS deliveryDate, payment_days AS paymentDays, note FROM invoices WHERE id = ? FOR UPDATE', [id])
     if (draft === null) throw new InvoiceError('Die Rechnung existiert nicht.')
     if (draft.status !== 'draft') throw new InvoiceError('Die Rechnung ist bereits festgeschrieben.')
     const lines = await this.lines(id, db)
-    const smallBusiness = cancellation?.smallBusiness ?? settings?.smallBusiness ?? true
-    const exemptionReason = cancellation !== null ? cancellation.exemptionReason : settings?.exemptionReason ?? null
-    const problem = finalizeProblem(lines, settings, smallBusiness, exemptionReason)
-    if (problem !== null) throw new InvoiceError(problem)
+    // A cancellation or correction keeps buyer and language of the invoice it refers to;
+    // a new invoice takes the customer's current ones, frozen from now on.
     let buyer = cancellation?.buyer ?? null
+    let language = cancellation?.language ?? 'de'
     if (buyer === null) {
       const customer = await new MasterData(db).customer(draft.customerId)
       if (customer === null) throw new InvoiceError('Der Kunde existiert nicht mehr.')
       buyer = MasterData.buyer(customer)
+      language = customer.language
     }
+    const smallBusiness = cancellation?.smallBusiness ?? settings?.smallBusiness ?? true
+    const exemptionReason = cancellation !== null ? cancellation.exemptionReason : settings === null ? null : MasterData.exemptionReason(settings, language)
+    const problem = finalizeProblem(lines, settings, smallBusiness, exemptionReason)
+    if (problem !== null) throw new InvoiceError(problem)
     const seller = MasterData.seller(settings!)
 
     // Row locks serialize finalizing: one chain row for the hash chain, one row per year
@@ -249,7 +256,7 @@ export class InvoiceRepository {
     const dueDate = addDays(today, draft.paymentDays)
     const t = totals(lines)
     const document = this.document('invoice', number, today, draft.deliveryDate, dueDate, seller, buyer, lines,
-      { smallBusiness, exemptionReason }, draft.note, logo, draft.type, cancellation?.precedingNumber ?? null, cancellation?.correction ?? false)
+      { smallBusiness, exemptionReason }, draft.note, logo, language, draft.type, cancellation?.precedingNumber ?? null, cancellation?.correction ?? false)
     const { pdf, xml } = await render(engine, document)
     if (xml === null) throw new Error('The engine returned no XML for an invoice.')
     const pdfSha = sha256(pdf)
@@ -258,10 +265,10 @@ export class InvoiceRepository {
 
     await exec(db, 'INSERT INTO invoice_documents (invoice_id, kind, content, sha256, created_at) VALUES (?, \'pdf\', ?, ?, ?), (?, \'xml\', ?, ?, ?)',
       [id, pdf, pdfSha, now, id, Buffer.from(xml, 'utf8'), xmlSha, now])
-    await exec(db, `UPDATE invoices SET status = 'final', number = ?, issue_date = ?, due_date = ?, seller = ?, buyer = ?, small_business = ?,
+    await exec(db, `UPDATE invoices SET status = 'final', language = ?, number = ?, issue_date = ?, due_date = ?, seller = ?, buyer = ?, small_business = ?,
       exemption_reason = ?, net_cents = ?, tax_cents = ?, gross_cents = ?, finalized_at = ?, chain_no = ?, prev_hash = ?, hash = ?, updated_at = ?
       WHERE id = ? AND status = 'draft'`,
-    [number, today, dueDate, JSON.stringify(seller), JSON.stringify(buyer), smallBusiness ? 1 : 0, smallBusiness ? null : exemptionReason,
+    [language, number, today, dueDate, JSON.stringify(seller), JSON.stringify(buyer), smallBusiness ? 1 : 0, smallBusiness ? null : exemptionReason,
       t.net, t.tax, t.gross, now, chainNo, prev?.hash ?? null, hash, now, id])
     await exec(db, `UPDATE number_sequences SET next_value = next_value + 1 WHERE (kind = 'chain' AND year = 0) OR (kind = 'invoice' AND year = ?)`, [year])
     await this.event(db, id, 'finalized', number, now)
@@ -270,8 +277,7 @@ export class InvoiceRepository {
 
   /** Cancels a finalized invoice with a Stornorechnung over all its lines; returns the new id and number. */
   async cancel(id: number, reason: string | null, engine: InvoiceEngine, master: MasterData, today: string, now: string): Promise<{ id: number, number: string }> {
-    const note = reason !== null && reason !== '' ? `Grund der Stornierung: ${reason}` : null
-    return this.credit(id, null, note, engine, master, today, now, (number) => `durch ${number}${reason ? `: ${reason}` : ''}`)
+    return this.credit(id, null, reason, engine, master, today, now, (number) => `durch ${number}${reason ? `: ${reason}` : ''}`)
   }
 
   /**
@@ -280,20 +286,22 @@ export class InvoiceRepository {
    * Several corrections are possible, together at most the invoice's gross amount.
    */
   async correct(id: number, lines: Line[], reason: string | null, engine: InvoiceEngine, master: MasterData, today: string, now: string): Promise<{ id: number, number: string }> {
-    const note = reason !== null && reason !== '' ? `Grund der Korrektur: ${reason}` : null
-    return this.credit(id, lines, note, engine, master, today, now, (number) => `${number}${reason ? `: ${reason}` : ''}`)
+    return this.credit(id, lines, reason, engine, master, today, now, (number) => `${number}${reason ? `: ${reason}` : ''}`)
   }
 
-  /** A 381 to an invoice: all its lines (cancellation, lines null) or the given ones (correction). */
-  private async credit(id: number, partialLines: Line[] | null, note: string | null, engine: InvoiceEngine, master: MasterData, today: string, now: string,
+  /**
+   * A 381 to an invoice: all its lines (cancellation, lines null) or the given ones
+   * (correction). The reason is printed as a note in the invoice's language.
+   */
+  private async credit(id: number, partialLines: Line[] | null, reason: string | null, engine: InvoiceEngine, master: MasterData, today: string, now: string,
     detail: (number: string) => string): Promise<{ id: number, number: string }> {
     const [settings, logo] = await Promise.all([master.settings(), master.logo(), this.ensureSequences(today)])
     return transaction(this.pool, async (db) => {
       // FOR UPDATE on the invoice serializes cancellations and corrections of it, so two
       // clicks cannot cancel it twice or credit more than its amount.
       const original = await one<{ status: string, type: string, number: string, customerId: number, projectId: number | null, deliveryDate: string,
-        buyer: string, smallBusiness: number, exemptionReason: string | null, grossCents: number }>(db,
-      `SELECT status, type, number, customer_id AS customerId, project_id AS projectId, delivery_date AS deliveryDate, buyer,
+        buyer: string, smallBusiness: number, exemptionReason: string | null, grossCents: number, language: string }>(db,
+      `SELECT status, type, number, customer_id AS customerId, project_id AS projectId, delivery_date AS deliveryDate, buyer, language,
         small_business AS smallBusiness, exemption_reason AS exemptionReason, gross_cents AS grossCents FROM invoices WHERE id = ? FOR UPDATE`, [id])
       if (original === null) throw new InvoiceError('Die Rechnung existiert nicht.')
       const what = partialLines === null ? 'storniert' : 'korrigiert'
@@ -313,11 +321,13 @@ export class InvoiceRepository {
         const problem = correctionProblem(await this.lines(id, db), lines, num(original.grossCents) - credited, smallBusiness)
         if (problem !== null) throw new InvoiceError(problem)
       }
+      const language = languageOf(original.language)
+      const note = reason === null || reason === '' ? null : partialLines === null ? NOTES.cancellationReason(language, reason) : NOTES.correctionReason(language, reason)
       const newId = await this.createDraft({ customerId: original.customerId, projectId: original.projectId, deliveryDate: original.deliveryDate, paymentDays: 0, note, lines }, now, db)
       await exec(db, `UPDATE invoices SET type = '381', preceding_invoice_id = ?, partial = ? WHERE id = ?`, [id, partialLines === null ? 0 : 1, newId])
       const number = await this.finalizeIn(db, newId, engine, settings, logo, today, now, {
         precedingNumber: original.number, buyer: JSON.parse(original.buyer) as PartyDocument,
-        smallBusiness, exemptionReason: original.exemptionReason, correction: partialLines !== null,
+        smallBusiness, exemptionReason: original.exemptionReason, correction: partialLines !== null, language,
       })
       await this.event(db, id, partialLines === null ? 'cancelled' : 'corrected', detail(number), now)
       return { id: newId, number }

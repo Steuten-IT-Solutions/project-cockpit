@@ -1,4 +1,5 @@
 import { mailText, textFor } from '#shared/lib/erp'
+import { DOCUMENT_NAMES, mailSubject } from '#shared/lib/language'
 import { SalesRepository } from '../../../../lib/erp/sales'
 import { recipient, sendDocument } from '../../../../lib/erp/sending'
 
@@ -14,10 +15,11 @@ export default defineEventHandler(async (event) => {
     if (doc === null || file === null) refuse('Bitte stelle das Dokument zuerst aus.')
     const to = recipient(body.to, doc.customerEmail)
     const settings = await erp.master.settings()
-    const label = doc.kind === 'quote' ? 'Angebot' : 'Auftragsbestätigung'
-    const kind = doc.kind === 'quote' ? 'quote' : 'order'
-    const text = mailText(textFor(settings, kind), { document: label, number: file.number, grossCents: doc.grossCents, dueDate: doc.validUntil, sender: settings?.contactName ?? settings?.name ?? '' })
-    await sendDocument(erp.mail, settings, kind, to, `${label} ${file.number} – ${settings?.name ?? ''}`, text, [{ filename: `${file.number}.pdf`, contentType: 'application/pdf', content: file.content }])
+    const kind = doc.kind
+    // Text and subject in the language the document was issued in; the message below is the cockpit's (German).
+    const text = mailText(textFor(settings, kind, doc.language), { kind, language: doc.language, number: file.number, grossCents: doc.grossCents, dueDate: doc.validUntil, sender: settings?.contactName ?? settings?.name ?? '' })
+    const label = DOCUMENT_NAMES.de[kind]
+    await sendDocument(erp.mail, settings, kind, to, mailSubject(doc.language, kind, file.number, settings?.name ?? ''), text, [{ filename: `${file.number}.pdf`, contentType: 'application/pdf', content: file.content }])
     return { message: `${label} ${file.number} an ${to} gesendet.` }
   })
 })

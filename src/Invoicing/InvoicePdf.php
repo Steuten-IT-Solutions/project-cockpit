@@ -46,6 +46,7 @@ final class InvoicePdf
         $pdf->AddFont('DejaVu', 'B', 'DejaVuSans-Bold.json', $fontDir);
         $pdf->SetMargins(self::LEFT, 20, 20);
         $pdf->SetAutoPageBreak(true, 30);
+        $words = $invoice->texts();
         $title = $options['title'] ?? self::title($invoice);
         $pdf->SetTitle($title . ' ' . $invoice->number, true);
         $pdf->SetAuthor($invoice->seller->name, true);
@@ -91,14 +92,14 @@ final class InvoicePdf
 
         // Document information.
         $meta = [
-            'Rechnungsnummer' => $invoice->number,
-            'Rechnungsdatum' => $invoice->issueDate->format('d.m.Y'),
-            'Leistungsdatum' => $invoice->deliveryDate->format('d.m.Y'),
-            'Fällig am' => $invoice->dueDate->format('d.m.Y'),
+            $words->get('invoiceNumber') => $invoice->number,
+            $words->get('invoiceDate') => $words->date($invoice->issueDate),
+            $words->get('deliveryDate') => $words->date($invoice->deliveryDate),
         ];
         if ($invoice->type === Invoice::TYPE_CREDIT_NOTE) {
-            unset($meta['Fällig am']);
-            $meta['Storniert'] = (string)$invoice->precedingNumber;
+            $meta[$words->get('cancels')] = (string)$invoice->precedingNumber;
+        } else {
+            $meta[$words->get('dueDate')] = $words->date($invoice->dueDate);
         }
         $meta = $options['meta'] ?? $meta;
         $pdf->SetXY(125, 60);
@@ -120,9 +121,10 @@ final class InvoicePdf
         $pdf->Ln(3);
 
         // Lines.
-        $cols = [['Pos.', 12, 'L'], ['Bezeichnung', 78, 'L'], ['Menge', 25, 'R'], ['Einzelpreis', 27, 'R'], ['Betrag', 28, 'R']];
+        [$pos, $name, $qty, $price, $vat, $amount] = array_map($words->get(...), ['position', 'description', 'quantity', 'unitPrice', 'vat', 'amount']);
+        $cols = [[$pos, 12, 'L'], [$name, 78, 'L'], [$qty, 25, 'R'], [$price, 27, 'R'], [$amount, 28, 'R']];
         if (!$invoice->smallBusiness) {
-            $cols = [['Pos.', 12, 'L'], ['Bezeichnung', 66, 'L'], ['Menge', 25, 'R'], ['Einzelpreis', 25, 'R'], ['USt', 14, 'R'], ['Betrag', 28, 'R']];
+            $cols = [[$pos, 12, 'L'], [$name, 66, 'L'], [$qty, 25, 'R'], [$price, 25, 'R'], [$vat, 14, 'R'], [$amount, 28, 'R']];
         }
         $pdf->SetFont('DejaVu', 'B', 9);
         foreach ($cols as [$label, $w, $align]) {
@@ -134,13 +136,13 @@ final class InvoicePdf
             $cells = [
                 [(string)($i + 1), 12, 'L'],
                 [$line->name, $invoice->smallBusiness ? 78 : 66, 'L'],
-                [self::quantity($line->quantityMilli) . ' ' . InvoiceLine::UNITS[$line->unit], 25, 'R'],
-                [self::money($line->unitPriceCents), $invoice->smallBusiness ? 27 : 25, 'R'],
+                [$words->quantity($line->quantityMilli) . ' ' . $words->unit($line->unit), 25, 'R'],
+                [$words->money($line->unitPriceCents), $invoice->smallBusiness ? 27 : 25, 'R'],
             ];
             if (!$invoice->smallBusiness) {
-                $cells[] = [$line->vatRate . ' %', 14, 'R'];
+                $cells[] = [$words->percent($line->vatRate * 100), 14, 'R'];
             }
-            $cells[] = [self::money($line->netCents()), 28, 'R'];
+            $cells[] = [$words->money($line->netCents()), 28, 'R'];
             foreach ($cells as [$value, $w, $align]) {
                 $pdf->Cell($w, 6, self::t($value), 0, 0, $align);
             }
@@ -148,8 +150,8 @@ final class InvoicePdf
             if ($line->discountBp > 0) {
                 $pdf->SetX(self::LEFT + 12);
                 $pdf->SetFont('DejaVu', '', 8);
-                $pdf->MultiCell($cols[1][1], 4, self::t('Rabatt ' . self::percent($line->discountBp) . ' auf '
-                    . self::money($line->amountBeforeDiscountCents()) . ': ' . self::money(-$line->discountCents())), 0, 'L');
+                $pdf->MultiCell($cols[1][1], 4, self::t($words->get('discount', $words->percent($line->discountBp),
+                    $words->money($line->amountBeforeDiscountCents()), $words->money(-$line->discountCents()))), 0, 'L');
                 $pdf->SetFont('DejaVu', '', 9);
             }
             if ($line->description !== null && trim($line->description) !== '') {
@@ -165,14 +167,16 @@ final class InvoicePdf
         // Totals.
         $totals = [];
         if ($invoice->smallBusiness) {
-            $totals[] = ['Gesamtbetrag', self::money($invoice->grossTotal()), true];
+            $totals[] = [$words->get('total'), $words->money($invoice->grossTotal()), true];
         } else {
-            $totals[] = ['Summe netto', self::money($invoice->netTotal()), false];
+            $totals[] = [$words->get('netTotal'), $words->money($invoice->netTotal()), false];
             foreach ($invoice->vatBreakdown() as $group) {
-                $label = $group['category'] === 'E' ? 'Steuerfrei auf ' . self::money($group['basis']) : "Umsatzsteuer {$group['rate']} % auf " . self::money($group['basis']);
-                $totals[] = [$label, self::money($group['tax']), false];
+                $label = $group['category'] === 'E'
+                    ? $words->get('exemptOn', $words->money($group['basis']))
+                    : $words->get('vatOn', $words->percent($group['rate'] * 100), $words->money($group['basis']));
+                $totals[] = [$label, $words->money($group['tax']), false];
             }
-            $totals[] = ['Gesamtbetrag', self::money($invoice->grossTotal()), true];
+            $totals[] = [$words->get('total'), $words->money($invoice->grossTotal()), true];
         }
         foreach ($totals as [$label, $value, $bold]) {
             $pdf->SetFont('DejaVu', $bold ? 'B' : '', $bold ? 10 : 9);
@@ -187,9 +191,8 @@ final class InvoicePdf
             $notes[] = $invoice->exemptionText();
         }
         $notes[] = $options['closing'] ?? ($invoice->type === Invoice::TYPE_CREDIT_NOTE
-            ? 'Diese Stornorechnung hebt die Rechnung ' . $invoice->precedingNumber . ' vollständig auf.'
-            : 'Zahlbar ohne Abzug bis zum ' . $invoice->dueDate->format('d.m.Y')
-                . ' unter Angabe der Rechnungsnummer auf das unten genannte Konto.');
+            ? $words->get('cancellationClosing', (string)$invoice->precedingNumber)
+            : $words->get('payBy', $words->date($invoice->dueDate)));
         $pdf->MultiCell(self::WIDTH, 5, self::t(implode("\n", $notes)), 0, 'L');
 
         // Footer with the seller's mandatory details, on the last page.
@@ -197,8 +200,8 @@ final class InvoicePdf
         $pdf->SetY(-30);
         $pdf->SetFont('DejaVu', '', 7.5);
         $ids = array_filter([
-            $seller->taxNumber !== null ? 'Steuernummer ' . $seller->taxNumber : null,
-            $seller->vatId !== null ? 'USt-IdNr. ' . $seller->vatId : null,
+            $seller->taxNumber !== null ? $words->get('taxNumber', $seller->taxNumber) : null,
+            $seller->vatId !== null ? $words->get('vatId', $seller->vatId) : null,
         ]);
         $bank = 'IBAN ' . trim(chunk_split(strtoupper(str_replace(' ', '', $invoice->iban)), 4, ' '))
             . ($invoice->bic !== null ? ' · BIC ' . $invoice->bic : '');
@@ -243,31 +246,7 @@ final class InvoicePdf
 
     public static function title(Invoice $invoice): string
     {
-        return $invoice->type === Invoice::TYPE_CREDIT_NOTE ? 'Stornorechnung' : 'Rechnung';
-    }
-
-    /** German money format with the euro sign, e.g. "1.234,50 €". */
-    public static function money(int $cents): string
-    {
-        $sign = $cents < 0 ? '-' : '';
-
-        return $sign . number_format(abs($cents) / 100, 2, ',', '.') . "\u{00A0}€";
-    }
-
-    /** "1", "1,5", "0,25" from thousandths. */
-    /** 1000 → "10 %", 1250 → "12,5 %" (hundredths of a percent). */
-    public static function percent(int $basisPoints): string
-    {
-        $text = number_format($basisPoints / 100, 2, ',', '.');
-
-        return rtrim(rtrim($text, '0'), ',') . "\u{00A0}%";
-    }
-
-    public static function quantity(int $milli): string
-    {
-        $text = number_format($milli / 1000, 3, ',', '.');
-
-        return rtrim(rtrim($text, '0'), ',');
+        return $invoice->texts()->get($invoice->type === Invoice::TYPE_CREDIT_NOTE ? 'cancellation' : 'invoice');
     }
 
     /** FPDF's core encoding is Windows-1252; characters outside it become "?". */

@@ -1,8 +1,11 @@
-import { addDays, openAmount, REMINDER_DAYS, REMINDER_LEVELS, reminderText } from '#shared/lib/erp'
+import { addDays, openAmount, REMINDER_DAYS, reminderText } from '#shared/lib/erp'
+import { DOCUMENT_NAMES, dateIn, languageOf, REMINDER_TITLES } from '#shared/lib/language'
 import type { CompanySettings, InvoiceDetail } from '#shared/types/erp'
 import { InvoiceError } from './invoices'
 
-// The next reminder of an overdue invoice (module 2): level, new deadline and text.
+// The next reminder of an overdue invoice (module 2): level, new deadline and text, in the
+// language the invoice was issued in. `title` is the German name for the cockpit's own
+// messages; subject and text are what the customer reads.
 
 export interface ReminderDraft { level: number, title: string, newDueDate: string, openCents: number, subject: string, text: string }
 
@@ -12,17 +15,19 @@ export function nextReminder(invoice: InvoiceDetail, settings: CompanySettings |
   if (invoice.state === 'paid') throw new InvoiceError('Die Rechnung ist bezahlt.')
   if (invoice.state !== 'overdue') throw new InvoiceError('Die Rechnung ist noch nicht fällig.')
   const level = invoice.reminderLevel + 1
-  const title = REMINDER_LEVELS[level]
+  const title = REMINDER_TITLES.de[level]
   if (title === undefined) throw new InvoiceError('Nach der 2. Mahnung schickt das Cockpit keine weitere. Der nächste Schritt wäre ein gerichtliches Mahnverfahren.')
   // A reminder sent earlier set a deadline; the next one waits until that has passed.
   const last = invoice.reminders.at(-1)
-  if (last !== undefined && last.newDueDate >= today) throw new InvoiceError(`Die Frist der letzten Erinnerung läuft noch bis ${last.newDueDate.split('-').reverse().join('.')}.`)
+  if (last !== undefined && last.newDueDate >= today) throw new InvoiceError(`Die Frist der letzten Erinnerung läuft noch bis ${dateIn('de', last.newDueDate)}.`)
   if (settings === null) throw new InvoiceError('Bitte trage zuerst deine Firmendaten ein.')
   const openCents = openAmount(invoice)
   const newDueDate = addDays(today, REMINDER_DAYS)
+  const language = languageOf(invoice.language)
   const text = reminderText({
     level, number: invoice.number!, issueDate: invoice.issueDate!, dueDate: invoice.dueDate!, openCents, newDueDate,
     sellerName: settings.name, iban: settings.iban, contactName: settings.contactName,
-  })
-  return { level, title, newDueDate, openCents, subject: `${title}: Rechnung ${invoice.number} – ${settings.name}`, text }
+  }, language)
+  const subject = `${REMINDER_TITLES[language][level]}: ${DOCUMENT_NAMES[language].invoice} ${invoice.number} – ${settings.name}`
+  return { level, title, newDueDate, openCents, subject, text }
 }
