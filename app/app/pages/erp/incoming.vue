@@ -219,6 +219,8 @@ const openSum = computed(() => (data.value?.invoices ?? []).filter(i => i.status
 const STATUS: Record<string, { label: string, color: 'info' | 'success' | 'neutral' }> = {
   open: { label: 'Offen', color: 'info' }, paid: { label: 'Bezahlt', color: 'success' }, discarded: { label: 'Verworfen', color: 'neutral' },
 }
+// Files open in a new tab, or as a download in the installed app (see useOpenFile).
+const { open: openFile, busy: fileBusy } = useOpenFile()
 </script>
 
 <template>
@@ -246,7 +248,7 @@ const STATUS: Record<string, { label: string, color: 'info' | 'success' | 'neutr
       <ul v-else class="divide-y divide-default">
         <li v-for="m in data.mailFiles" :key="m.id" class="flex flex-wrap items-center justify-between gap-2 py-2">
           <div class="min-w-0 text-sm">
-            <a :href="`/api/erp/incoming/mail/${m.id}`" target="_blank" rel="noopener" class="font-medium text-primary hover:underline">{{ m.fileName }}</a>
+            <a :href="`/api/erp/incoming/mail/${m.id}`" target="_blank" rel="noopener" class="font-medium text-primary hover:underline" @click.prevent="openFile(`/api/erp/incoming/mail/${m.id}`)">{{ m.fileName }}</a>
             <p class="truncate text-xs text-muted">
               {{ m.sender ?? 'Unbekannter Absender' }}<span v-if="m.subject"> · {{ m.subject }}</span><span v-if="m.receivedAt"> · {{ day(m.receivedAt.slice(0, 10)) }}</span>
             </p>
@@ -271,7 +273,7 @@ const STATUS: Record<string, { label: string, color: 'info' | 'success' | 'neutr
         <ul v-if="showIgnored" class="divide-y divide-default">
           <li v-for="m in data.ignoredMailFiles" :key="m.id" class="flex flex-wrap items-center justify-between gap-2 py-2">
             <div class="min-w-0 text-sm">
-              <a :href="`/api/erp/incoming/mail/${m.id}`" target="_blank" rel="noopener" class="text-primary hover:underline">{{ m.fileName }}</a>
+              <a :href="`/api/erp/incoming/mail/${m.id}`" target="_blank" rel="noopener" class="text-primary hover:underline" @click.prevent="openFile(`/api/erp/incoming/mail/${m.id}`)">{{ m.fileName }}</a>
               <p class="truncate text-xs text-muted">
                 {{ m.sender ?? 'Unbekannter Absender' }}<span v-if="m.subject"> · {{ m.subject }}</span><span v-if="m.problem"> · {{ m.problem }}</span>
               </p>
@@ -376,7 +378,7 @@ v-for="f in [['all', 'Alle Arten'], ['invoice', 'Rechnungen'], ['credit', 'Gutsc
           <p class="min-w-0 truncate">
             {{ mailFile ? 'Datei aus dem Postfach:' : 'Datei:' }} <strong>{{ file.name }}</strong>
           </p>
-          <UButton v-if="fileUrl" :to="fileUrl" target="_blank" rel="noopener" external size="xs" color="neutral" variant="outline" icon="i-lucide-external-link">
+          <UButton v-if="fileUrl" size="xs" :loading="fileBusy" color="neutral" variant="outline" icon="i-lucide-external-link" @click="openFile(fileUrl)">
             Beleg öffnen
           </UButton>
         </div>

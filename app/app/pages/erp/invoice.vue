@@ -90,13 +90,13 @@ async function save(): Promise<number | null> {
 
 async function preview() {
   // Opened before the request so that the browser does not block the new tab.
-  const tab = window.open('', '_blank')
+  const tab = openTab()
   const saved = await save()
   if (saved === null) {
     tab?.close()
     return
   }
-  if (tab !== null) tab.location.href = `/api/erp/invoices/${saved}/preview`
+  await openFile(`/api/erp/invoices/${saved}/preview`, tab)
 }
 
 const confirmFinalize = ref(false)
@@ -183,6 +183,8 @@ const EVENTS: Record<string, string> = {
   'reminded': 'Gemahnt', 'cancelled': 'Storniert', 'corrected': 'Rechnungskorrektur',
 }
 const state = computed(() => INVOICE_STATES[invoice.value?.state ?? 'draft']!)
+// Files open in a new tab, or as a download in the installed app (see useOpenFile).
+const { open: openFile, openTab, busy: fileBusy } = useOpenFile()
 </script>
 
 <template>
@@ -375,7 +377,7 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
               </h2>
             </template>
             <div class="flex flex-wrap gap-2">
-              <UButton :to="`/api/erp/invoices/${invoice.id}/pdf`" target="_blank" external color="neutral" variant="outline" icon="i-lucide-file-text">
+              <UButton :loading="fileBusy" color="neutral" variant="outline" icon="i-lucide-file-text" @click="openFile(`/api/erp/invoices/${invoice.id}/pdf`)">
                 PDF ansehen
               </UButton>
               <UButton :to="`/api/erp/invoices/${invoice.id}/xml`" external color="neutral" variant="outline" icon="i-lucide-file-code">

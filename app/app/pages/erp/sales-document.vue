@@ -69,13 +69,13 @@ async function save(): Promise<number | null> {
   }
 }
 async function preview() {
-  const tab = window.open('', '_blank')
+  const tab = openTab()
   const saved = await save()
   if (saved === null) {
     tab?.close()
     return
   }
-  if (tab !== null) tab.location.href = `/api/erp/sales/${saved}/preview`
+  await openFile(`/api/erp/sales/${saved}/preview`, tab)
 }
 async function issue() {
   const saved = await save()
@@ -102,6 +102,8 @@ async function toInvoice() {
   if (result !== null) await navigateTo(`/erp/invoice?id=${result.invoiceId}`)
 }
 const statusLabel = computed(() => (kind.value === 'quote' ? QUOTE_STATES : ORDER_STATES)[doc.value?.status ?? 'draft'])
+// Files open in a new tab, or as a download in the installed app (see useOpenFile).
+const { open: openFile, openTab, busy: fileBusy } = useOpenFile()
 </script>
 
 <template>
@@ -188,7 +190,7 @@ const statusLabel = computed(() => (kind.value === 'quote' ? QUOTE_STATES : ORDE
         </UCard>
         <div class="space-y-4">
           <UCard>
-            <UButton :to="`/api/erp/sales/${doc.id}/pdf`" target="_blank" external color="neutral" variant="outline" icon="i-lucide-file-text">
+            <UButton :loading="fileBusy" color="neutral" variant="outline" icon="i-lucide-file-text" @click="openFile(`/api/erp/sales/${doc.id}/pdf`)">
               PDF ansehen
             </UButton>
             <form class="mt-3 space-y-2" @submit.prevent="send">
