@@ -22,9 +22,9 @@ const closed = computed(() => (data.value?.alerts ?? []).filter(a => a.resolvedA
 
 <template>
   <div v-if="data" class="space-y-4">
-    <h1 class="text-2xl font-semibold text-highlighted">
+    <PageTitle>
       Warnungen
-    </h1>
+    </PageTitle>
     <UAlert
       v-if="!data.statusReceiver"
       color="info"

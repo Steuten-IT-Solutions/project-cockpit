@@ -110,9 +110,9 @@ const statusLabel = computed(() => (kind.value === 'quote' ? QUOTE_STATES : ORDE
       ← Angebote & Aufträge
     </NuxtLink>
     <div class="flex flex-wrap items-center gap-3">
-      <h1 class="text-2xl font-semibold text-highlighted">
+      <PageTitle>
         {{ title }} {{ doc?.number ?? (isNew ? '(neu)' : '(Entwurf)') }}
-      </h1>
+      </PageTitle>
       <UBadge v-if="doc" variant="subtle" color="neutral" :label="statusLabel" />
     </div>
     <p v-if="doc?.quoteNumber" class="text-sm text-muted">

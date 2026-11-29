@@ -68,9 +68,9 @@ async function archive(c: Customer) {
 
 <template>
   <div v-if="data" class="space-y-4">
-    <h1 class="text-2xl font-semibold text-highlighted">
+    <PageTitle>
       Kunden
-    </h1>
+    </PageTitle>
     <div class="grid gap-4 lg:grid-cols-2">
       <UCard>
         <div class="mb-2 flex justify-end">
@@ -80,16 +80,21 @@ async function archive(c: Customer) {
           Noch keine Kunden.
         </p>
         <ul v-else class="divide-y divide-default">
-          <li v-for="c in list" :key="c.id" class="flex flex-wrap items-start justify-between gap-2 py-2">
-            <div class="text-sm" :class="c.archived ? 'opacity-60' : ''">
-              <strong>{{ c.name }}</strong>
-              <span class="ml-1 text-xs text-muted">{{ CUSTOMER_KINDS[c.kind] }}</span>
-              <UBadge v-if="c.language !== 'de'" class="ml-1" size="sm" color="neutral" variant="subtle" :label="LANGUAGES[c.language]" />
-              <p class="text-xs text-muted">
-                {{ [c.contactName, `${c.street}, ${c.postcode} ${c.city}`, c.email, c.vatId].filter(v => v).join(' · ') }}
-              </p>
+          <li v-for="c in list" :key="c.id" class="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between">
+            <div class="flex min-w-0 flex-1 items-start gap-3 text-sm" :class="c.archived ? 'opacity-60' : ''">
+              <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary" aria-hidden="true">
+                <UIcon :name="c.kind === 'business' ? 'i-lucide-building-2' : 'i-lucide-user'" class="size-[18px]" />
+              </span>
+              <div class="min-w-0">
+                <strong>{{ c.name }}</strong>
+                <span class="ml-1 text-xs text-muted">{{ CUSTOMER_KINDS[c.kind] }}</span>
+                <UBadge v-if="c.language !== 'de'" class="ml-1" size="sm" color="neutral" variant="subtle" :label="LANGUAGES[c.language]" />
+                <p class="text-xs text-muted">
+                  {{ [c.contactName, `${c.street}, ${c.postcode} ${c.city}`, c.email, c.vatId].filter(v => v).join(' · ') }}
+                </p>
+              </div>
             </div>
-            <div class="flex gap-2">
+            <div class="flex shrink-0 gap-2 pl-12 sm:pl-0">
               <UButton size="xs" color="neutral" variant="outline" :to="`/erp/invoice?id=new&customer=${c.id}`" :disabled="c.archived">
                 Rechnung
               </UButton>

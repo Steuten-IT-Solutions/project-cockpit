@@ -53,7 +53,7 @@ async function logout() {
         <NuxtLink to="/" class="flex items-center gap-3 px-2">
           <img src="/logo-s.svg" alt="" width="36" height="36" class="size-9 rounded-lg bg-ink-200 p-1">
           <span class="leading-tight">
-            <span class="block font-semibold text-highlighted">Steuten IT</span>
+            <span class="block whitespace-nowrap text-sm font-semibold text-highlighted">Steuten IT Solutions</span>
             <span class="block text-xs text-muted">intern</span>
           </span>
         </NuxtLink>
@@ -100,7 +100,7 @@ async function logout() {
           <div class="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
             <NuxtLink to="/" class="flex items-center gap-2.5 lg:hidden">
               <img src="/logo-s.svg" alt="" width="32" height="32" class="size-8 rounded-lg bg-ink-200 p-1">
-              <span class="font-semibold text-highlighted">Steuten IT</span>
+              <span class="font-semibold text-highlighted">Steuten IT Solutions</span>
             </NuxtLink>
             <div class="hidden max-w-xl flex-1 lg:block">
               <SearchField />
@@ -188,7 +188,7 @@ async function logout() {
       <header class="border-b border-default">
         <div class="mx-auto flex max-w-6xl items-center gap-2.5 px-4 py-3">
           <img src="/logo-s.svg" alt="" width="32" height="32" class="size-8 rounded-lg bg-ink-200 p-1">
-          <span class="font-semibold text-highlighted">Steuten IT</span>
+          <span class="font-semibold text-highlighted">Steuten IT Solutions</span>
         </div>
       </header>
       <main class="mx-auto max-w-6xl px-4 py-6">

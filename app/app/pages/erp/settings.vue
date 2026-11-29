@@ -137,9 +137,9 @@ async function removeLogo() {
 
 <template>
   <div v-if="data" class="space-y-4">
-    <h1 class="text-2xl font-semibold text-highlighted">
+    <PageTitle>
       Einstellungen
-    </h1>
+    </PageTitle>
     <!-- Only the tab bar; the panels below are shown by the chosen tab. On a phone the bar
          scrolls sideways instead of squeezing the labels. -->
     <UTabs v-model="view.tab" :items="TABS" :content="false" variant="link" :ui="{ list: 'overflow-x-auto', trigger: 'shrink-0', leadingIcon: 'hidden sm:inline-flex' }" />
@@ -251,7 +251,7 @@ async function removeLogo() {
           <div class="flex flex-wrap items-center gap-2">
             <label class="cursor-pointer">
               <span class="sr-only">Logo hochladen</span>
-              <input type="file" accept="image/png,image/jpeg,image/svg+xml,.svg" class="text-sm" :disabled="!data.settings || busy === 'logo'" @change="uploadLogo">
+              <input type="file" accept="image/png,image/jpeg,image/svg+xml,.svg" class="text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-primary/15 file:px-4 file:py-2 file:font-medium file:text-primary" :disabled="!data.settings || busy === 'logo'" @change="uploadLogo">
             </label>
             <UButton v-if="data.settings?.hasLogo" size="sm" color="neutral" variant="ghost" :loading="busy === 'logo-delete'" @click="removeLogo">
               Entfernen

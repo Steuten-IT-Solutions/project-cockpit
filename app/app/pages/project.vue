@@ -59,9 +59,9 @@ async function toggleHidden() {
       ← Alle Projekte
     </NuxtLink>
     <div>
-      <h1 class="text-2xl font-semibold text-highlighted">
+      <PageTitle>
         {{ data.project.name }}
-      </h1>
+      </PageTitle>
       <p class="text-sm text-muted">
         {{ data.project.fullName }}<template v-if="data.project.isPrivate"> · privat</template><template v-if="data.project.isArchived"> · archiviert</template><template v-if="!data.project.available"> · für die GitHub App nicht mehr freigegeben</template>
       </p>

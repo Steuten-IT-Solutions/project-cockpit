@@ -16,9 +16,9 @@ const label = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QUOTE_S
 <template>
   <div v-if="data" class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h1 class="text-2xl font-semibold text-highlighted">
+      <PageTitle>
         Angebote & Aufträge
-      </h1>
+      </PageTitle>
       <div class="flex gap-2">
         <UButton to="/erp/sales-document?id=new&kind=quote" icon="i-lucide-plus">
           Neues Angebot
@@ -42,25 +42,26 @@ const label = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QUOTE_S
       </p>
       <ul v-else class="divide-y divide-default">
         <li v-for="d in list" :id="rowId(d.id)" :key="d.id">
-          <NuxtLink
-            :to="`/erp/sales-document?id=${d.id}`" class="flex flex-wrap items-center justify-between gap-2 py-2 hover:bg-elevated/50"
-            :class="last === d.id ? 'bg-primary/10 ring-1 ring-primary/40 rounded-md px-2 -mx-2' : ''" @click="remember(d.id)"
+          <RecordRow
+            :to="`/erp/sales-document?id=${d.id}`"
+            :icon="d.kind === 'quote' ? 'i-lucide-file-pen-line' : 'i-lucide-file-check'"
+            :color="COLORS[d.status] ?? 'neutral'"
+            :highlighted="last === d.id"
+            @click="remember(d.id)"
           >
-            <div class="text-sm">
-              <strong>{{ d.number ?? 'Entwurf' }}</strong> <span class="ml-1">{{ d.customerName }}</span>
-              <p class="text-xs text-muted">
-                <template v-if="d.issueDate">
-                  vom {{ day(d.issueDate) }}
-                </template>
-                <span v-if="d.kind === 'quote' && d.validUntil && d.status === 'sent'" :class="d.validUntil < data.today ? 'text-error' : ''"> · gültig bis {{ day(d.validUntil) }}</span>
-                <span v-if="d.invoiceNumber"> · Rechnung {{ d.invoiceNumber }}</span>
-              </p>
-            </div>
-            <div class="flex items-center gap-2 text-sm">
-              <UBadge :color="COLORS[d.status] ?? 'neutral'" variant="subtle" :label="label(d)" />
-              <strong class="w-28 text-right">{{ euro(d.grossCents) }}</strong>
-            </div>
-          </NuxtLink>
+            <strong>{{ d.number ?? 'Entwurf' }}</strong> <span class="ml-1">{{ d.customerName }}</span>
+            <template #detail>
+              <template v-if="d.issueDate">
+                vom {{ day(d.issueDate) }}
+              </template>
+              <span v-if="d.kind === 'quote' && d.validUntil && d.status === 'sent'" :class="d.validUntil < data.today ? 'text-error' : ''"> · gültig bis {{ day(d.validUntil) }}</span>
+              <span v-if="d.invoiceNumber"> · Rechnung {{ d.invoiceNumber }}</span>
+            </template>
+            <template #aside>
+              <strong class="tabular-nums">{{ euro(d.grossCents) }}</strong>
+              <UBadge :color="COLORS[d.status] ?? 'neutral'" variant="subtle" size="sm" :label="label(d)" />
+            </template>
+          </RecordRow>
         </li>
       </ul>
     </UCard>

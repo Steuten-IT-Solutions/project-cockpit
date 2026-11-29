@@ -101,9 +101,9 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
 
 <template>
   <div v-if="data" class="space-y-4">
-    <h1 class="text-2xl font-semibold text-highlighted">
+    <PageTitle>
       Zeiten und Leistungen
-    </h1>
+    </PageTitle>
     <UCard id="time-form">
       <template #header>
         <h2 class="font-semibold text-highlighted">
