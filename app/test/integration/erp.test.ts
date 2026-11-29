@@ -496,4 +496,17 @@ describe('ERP', () => {
     expect((await send('POST', `/api/erp/incoming/${id}/paid`, { paidOn: `${year}-02-03`, paidAmount: '23,80' })).status).toBe(200)
     expect((await client.json<{ invoice: Record<string, unknown> }>(`/api/erp/incoming/${id}`)).invoice).toMatchObject({ paidCents: null })
   })
+
+  it('finds records with the global search', async () => {
+    const hits = async (q: string) => (await client.json<{ hits: { kind: string, title: string, to: string }[] }>(`/api/erp/search?q=${encodeURIComponent(q)}`)).hits
+    expect(await hits('')).toEqual([])
+    // The invoice of the first test: by number, by customer and by the note, which the list leaves out.
+    expect((await hits(invoiceNumber))[0]).toMatchObject({ kind: 'invoice', title: invoiceNumber, to: `/erp/invoice?id=${invoiceId}` })
+    expect((await hits('erika')).some(h => h.kind === 'customer' && h.to === `/erp/customers?edit=${customerId}`)).toBe(true)
+    expect((await hits('danke kunde')).some(h => h.kind === 'invoice' && h.to === `/erp/invoice?id=${invoiceId}`)).toBe(true)
+    // Position texts of quotes and order confirmations ("Vor Ort" in LINE).
+    expect((await hits('vor ort')).map(h => h.kind)).toEqual(expect.arrayContaining(['invoice', 'quote', 'order']))
+    expect((await hits('KI-Dienst AI-1'))[0]).toMatchObject({ kind: 'incoming' })
+    expect((await fetch(`${BASE}/api/erp/search?q=kunde`)).status).toBe(401)
+  })
 })
