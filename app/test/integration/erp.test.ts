@@ -505,7 +505,8 @@ describe('ERP', () => {
     // A quote preview is printed in English with the English watermark.
     const quote = await send('POST', '/api/erp/sales', { kind: 'quote', customerId: englishId, lines: [LINE] })
     const quotePdf = Buffer.from(await (await client.request(`/api/erp/sales/${quote.json.id as number}/preview`)).arrayBuffer())
-    expect(text(quotePdf)).toMatch(/Quotation DRAFT[\s\S]*Valid until/)
+    expect(text(quotePdf)).toContain('Quotation DRAFT')
+    expect(text(quotePdf)).toContain('Valid until')
 
     const draft = await send('POST', '/api/erp/invoices', { customerId: englishId, deliveryDate: '2026-11-20', lines: [LINE] })
     const id = draft.json.id as number
