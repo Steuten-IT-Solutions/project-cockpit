@@ -18,6 +18,8 @@ const STATUS: Record<ManagedUser['status'], { label: string, color: 'success' | 
 
 // One form for "new" and for editing; editId null = new user.
 const editId = ref<number | null>(null)
+/** The username as it was when editing started, for the heading. */
+const editName = ref('')
 const formOpen = ref(false)
 const form = reactive({ username: '', firstName: '', lastName: '', email: '', roles: [] as Role[] })
 // A new user's username follows first and last name ("VornameNachname") until it is typed by hand.
@@ -33,6 +35,7 @@ function openNew() {
 }
 function openEdit(u: ManagedUser) {
   editId.value = u.id
+  editName.value = u.username
   Object.assign(form, { username: u.username, firstName: u.firstName ?? '', lastName: u.lastName ?? '', email: u.email ?? '', roles: [...u.roles] })
   formOpen.value = true
 }
@@ -55,9 +58,9 @@ async function copyLink() {
 }
 
 async function save() {
-  const body = { firstName: form.firstName, lastName: form.lastName, email: form.email, roles: form.roles }
+  const body = { username: form.username, firstName: form.firstName, lastName: form.lastName, email: form.email, roles: form.roles }
   if (editId.value === null) {
-    const result = await run('save', () => cockpitPost<InvitationResult & { id: number }>('/api/users', { ...body, username: form.username }))
+    const result = await run('save', () => cockpitPost<InvitationResult & { id: number }>('/api/users', body))
     if (result === null) return
     invitation.value = { ...result, username: form.username }
     copied.value = false
@@ -141,7 +144,7 @@ async function remove(u: ManagedUser) {
 
       <form v-if="formOpen" class="mb-4 grid gap-3 rounded-lg border border-default p-3 sm:grid-cols-2" @submit.prevent="save">
         <h3 class="font-medium text-highlighted sm:col-span-2">
-          {{ editId === null ? 'Neuer Benutzer' : `${form.username} bearbeiten` }}
+          {{ editId === null ? 'Neuer Benutzer' : `${editName} bearbeiten` }}
         </h3>
         <UFormField label="Vorname" help="Für die Begrüßung auf der Startseite.">
           <UInput v-model="form.firstName" required :maxlength="64" class="w-full" />
@@ -149,8 +152,8 @@ async function remove(u: ManagedUser) {
         <UFormField label="Nachname">
           <UInput v-model="form.lastName" required :maxlength="64" autocomplete="off" class="w-full" />
         </UFormField>
-        <UFormField label="Benutzername" :help="editId === null ? 'Vorschlag aus Vor- und Nachname; später nicht änderbar.' : undefined">
-          <UInput v-model="form.username" :disabled="editId !== null" autocapitalize="none" :spellcheck="false" required :minlength="3" :maxlength="64" class="w-full" @update:model-value="usernameTyped = true" />
+        <UFormField label="Benutzername" :help="editId === null ? 'Vorschlag aus Vor- und Nachname.' : 'Zum Anmelden. Nach einer Änderung meldet sich die Person mit dem neuen Namen an.'">
+          <UInput v-model="form.username" autocapitalize="none" :spellcheck="false" required :minlength="3" :maxlength="64" class="w-full" @update:model-value="usernameTyped = true" />
         </UFormField>
         <UFormField label="E-Mail" help="Bekommt den Einladungslink. Ohne Adresse gibst du ihn selbst weiter.">
           <UInput v-model="form.email" type="email" :maxlength="255" class="w-full" />

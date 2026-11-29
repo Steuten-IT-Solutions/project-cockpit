@@ -25,6 +25,12 @@ export interface UserProfile { firstName: string | null, lastName: string | null
 
 export interface Invitation { id: number, userId: number, expiresAt: string }
 
+/** A unique key was violated, e.g. a username that exists already (drizzle wraps the driver error). */
+function isDuplicate(e: unknown): boolean {
+  const error = e as { cause?: { code?: string }, code?: string }
+  return error.cause?.code === 'ER_DUP_ENTRY' || error.code === 'ER_DUP_ENTRY'
+}
+
 function tokenHash(token: string): string {
   return createHash('sha256').update(token).digest('hex')
 }
@@ -98,15 +104,23 @@ export class UserRepository {
       return created!.id
     }
     catch (e) {
-      if ((e as { cause?: { code?: string }, code?: string }).cause?.code === 'ER_DUP_ENTRY' || (e as { code?: string }).code === 'ER_DUP_ENTRY') return null
+      if (isDuplicate(e)) return null
       throw e
     }
   }
 
-  async updateProfile(userId: number, profile: UserProfile): Promise<void> {
-    await this.guarded(userId, u => ({ ...u, roles: profile.roles }), async (tx) => {
-      await tx.update(users).set({ firstName: profile.firstName, lastName: profile.lastName, email: profile.email, roles: storeRoles(profile.roles) }).where(eq(users.id, userId))
-    })
+  /** Changes username, names, e-mail and roles; false if the new username is taken. */
+  async updateProfile(userId: number, username: string, profile: UserProfile): Promise<boolean> {
+    try {
+      await this.guarded(userId, u => ({ ...u, roles: profile.roles }), async (tx) => {
+        await tx.update(users).set({ username, firstName: profile.firstName, lastName: profile.lastName, email: profile.email, roles: storeRoles(profile.roles) }).where(eq(users.id, userId))
+      })
+      return true
+    }
+    catch (e) {
+      if (isDuplicate(e)) return false
+      throw e
+    }
   }
 
   /** Disabling ends the user's sessions and push subscriptions at once. */

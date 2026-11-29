@@ -91,7 +91,7 @@ describe('users and roles', () => {
     const anna = await loggedIn({ username: 'anna', password: 'anna has a long password', totp: secret })
 
     // Roles are read on every request: the open session follows the change right away.
-    expect((await send(admin, 'PUT', `/api/users/${id}`, { firstName: 'Anni', lastName: 'Muster', roles: ['purchasing'] })).status).toBe(200)
+    expect((await send(admin, 'PUT', `/api/users/${id}`, { username: 'anna', firstName: 'Anni', lastName: 'Muster', roles: ['purchasing'] })).status).toBe(200)
     expect((await anna.request('/api/erp/incoming')).status).toBe(200)
     expect((await anna.request('/api/erp/invoices')).status).toBe(403)
     expect((await anna.session()).user).toMatchObject({ firstName: 'Anni', roles: ['purchasing'] })
@@ -109,7 +109,7 @@ describe('users and roles', () => {
 
   it('never leaves the company without an active super user', async () => {
     const me = (await admin.session()).user as unknown as { id: number }
-    expect((await send(admin, 'PUT', `/api/users/${me.id}`, { firstName: 'Christian', lastName: 'Muster', roles: ['sales'] })).status).toBe(422)
+    expect((await send(admin, 'PUT', `/api/users/${me.id}`, { username: 'christian', firstName: 'Christian', lastName: 'Muster', roles: ['sales'] })).status).toBe(422)
     expect((await send(admin, 'POST', `/api/users/${me.id}/disable`)).status).toBe(422)
     expect((await send(admin, 'POST', `/api/users/${me.id}/invite`, { reset: true })).status).toBe(422)
 
@@ -117,9 +117,9 @@ describe('users and roles', () => {
     const created = await send(admin, 'POST', '/api/users', { username: 'boss', firstName: 'Bea', lastName: 'Muster', roles: ['super'] })
     const bossId = created.json.id as number
     const boss = await loggedIn({ username: 'boss', password: 'bea has a long password', totp: await accept(created.json.link as string, 'bea has a long password') })
-    expect((await send(boss, 'PUT', `/api/users/${me.id}`, { firstName: 'Christian', lastName: 'Muster', roles: ['sales'] })).status).toBe(200)
-    expect((await send(boss, 'PUT', `/api/users/${bossId}`, { firstName: 'Bea', lastName: 'Muster', roles: ['sales'] })).status).toBe(422)
-    expect((await send(boss, 'PUT', `/api/users/${me.id}`, { firstName: 'Christian', lastName: 'Muster', roles: ['super'] })).status).toBe(200)
+    expect((await send(boss, 'PUT', `/api/users/${me.id}`, { username: 'christian', firstName: 'Christian', lastName: 'Muster', roles: ['sales'] })).status).toBe(200)
+    expect((await send(boss, 'PUT', `/api/users/${bossId}`, { username: 'boss', firstName: 'Bea', lastName: 'Muster', roles: ['sales'] })).status).toBe(422)
+    expect((await send(boss, 'PUT', `/api/users/${me.id}`, { username: 'christian', firstName: 'Christian', lastName: 'Muster', roles: ['super'] })).status).toBe(200)
   })
 
   it('resets the access of a user with a new link', async () => {
@@ -144,5 +144,15 @@ describe('users and roles', () => {
     expect((await send(admin, 'DELETE', `/api/users/${created.json.id as number}`)).status).toBe(200)
     const list = await admin.json<{ users: { id: number, username: string }[] }>('/api/users')
     expect((await send(admin, 'DELETE', `/api/users/${list.users.find(u => u.username === 'anna')!.id}`)).status).toBe(422)
+  })
+
+  it('renames a user; a taken or invalid username is refused', async () => {
+    const list = await admin.json<{ users: { id: number, username: string }[] }>('/api/users')
+    const id = list.users.find(u => u.username === 'anna')!.id
+    const profile = { firstName: 'Anna', lastName: 'Muster', roles: ['sales'] }
+    expect((await send(admin, 'PUT', `/api/users/${id}`, { ...profile, username: 'boss' })).status).toBe(422)
+    expect((await send(admin, 'PUT', `/api/users/${id}`, { ...profile, username: 'a b' })).status).toBe(422)
+    expect((await send(admin, 'PUT', `/api/users/${id}`, { ...profile, username: 'AnnaMuster' })).status).toBe(200)
+    expect((await admin.json<{ users: { id: number, username: string }[] }>('/api/users')).users.find(u => u.id === id)?.username).toBe('AnnaMuster')
   })
 })
