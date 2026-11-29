@@ -82,6 +82,10 @@ ARCHIVE_ADDRESS="archive@$ARCHIVE_DOMAIN"
 # 10 years: invoices and other vouchers must be kept 8 years from the end of the calendar year
 # (business letters 6), so a message from January needs almost 9.
 ARCHIVE_RETENTION_DAYS=3653
+# Journal reports from Microsoft 365 (Exchange Online journaling) go to piler through this
+# server: a random address on MAIL_HOST, written once to this file. MAIL_HOST keeps its MX
+# record on this server when the domain's own MX moves to Microsoft.
+JOURNAL_FILE="/etc/postfix/journal_address"
 PHP="8.4"
 USER_NAME="cockpit"
 BASE="/srv/cockpit"
@@ -413,6 +417,8 @@ EOF
             for box in $MAILBOXES; do echo "$box@$domain $box@$MAIL_DOMAIN"; done
             for alias in $FORWARDS; do echo "${alias%%:*}@$domain ${alias#*:}@$MAIL_DOMAIN"; done
         done
+        # The journal address (archive step), so that this rewrite keeps it.
+        [ ! -s "$JOURNAL_FILE" ] || echo "$(cat "$JOURNAL_FILE") $ARCHIVE_ADDRESS"
     } > /etc/postfix/virtual
     {
         echo "# Written by server-setup.sh mail: which login may send as which address."
@@ -652,6 +658,13 @@ Mail server is running. Next steps (README.md, "Mail server"):
      TXT  @        v=spf1 -all
      TXT  _dmarc   v=DMARC1; p=reject;
 EOF
+    if [ -s "$JOURNAL_FILE" ]; then
+        cat <<EOF
+  5. Microsoft 365 journaling into the archive (README.md, "Mail archive"):
+     MX for the host $MAIL_HOST:  10 $MAIL_HOST
+     Journal rule recipient:      $(cat "$JOURNAL_FILE")
+EOF
+    fi
 }
 
 # First global address of this server (ip_of 4|6).
@@ -1086,19 +1099,45 @@ EOF
 # other delivery (smtp to other servers, lmtp to the own mailboxes). The PREPEND comes last, so
 # that a recipient rejected by an earlier check is not noted.
 postfix_archive() {
+    journal_setup
     echo "/^(.+)\$/ PREPEND X-Envelope-To: \$1" > /etc/postfix/archive_envelope_to
     echo '/^X-Envelope-To:/ IGNORE' > /etc/postfix/archive_strip
     echo "$ARCHIVE_DOMAIN piler:[127.0.0.1]:2525" > /etc/postfix/transport
     postconf -e \
         "always_bcc = $ARCHIVE_ADDRESS" \
         'transport_maps = texthash:/etc/postfix/transport' \
-        'smtpd_recipient_restrictions = reject_non_fqdn_recipient, reject_unknown_recipient_domain, reject_unlisted_recipient, check_recipient_access regexp:/etc/postfix/archive_envelope_to' \
+        'smtpd_restriction_classes = journal_clients' \
+        'journal_clients = check_client_access regexp:/etc/postfix/journal_clients' \
+        'smtpd_recipient_restrictions = reject_non_fqdn_recipient, reject_unknown_recipient_domain, reject_unlisted_recipient, check_recipient_access texthash:/etc/postfix/journal_rcpt, check_recipient_access regexp:/etc/postfix/archive_envelope_to' \
         'smtp_header_checks = regexp:/etc/postfix/archive_strip' \
         'lmtp_header_checks = regexp:/etc/postfix/archive_strip'
     postconf -M 'piler/unix=piler unix - - y - - smtp'
     postconf -P 'piler/unix/smtp_header_checks=' 'piler/unix/smtp_tls_security_level=none' \
         'piler/unix/syslog_name=postfix/piler'
     postfix check
+    rspamd_settings
+}
+
+# Receiving journal reports from Microsoft 365. Exchange Online journaling sends a report for
+# every message (the original attached, plus all envelope recipients incl. Bcc) to an address
+# outside Exchange Online; piler recognises these reports (X-MS-Journal-Report) and archives
+# the original with its recipients. The address is random so that nobody can guess it, and
+# only Microsoft's outbound servers may send to it (verified reverse DNS name
+# *.outbound.protection.outlook.com); Rspamd applies no action to it, so that a spam message
+# that Microsoft let through still reaches the archive instead of bouncing back to Microsoft.
+# The address is an alias for ARCHIVE_ADDRESS; always_bcc adds the same recipient, and Postfix
+# delivers a message only once per recipient.
+journal_setup() {
+    if [ ! -s "$JOURNAL_FILE" ]; then
+        (umask 022 && echo "journal-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')@$MAIL_HOST" > "$JOURNAL_FILE")
+    fi
+    local journal
+    journal="$(cat "$JOURNAL_FILE")"
+    grep -qxF "$journal $ARCHIVE_ADDRESS" /etc/postfix/virtual \
+        || echo "$journal $ARCHIVE_ADDRESS" >> /etc/postfix/virtual
+    echo "$journal journal_clients" > /etc/postfix/journal_rcpt
+    echo '!/\.outbound\.protection\.outlook\.com$/ REJECT Journal reports only from Microsoft 365' \
+        > /etc/postfix/journal_clients
 }
 
 # Nightly off-site copy of the archive into its own restic repository on the Storage Box.
@@ -1562,6 +1601,16 @@ contact_form {
   }
 }
 EOF
+    # Journal reports from Microsoft 365 (journal_setup): never rejected, greylisted or marked.
+    if [ -s "$JOURNAL_FILE" ]; then
+        cat >> /etc/rspamd/local.d/settings.conf <<EOF
+journal {
+  priority = high;
+  rcpt = "$(cat "$JOURNAL_FILE")";
+  want_spam = yes;
+}
+EOF
+    fi
     rspamadm configtest > /dev/null
     if systemctl is-active --quiet rspamd; then systemctl reload rspamd; fi
 }
