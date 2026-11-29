@@ -18,6 +18,10 @@
 #                                (IMPORT_HOST, default imap.ionos.de; IMPORT_USER, default the
 #                                same address; IMPORT_SEPARATOR, its folder separator, default /);
 #                                asks for its password
+#   bin/server-setup.sh mail-m365 <MX host of Microsoft 365>|off
+#                                MAIL_DOMAIN's mailboxes live in Microsoft 365: this server keeps
+#                                receiving (stragglers, the further domains, local mail) but
+#                                relays all of it to Microsoft; "off" delivers locally again
 #
 # The new cockpit in Nuxt (app/), see app/README.md, "Cutover":
 #   bin/server-setup.sh node     Node.js, /etc/cockpit/app.env from config.php, systemd units;
@@ -86,6 +90,9 @@ ARCHIVE_RETENTION_DAYS=3653
 # server: a random address on MAIL_HOST, written once to this file. MAIL_HOST keeps its MX
 # record on this server when the domain's own MX moves to Microsoft.
 JOURNAL_FILE="/etc/postfix/journal_address"
+# Set by "mail-m365": the MX host that Microsoft 365 shows for MAIL_DOMAIN. While this file
+# exists, MAIL_DOMAIN is a relay domain here instead of a local one (see mail_m365).
+M365_FILE="/etc/postfix/m365_mx"
 PHP="8.4"
 USER_NAME="cockpit"
 BASE="/srv/cockpit"
@@ -441,7 +448,12 @@ EOF
     fi
     newaliases
 
-    # Postfix.
+    # Postfix. With Microsoft 365 (mail_m365) MAIL_DOMAIN is relayed instead of delivered here.
+    local mailbox_domains="$MAIL_DOMAIN" relay=""
+    if [ -s "$M365_FILE" ]; then
+        mailbox_domains=""
+        relay="$MAIL_DOMAIN"
+    fi
     postconf -e \
         "myhostname = $MAIL_HOST" \
         "mydomain = $MAIL_DOMAIN" \
@@ -450,7 +462,9 @@ EOF
         'inet_interfaces = all' \
         'inet_protocols = all' \
         'smtp_address_preference = ipv4' \
-        "virtual_mailbox_domains = $MAIL_DOMAIN" \
+        "virtual_mailbox_domains = $mailbox_domains" \
+        "relay_domains = $relay" \
+        'relay_recipient_maps = texthash:/etc/postfix/vmailbox' \
         "virtual_alias_domains = $MAIL_ALIAS_DOMAINS" \
         'virtual_mailbox_maps = texthash:/etc/postfix/vmailbox' \
         'virtual_alias_maps = texthash:/etc/postfix/virtual' \
@@ -489,6 +503,7 @@ EOF
             "$port/inet/milter_macro_daemon_name=ORIGINATING"
     done
     postconf -P 'submission/inet/smtpd_tls_security_level=encrypt' 'submissions/inet/smtpd_tls_wrappermode=yes'
+    postfix_transport
     # The archive step changes smtpd_recipient_restrictions above; keep its settings.
     [ ! -f /etc/piler/piler.conf ] || postfix_archive
     postfix check
@@ -665,6 +680,49 @@ EOF
      Journal rule recipient:      $(cat "$JOURNAL_FILE")
 EOF
     fi
+    if [ -s "$M365_FILE" ]; then
+        cat <<EOF
+
+Microsoft 365 mode: mail for $MAIL_DOMAIN (and the further domains) is relayed to
+$(cat "$M365_FILE"); nothing is delivered into the mailboxes here any more.
+EOF
+    fi
+}
+
+# Microsoft 365 takes over the mailboxes of MAIL_DOMAIN (mail-m365 <MX host>|off). This server
+# stays in the mail flow for three things: mail it creates itself (cockpit alerts, the website's
+# contact form, cron), mail that still arrives here because a sender cached the old MX record,
+# and the further domains (MAIL_ALIAS_DOMAINS), whose MX stays here. All of it is rewritten as
+# before (forwardings, box@other -> box@MAIL_DOMAIN) and then relayed to Microsoft's MX host
+# instead of being delivered into Dovecot. Only known addresses are accepted
+# (relay_recipient_maps = the mailboxes, plus the forwardings), so the server is no open relay.
+# Sending is unchanged: DKIM signature s2026 and the SPF entry of this server stay valid.
+# Dovecot keeps running, so that Microsoft's IMAP migration can still read the old mailboxes.
+# "off" removes the file and delivers locally again (rollback).
+mail_m365() {
+    local mx="${1:-}"
+    [ -n "$mx" ] || die "usage: $0 mail-m365 <MX host of Microsoft 365, e.g. contoso-com.mail.protection.outlook.com>|off"
+    if [ "$mx" = "off" ]; then
+        rm -f "$M365_FILE"
+    else
+        # A host name only: letters, digits, dots and dashes, no brackets or ports.
+        [[ "$mx" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "not a host name: $mx"
+        getent ahosts "$mx" > /dev/null || die "$mx does not resolve"
+        echo "$mx" > "$M365_FILE"
+    fi
+    mailserver
+}
+
+# Postfix transport table: the archive's piler domain (archive step) and, in Microsoft 365
+# mode, MAIL_DOMAIN to Microsoft's MX host. Square brackets: connect to that host directly,
+# without looking up MX records (the domain's own MX points there anyway).
+postfix_transport() {
+    {
+        echo "# Written by server-setup.sh (postfix_transport)."
+        [ ! -f /etc/piler/piler.conf ] || echo "$ARCHIVE_DOMAIN piler:[127.0.0.1]:2525"
+        [ ! -s "$M365_FILE" ] || echo "$MAIL_DOMAIN smtp:[$(cat "$M365_FILE")]:25"
+    } > /etc/postfix/transport
+    postconf -e 'transport_maps = texthash:/etc/postfix/transport'
 }
 
 # First global address of this server (ip_of 4|6).
@@ -1102,10 +1160,8 @@ postfix_archive() {
     journal_setup
     echo "/^(.+)\$/ PREPEND X-Envelope-To: \$1" > /etc/postfix/archive_envelope_to
     echo '/^X-Envelope-To:/ IGNORE' > /etc/postfix/archive_strip
-    echo "$ARCHIVE_DOMAIN piler:[127.0.0.1]:2525" > /etc/postfix/transport
     postconf -e \
         "always_bcc = $ARCHIVE_ADDRESS" \
-        'transport_maps = texthash:/etc/postfix/transport' \
         'smtpd_restriction_classes = journal_clients' \
         'journal_clients = check_client_access regexp:/etc/postfix/journal_clients' \
         'smtpd_recipient_restrictions = reject_non_fqdn_recipient, reject_unknown_recipient_domain, reject_unlisted_recipient, check_recipient_access texthash:/etc/postfix/journal_rcpt, check_recipient_access regexp:/etc/postfix/archive_envelope_to' \
@@ -1114,6 +1170,7 @@ postfix_archive() {
     postconf -M 'piler/unix=piler unix - - y - - smtp'
     postconf -P 'piler/unix/smtp_header_checks=' 'piler/unix/smtp_tls_security_level=none' \
         'piler/unix/syslog_name=postfix/piler'
+    postfix_transport
     postfix check
     rspamd_settings
 }
@@ -1883,6 +1940,7 @@ case "${1:-}" in
     mail) mailserver ;;
     mail-password) mail_password "${2:-}" ;;
     mail-import) mail_import "${2:-}" ;;
+    mail-m365) mail_m365 "${2:-}" ;;
     backup) backup "${2:-}" ;;
     archive) archive ;;
     node) node_setup ;;
@@ -1893,5 +1951,5 @@ case "${1:-}" in
     ocr) ocr ;;
     website) website ;;
     harden) harden ;;
-    *) die "usage: $0 base|certs|mail|mail-password <address>|mail-import <address>|backup <storage box>|archive|node|rehearsal|rehearsal-stop|cutover|rollback|ocr|website|harden" ;;
+    *) die "usage: $0 base|certs|mail|mail-password <address>|mail-import <address>|mail-m365 <MX host>|off|backup <storage box>|archive|node|rehearsal|rehearsal-stop|cutover|rollback|ocr|website|harden" ;;
 esac
