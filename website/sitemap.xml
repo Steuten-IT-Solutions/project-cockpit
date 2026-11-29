@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Pages of www.steuten-it-solutions.de for search engines. Each page lists its German and
+     English version (hreflang). Keep it in step with the pages; contact result pages are noindex. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://www.steuten-it-solutions.de/</loc>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/"/>
+  </url>
+  <url>
+    <loc>https://www.steuten-it-solutions.de/en/</loc>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/"/>
+  </url>
+  <url>
+    <loc>https://www.steuten-it-solutions.de/impressum/</loc>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/impressum/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/imprint/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/impressum/"/>
+  </url>
+  <url>
+    <loc>https://www.steuten-it-solutions.de/en/imprint/</loc>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/impressum/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/imprint/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/impressum/"/>
+  </url>
+  <url>
+    <loc>https://www.steuten-it-solutions.de/datenschutz/</loc>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/datenschutz/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/privacy/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/datenschutz/"/>
+  </url>
+  <url>
+    <loc>https://www.steuten-it-solutions.de/en/privacy/</loc>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/datenschutz/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/privacy/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/datenschutz/"/>
+  </url>
+</urlset>
