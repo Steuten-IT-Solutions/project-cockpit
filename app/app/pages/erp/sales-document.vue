@@ -32,7 +32,7 @@ function fill() {
   const d = doc.value
   const today = data.value?.today ?? ''
   Object.assign(form, {
-    customerId: d ? String(d.customerId) : '', projectId: d?.projectId != null ? String(d.projectId) : NONE,
+    customerId: d ? String(d.customerId) : String(route.query.customer ?? ''), projectId: d?.projectId != null ? String(d.projectId) : NONE,
     validUntil: d?.validUntil ?? (kind.value === 'quote' && today ? addDays(today, QUOTE_VALID_DAYS) : ''),
     deliveryDate: d?.deliveryDate ?? '', note: d?.note ?? '', lines: d ? d.lines.map(lineToForm) : [],
   })

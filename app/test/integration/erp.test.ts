@@ -536,7 +536,7 @@ describe('ERP', () => {
     expect(await hits('')).toEqual([])
     // The invoice of the first test: by number, by customer and by the note, which the list leaves out.
     expect((await hits(invoiceNumber))[0]).toMatchObject({ kind: 'invoice', title: invoiceNumber, to: `/erp/invoice?id=${invoiceId}` })
-    expect((await hits('erika')).some(h => h.kind === 'customer' && h.to === `/erp/customers?edit=${customerId}`)).toBe(true)
+    expect((await hits('erika')).some(h => h.kind === 'customer' && h.to === `/erp/customer?id=${customerId}`)).toBe(true)
     expect((await hits('danke kunde')).some(h => h.kind === 'invoice' && h.to === `/erp/invoice?id=${invoiceId}`)).toBe(true)
     // Position texts of quotes and order confirmations ("Vor Ort" in LINE).
     expect((await hits('vor ort')).map(h => h.kind)).toEqual(expect.arrayContaining(['invoice', 'quote', 'order']))

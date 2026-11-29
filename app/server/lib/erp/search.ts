@@ -34,21 +34,21 @@ export function searchEntries(d: SearchData): SearchEntry[] {
 
   for (const c of d.customers) {
     entries.push({
-      kind: 'customer', title: c.name, to: `/erp/customers?edit=${c.id}`,
+      kind: 'customer', title: c.name, to: `/erp/customer?id=${c.id}`,
       detail: join(c.contactName, `${c.postcode} ${c.city}`.trim(), c.archived ? 'archiviert' : null),
       text: words(c.contactName, c.street, c.postcode, c.city, c.country, c.email, c.vatId, c.note, CUSTOMER_KINDS[c.kind], projectName(c.projectId)),
     })
   }
   for (const s of d.suppliers) {
     entries.push({
-      kind: 'supplier', title: s.name, to: `/erp/incoming?supplierId=${s.id}&status=all`,
+      kind: 'supplier', title: s.name, to: `/erp/supplier?id=${s.id}`,
       detail: join('Lieferant', s.city),
       text: words(s.vatId, s.taxNumber, s.iban, s.iban?.replace(/\s/g, ''), s.email, s.street, s.postcode, s.city, s.note),
     })
   }
   for (const a of d.articles) {
     entries.push({
-      kind: 'article', title: a.name, to: `/erp/articles?edit=${a.id}`,
+      kind: 'article', title: a.name, to: `/erp/article?id=${a.id}`,
       detail: join(`${euro(a.unitPriceCents)} je ${UNITS[a.unit] ?? a.unit}`, a.archived ? 'archiviert' : null),
       text: words(a.description, amountText(a.unitPriceCents)),
     })

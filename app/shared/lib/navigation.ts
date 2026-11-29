@@ -26,14 +26,15 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/erp/invoices', label: 'Rechnungen', icon: 'i-lucide-receipt-text', also: ['/erp/invoice'] },
       { to: '/erp/sales', label: 'Angebote & Aufträge', icon: 'i-lucide-file-pen-line', also: ['/erp/sales-document'] },
       { to: '/erp/subscriptions', label: 'Wiederkehrend', icon: 'i-lucide-repeat' },
-      { to: '/erp/customers', label: 'Kunden', icon: 'i-lucide-users' },
-      { to: '/erp/articles', label: 'Artikel', icon: 'i-lucide-package' },
+      { to: '/erp/customers', label: 'Kunden', icon: 'i-lucide-users', also: ['/erp/customer'] },
+      { to: '/erp/articles', label: 'Artikel', icon: 'i-lucide-package', also: ['/erp/article'] },
     ],
   },
   {
     label: 'Einkauf & Zeit',
     items: [
       { to: '/erp/incoming', label: 'Eingangsrechnungen', icon: 'i-lucide-inbox', also: ['/erp/incoming-invoice'] },
+      { to: '/erp/suppliers', label: 'Lieferanten', icon: 'i-lucide-truck', also: ['/erp/supplier'] },
       { to: '/erp/time', label: 'Zeiten', icon: 'i-lucide-timer' },
       { to: '/erp/reports', label: 'Auswertung', icon: 'i-lucide-chart-column' },
     ],

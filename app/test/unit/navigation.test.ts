@@ -14,6 +14,9 @@ describe('activeNav', () => {
     expect(activeNav('/erp/incoming-invoice')).toBe('/erp/incoming')
     expect(activeNav('/project')).toBe('/projects')
     expect(activeNav('/installation')).toBe('/projects')
+    expect(activeNav('/erp/customer')).toBe('/erp/customers')
+    expect(activeNav('/erp/supplier')).toBe('/erp/suppliers')
+    expect(activeNav('/erp/article')).toBe('/erp/articles')
   })
 
   it('treats the start page and a trailing slash correctly', () => {

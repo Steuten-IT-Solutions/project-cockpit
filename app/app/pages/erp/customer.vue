@@ -1,0 +1,240 @@
+<script setup lang="ts">
+import { CUSTOMER_KINDS, day, euro, INVOICE_STATES, ORDER_STATES, QUOTE_STATES, SUBSCRIPTION_INTERVALS } from '#shared/lib/erp'
+import { LANGUAGES } from '#shared/lib/language'
+import type { PartnerFigures } from '#shared/lib/masterData'
+import type { Choice, Customer, InvoiceSummary, SalesDocument, Subscription } from '#shared/types/erp'
+
+// One customer: its master data (editable), key figures, and everything that refers to it.
+// ?id=new creates a customer; after saving, the page switches to the new customer's address.
+interface Page {
+  customer: Customer
+  projects: Choice[]
+  invoices: InvoiceSummary[]
+  documents: Omit<SalesDocument, 'lines'>[]
+  subscriptions: Subscription[]
+  figures: PartnerFigures
+  today: string
+}
+const route = useRoute()
+const id = computed(() => String(route.query.id ?? 'new'))
+const isNew = computed(() => id.value === 'new')
+// A new customer only needs the projects for the form; the list endpoint has them.
+const { data, refresh, error } = await useFetch<Page | { projects: Choice[] }>(() => (isNew.value ? '/api/erp/customers' : `/api/erp/customers/${encodeURIComponent(id.value)}`))
+if (error.value?.statusCode === 404) {
+  throw createError({ statusCode: 404, statusMessage: 'Diesen Kunden gibt es nicht.', fatal: true })
+}
+const page = computed(() => (data.value !== undefined && data.value !== null && 'customer' in data.value ? data.value : null))
+const customer = computed(() => page.value?.customer ?? null)
+useHead({ title: computed(() => `${customer.value?.name ?? 'Neuer Kunde'} · Cockpit`) })
+const { busy, run } = useAction()
+
+const NONE = 'none'
+const form = reactive({ kind: 'business', name: '', contactName: '', street: '', postcode: '', city: '', country: 'DE', language: 'de', email: '', vatId: '', projectId: NONE, note: '' })
+function fill() {
+  const c = customer.value
+  Object.assign(form, {
+    kind: c?.kind ?? 'business', name: c?.name ?? '', contactName: c?.contactName ?? '', street: c?.street ?? '', postcode: c?.postcode ?? '', city: c?.city ?? '',
+    country: c?.country ?? 'DE', language: c?.language ?? 'de', email: c?.email ?? '', vatId: c?.vatId ?? '',
+    projectId: c?.projectId != null ? String(c.projectId) : NONE, note: c?.note ?? '',
+  })
+}
+fill()
+watch(customer, fill)
+
+const kindItems = Object.entries(CUSTOMER_KINDS).map(([value, label]) => ({ value, label }))
+const languageItems = Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }))
+const projectItems = computed(() => [{ value: NONE, label: '– keins –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
+const formError = ref<string | null>(null)
+
+async function save() {
+  formError.value = null
+  busy.value = 'save'
+  try {
+    const body = { ...form, projectId: form.projectId === NONE ? '' : form.projectId }
+    if (isNew.value) {
+      const result = await cockpitSend<{ id: number, message: string }>('POST', '/api/erp/customers', body)
+      useNotice().ok(result.message)
+      // Replace: "back" from the new customer leads to the list, not to an empty form.
+      await navigateTo(`/erp/customer?id=${result.id}`, { replace: true })
+    }
+    else {
+      const result = await cockpitSend<{ message: string }>('PUT', `/api/erp/customers/${id.value}`, body)
+      useNotice().ok(result.message)
+      await refresh()
+    }
+  }
+  catch (e) {
+    formError.value = errorMessage(e)
+  }
+  finally {
+    busy.value = null
+  }
+}
+
+async function archive() {
+  const c = customer.value
+  if (c === null) return
+  if (await run('archive', () => cockpitPost(`/api/erp/customers/${c.id}/archive`, { archived: !c.archived })) !== null) await refresh()
+}
+
+const SALES_COLORS: Record<string, 'neutral' | 'info' | 'success' | 'error'> = { draft: 'neutral', sent: 'info', accepted: 'success', rejected: 'error', invoiced: 'success' }
+const salesLabel = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QUOTE_STATES : ORDER_STATES)[d.status] ?? d.status
+</script>
+
+<template>
+  <div v-if="data" class="space-y-4">
+    <div>
+      <UButton to="/erp/customers" color="neutral" variant="link" icon="i-lucide-arrow-left" class="-ml-2.5">
+        Kunden
+      </UButton>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <PageTitle :icon="form.kind === 'private' ? 'i-lucide-user' : 'i-lucide-building-2'">
+        {{ customer?.name ?? 'Neuer Kunde' }}
+        <UBadge v-if="customer?.archived" color="neutral" variant="subtle" label="archiviert" class="ml-2 align-middle" />
+      </PageTitle>
+      <div v-if="customer" class="flex flex-wrap gap-2">
+        <UButton :to="`/erp/invoice?id=new&customer=${customer.id}`" icon="i-lucide-receipt-text" :disabled="customer.archived">
+          Rechnung
+        </UButton>
+        <UButton :to="`/erp/sales-document?id=new&kind=quote&customer=${customer.id}`" icon="i-lucide-file-pen-line" color="neutral" variant="outline" :disabled="customer.archived">
+          Angebot
+        </UButton>
+        <UButton color="neutral" variant="ghost" :icon="customer.archived ? 'i-lucide-archive-restore' : 'i-lucide-archive'" :loading="busy === 'archive'" @click="archive">
+          {{ customer.archived ? 'Aktivieren' : 'Archivieren' }}
+        </UButton>
+      </div>
+    </div>
+
+    <PartnerFigures v-if="page" :figures="page.figures" open-label="Offen" />
+
+    <div class="grid gap-4 lg:grid-cols-2">
+      <UCard>
+        <template #header>
+          <h2 class="font-semibold text-highlighted">
+            Stammdaten
+          </h2>
+        </template>
+        <UAlert v-if="formError" color="error" variant="subtle" :title="formError" class="mb-4" role="alert" />
+        <form class="space-y-3" @submit.prevent="save">
+          <UFormField label="Art">
+            <USelect v-model="form.kind" :items="kindItems" class="w-full" />
+          </UFormField>
+          <UFormField :label="form.kind === 'business' ? 'Firma' : 'Name'" required>
+            <UInput v-model="form.name" :maxlength="100" class="w-full" />
+          </UFormField>
+          <UFormField v-if="form.kind === 'business'" label="Ansprechpartner" hint="optional">
+            <UInput v-model="form.contactName" :maxlength="100" class="w-full" />
+          </UFormField>
+          <UFormField label="Straße und Hausnummer" required>
+            <UInput v-model="form.street" :maxlength="100" class="w-full" />
+          </UFormField>
+          <div class="grid grid-cols-3 gap-3">
+            <UFormField label="PLZ" required>
+              <UInput v-model="form.postcode" :maxlength="10" inputmode="numeric" class="w-full" />
+            </UFormField>
+            <UFormField label="Ort" required class="col-span-2">
+              <UInput v-model="form.city" :maxlength="100" class="w-full" />
+            </UFormField>
+          </div>
+          <UFormField label="E-Mail für Rechnungen" hint="optional">
+            <UInput v-model="form.email" type="email" :maxlength="190" class="w-full" />
+          </UFormField>
+          <UFormField label="Sprache" help="Sprache der Belege (Rechnung, Angebot, Auftragsbestätigung, Storno, Mahnungen) und der E-Mails an diesen Kunden. Bereits ausgestellte Belege bleiben in ihrer Sprache.">
+            <USelect v-model="form.language" :items="languageItems" class="w-full" />
+          </UFormField>
+          <UFormField v-if="form.kind === 'business'" label="USt-IdNr." hint="optional">
+            <UInput v-model="form.vatId" :maxlength="20" placeholder="DE123456789" class="w-full" />
+          </UFormField>
+          <UFormField label="Projekt" hint="optional, wird bei neuen Rechnungen vorgeschlagen">
+            <USelect v-model="form.projectId" :items="projectItems" class="w-full" />
+          </UFormField>
+          <UFormField label="Notiz" hint="optional">
+            <UInput v-model="form.note" :maxlength="255" class="w-full" />
+          </UFormField>
+          <p v-if="!isNew" class="text-xs text-muted">
+            Änderungen gelten für Entwürfe und neue Belege. Festgeschriebene Rechnungen behalten die Adresse, mit der sie ausgestellt wurden.
+          </p>
+          <UButton type="submit" :loading="busy === 'save'">
+            {{ isNew ? 'Anlegen' : 'Speichern' }}
+          </UButton>
+        </form>
+      </UCard>
+
+      <!-- On phones the records come first, the form after them; side by side on wide screens. -->
+      <div v-if="page" class="order-first space-y-4 lg:order-none">
+        <UCard>
+          <template #header>
+            <h2 class="font-semibold text-highlighted">
+              Rechnungen
+            </h2>
+          </template>
+          <p v-if="page.invoices.length === 0" class="text-sm text-muted">
+            Noch keine Rechnungen.
+          </p>
+          <ul v-else class="divide-y divide-default">
+            <li v-for="i in page.invoices" :key="i.id">
+              <RecordRow
+                :to="`/erp/invoice?id=${i.id}`"
+                :icon="i.state === 'overdue' ? 'i-lucide-alarm-clock' : i.state === 'paid' ? 'i-lucide-circle-check' : i.state === 'draft' ? 'i-lucide-file-pen-line' : 'i-lucide-receipt-text'"
+                :color="INVOICE_STATES[i.state]!.tone"
+              >
+                <strong>{{ i.number ?? 'Entwurf' }}</strong>
+                <template #detail>
+                  {{ i.issueDate ? `vom ${day(i.issueDate)}` : `Leistung ${day(i.deliveryDate)}` }}<span v-if="i.dueDate && i.type === '380' && (i.state === 'open' || i.state === 'overdue')"> · fällig {{ day(i.dueDate) }}</span>
+                </template>
+                <template #aside>
+                  <strong class="tabular-nums">{{ euro(i.grossCents) }}</strong>
+                  <UBadge :color="INVOICE_STATES[i.state]!.tone" variant="subtle" size="sm" :label="INVOICE_STATES[i.state]!.label" />
+                </template>
+              </RecordRow>
+            </li>
+          </ul>
+        </UCard>
+
+        <UCard v-if="page.documents.length > 0">
+          <template #header>
+            <h2 class="font-semibold text-highlighted">
+              Angebote & Aufträge
+            </h2>
+          </template>
+          <ul class="divide-y divide-default">
+            <li v-for="d in page.documents" :key="d.id">
+              <RecordRow :to="`/erp/sales-document?id=${d.id}`" :icon="d.kind === 'quote' ? 'i-lucide-file-pen-line' : 'i-lucide-file-check'" :color="SALES_COLORS[d.status] ?? 'neutral'">
+                <strong>{{ d.number ?? 'Entwurf' }}</strong> <span class="ml-1 text-muted">{{ d.kind === 'quote' ? 'Angebot' : 'Auftragsbestätigung' }}</span>
+                <template #detail>
+                  <template v-if="d.issueDate">
+                    vom {{ day(d.issueDate) }}
+                  </template>
+                  <span v-if="d.invoiceNumber"> · Rechnung {{ d.invoiceNumber }}</span>
+                </template>
+                <template #aside>
+                  <strong class="tabular-nums">{{ euro(d.grossCents) }}</strong>
+                  <UBadge :color="SALES_COLORS[d.status] ?? 'neutral'" variant="subtle" size="sm" :label="salesLabel(d)" />
+                </template>
+              </RecordRow>
+            </li>
+          </ul>
+        </UCard>
+
+        <UCard v-if="page.subscriptions.length > 0">
+          <template #header>
+            <h2 class="font-semibold text-highlighted">
+              Wiederkehrende Rechnungen
+            </h2>
+          </template>
+          <ul class="divide-y divide-default">
+            <li v-for="s in page.subscriptions" :key="s.id">
+              <RecordRow :to="`/erp/subscriptions?edit=${s.id}`" icon="i-lucide-repeat" :color="s.active ? 'primary' : 'neutral'">
+                <strong>{{ s.name }}</strong>
+                <template #detail>
+                  {{ SUBSCRIPTION_INTERVALS[s.intervalMonths] }} · {{ s.active ? `nächste ${day(s.nextDate)}` : 'pausiert' }}
+                </template>
+              </RecordRow>
+            </li>
+          </ul>
+        </UCard>
+      </div>
+    </div>
+  </div>
+</template>

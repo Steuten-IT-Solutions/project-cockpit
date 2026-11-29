@@ -63,7 +63,7 @@ describe('searching the records', () => {
 
   it('finds a customer by contact, place and VAT id and links to the edit form', () => {
     const hits = search(entries, 'anna munster')
-    expect(hits[0]).toEqual({ kind: 'customer', title: 'Müller Bau GmbH', detail: 'Anna Müller · 48143 Münster', to: '/erp/customers?edit=4' })
+    expect(hits[0]).toEqual({ kind: 'customer', title: 'Müller Bau GmbH', detail: 'Anna Müller · 48143 Münster', to: '/erp/customer?id=4' })
     expect(search(entries, 'DE123456789')[0]?.kind).toBe('customer')
   })
 

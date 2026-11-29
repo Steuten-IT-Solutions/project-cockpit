@@ -86,6 +86,11 @@ export class IncomingRepository {
     return one<Supplier>(this.pool, `SELECT ${SUPPLIER_COLUMNS} FROM suppliers WHERE id = ?`, [id])
   }
 
+  async addSupplier(s: SupplierInput, now: string): Promise<number> {
+    return (await exec(this.pool, `INSERT INTO suppliers (name, vat_id, tax_number, iban, email, street, postcode, city, country, note, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [s.name, s.vatId, s.taxNumber, s.iban, s.email, s.street, s.postcode, s.city, s.country, s.note, now])).insertId
+  }
+
   async updateSupplier(id: number, s: SupplierInput): Promise<void> {
     await exec(this.pool, `UPDATE suppliers SET name = ?, vat_id = ?, tax_number = ?, iban = ?, email = ?, street = ?, postcode = ?, city = ?, country = ?, note = ? WHERE id = ?`,
       [s.name, s.vatId, s.taxNumber, s.iban, s.email, s.street, s.postcode, s.city, s.country, s.note, id])
