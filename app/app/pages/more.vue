@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { NAV_GROUPS, SETTINGS_ITEM } from '#shared/lib/navigation'
+import { navFor, SETTINGS_ITEM } from '#shared/lib/navigation'
 
 // "Mehr" in the phone tab bar: every area as a tile, grouped like the sidebar on wide screens.
 useHead({ title: 'Alle Bereiche · Cockpit' })
 const { data: badges } = useBadges()
 const busy = ref(false)
-const groups = computed(() => NAV_GROUPS.filter(g => g.label !== null))
+// Only the areas the user's roles open.
+const access = useAccess()
+const groups = computed(() => navFor(access.roles.value).filter(g => g.label !== null))
 
 function count(to: string): number {
   if (to === '/erp/invoices') return badges.value.overdueInvoices
@@ -49,7 +51,7 @@ async function logout() {
         Konto
       </h2>
       <div class="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
-        <NuxtLink :to="SETTINGS_ITEM.to" class="flex flex-col items-center gap-2 rounded-xl border border-default bg-elevated/40 px-1 py-3 text-center text-xs font-medium text-highlighted hover:border-primary/50">
+        <NuxtLink v-if="access.canOpen(SETTINGS_ITEM.to)" :to="SETTINGS_ITEM.to" class="flex flex-col items-center gap-2 rounded-xl border border-default bg-elevated/40 px-1 py-3 text-center text-xs font-medium text-highlighted hover:border-primary/50">
           <span class="grid size-10 place-items-center rounded-lg bg-elevated text-muted"><UIcon :name="SETTINGS_ITEM.icon" class="size-5" /></span>
           {{ SETTINGS_ITEM.label }}
         </NuxtLink>

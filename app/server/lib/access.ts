@@ -1,0 +1,43 @@
+import type { Area } from '#shared/lib/access'
+
+// Which area each API route belongs to. server/middleware/session.ts checks it before any route
+// runs, so a route cannot forget the check. Anything not listed needs super (closed by default);
+// a unit test walks server/api and lists the area of every route, so a new route shows up there.
+
+/**
+ * No login needed: the login itself, the first setup and the invitation link, and the icons of
+ * Nuxt Icon (public Lucide data, needed by the login page too).
+ */
+const PUBLIC = ['/api/session', '/api/login', '/api/logout', '/api/setup', '/api/invite', '/api/_nuxt_icon']
+/** Anyone logged in; these answer only with what the user's roles allow. */
+const USER = ['/api/badges', '/api/erp/overview', '/api/erp/search']
+const SALES = ['/api/erp/invoices', '/api/erp/sales', '/api/erp/subscriptions', '/api/erp/customers', '/api/erp/catalog', '/api/erp/time']
+/** The mailbox fetch is the button on the incoming invoices page; its settings stay super. */
+const PURCHASING = ['/api/erp/incoming', '/api/erp/suppliers', '/api/erp/mailbox/fetch', '/api/costs']
+
+function matches(path: string, prefix: string): boolean {
+  return path === prefix || path.startsWith(`${prefix}/`)
+}
+
+/** The area of a request path ("/api/erp/invoices/3/pdf?x" → sales); paths outside /api → null. */
+export function apiArea(path: string): Area | null {
+  // Decode first, so "/api/erp/%69nvoices" cannot pass for another path; a broken encoding is
+  // treated as the strictest area.
+  let p: string
+  try {
+    p = decodeURIComponent(path.split('?')[0]!)
+  }
+  catch {
+    return 'super'
+  }
+  // Lower case: if the router ever matched routes regardless of case, "/API/…" must not slip past.
+  p = p.toLowerCase().replace(/\/+/g, '/').replace(/(.)\/$/, '$1')
+  if (!matches(p, '/api')) return null
+  // ".." would let the router resolve another route than the one checked here.
+  if (p.split('/').some(s => s === '..' || s === '.')) return 'super'
+  if (PUBLIC.some(prefix => matches(p, prefix))) return 'public'
+  if (USER.some(prefix => matches(p, prefix))) return 'user'
+  if (SALES.some(prefix => matches(p, prefix))) return 'sales'
+  if (PURCHASING.some(prefix => matches(p, prefix))) return 'purchasing'
+  return 'super'
+}

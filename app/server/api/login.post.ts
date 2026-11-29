@@ -1,3 +1,4 @@
+import { isActive } from '../lib/auth'
 import { dummyHash, hashPassword, needsRehash, verifyPassword } from '../lib/password'
 
 // First step of the login: username and password. On success the session remembers
@@ -17,14 +18,17 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 429, statusMessage: 'Zu viele Fehlversuche. Bitte warte 15 Minuten.' })
     }
 
-    const found = username === '' ? null : await users.findByUsername(username)
+    const stored = username === '' ? null : await users.findByUsername(username)
+    // A disabled user, or one who has not accepted the invitation yet, is treated like an
+    // unknown one: same answer, same timing.
+    const found = stored !== null && isActive(stored) ? stored : null
     // Verify against a dummy hash for unknown users so the timing does not reveal them.
     const hash = found?.passwordHash ?? await dummyHash()
     const valid = await verifyPassword(hash, password)
 
     if (!valid || found === null) {
       await throttle.recordFailure(username, ip)
-      await log.record('login_failed', found?.id ?? null, ip)
+      await log.record('login_failed', stored?.id ?? null, ip)
       throw createError({ statusCode: 401, statusMessage: 'Benutzername oder Passwort ist falsch.' })
     }
     return found

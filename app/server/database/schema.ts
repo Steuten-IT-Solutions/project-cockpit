@@ -18,11 +18,27 @@ export const users = mysqlTable('users', {
   id: int('id', { unsigned: true }).primaryKey().autoincrement(),
   username: varchar('username', { length: 64 }).notNull(),
   firstName: varchar('first_name', { length: 64 }),
+  /** Comma-separated roles (shared/lib/access.ts), e.g. "sales,purchasing". */
+  roles: varchar('roles', { length: 64 }).notNull().default(''),
+  email: varchar('email', { length: 255 }),
+  /** Empty until the user has accepted the invitation (also after a reset). */
   passwordHash: varchar('password_hash', { length: 255 }).notNull(),
   totpSecretEnc: varchar('totp_secret_enc', { length: 255 }).notNull(),
   totpLastStep: bigint('totp_last_step', { mode: 'number' }),
   createdAt: datetime('created_at', { mode: 'string' }).notNull(),
   lastLoginAt: datetime('last_login_at', { mode: 'string' }),
+  disabledAt: datetime('disabled_at', { mode: 'string' }),
+})
+
+/** One-time links to set password and authenticator app (migration 0032). */
+export const userInvitations = mysqlTable('user_invitations', {
+  id: int('id', { unsigned: true }).primaryKey().autoincrement(),
+  userId: int('user_id', { unsigned: true }).notNull(),
+  tokenHash: char('token_hash', { length: 64 }).notNull(),
+  createdBy: int('created_by', { unsigned: true }),
+  createdAt: datetime('created_at', { mode: 'string' }).notNull(),
+  expiresAt: datetime('expires_at', { mode: 'string' }).notNull(),
+  usedAt: datetime('used_at', { mode: 'string' }),
 })
 
 export const recoveryCodes = mysqlTable('recovery_codes', {

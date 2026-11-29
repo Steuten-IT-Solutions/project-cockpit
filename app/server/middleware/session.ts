@@ -1,3 +1,4 @@
+import { apiArea } from '../lib/access'
 import { Session } from '../lib/session'
 
 // Runs before every server route and page render: loads the session and rejects
@@ -31,6 +32,14 @@ export default defineEventHandler(async (event) => {
     if (!requireSession(event).isValidCsrf(getRequestHeader(event, 'x-csrf-token'))) {
       throw createError({ statusCode: 403, statusMessage: 'Die Sitzung ist abgelaufen. Bitte lade die Seite neu.' })
     }
+  }
+
+  // Roles are checked here for every API route, before the route runs, so no route can forget
+  // it (server/lib/access.ts lists the area of each route; unlisted routes need super).
+  const area = apiArea(path)
+  if (area !== null && area !== 'public') {
+    if (area === 'user') await requireUser(event)
+    else await requireArea(event, area)
   }
 
   // A page render gets the session state right away (app/plugins/session.ts reads it),

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { activeNav, NAV_GROUPS, QUICK_ACTIONS, SETTINGS_ITEM } from '#shared/lib/navigation'
+import { activeNav, navFor, quickActionsFor, SETTINGS_ITEM } from '#shared/lib/navigation'
 
 // Frame of every page. Wide screens (from 1024 px, Tailwind "lg"): a sidebar with all areas on
 // the left and a top bar with the search. Phones and tablets: a slim top bar and a tab bar at
@@ -8,6 +8,10 @@ const session = useCockpitSession()
 const route = useRoute()
 const searchOpen = useSearchWindow()
 const active = computed(() => activeNav(route.path))
+// Only what the user's roles open (the server checks them again on every request).
+const access = useAccess()
+const navGroups = computed(() => navFor(access.roles.value))
+const quickActions = computed(() => quickActionsFor(access.roles.value))
 const busy = ref(false)
 const plusOpen = ref(false)
 // "Back" on the phone closes the "+" drawer instead of leaving the page underneath.
@@ -28,11 +32,14 @@ function badge(to: string): { count: number, alarm: boolean } | null {
 }
 
 // The tab bar; the middle "+" and "Suche" are buttons, not links.
-const TABS = [
+// The second tab is the main list of the user's roles: invoices, else incoming invoices.
+const TABS = computed(() => [
   { to: '/', label: 'Start', icon: 'i-lucide-house' },
-  { to: '/erp/invoices', label: 'Rechnungen', icon: 'i-lucide-receipt-text' },
-]
-const moreActive = computed(() => route.path === '/more' || (active.value !== null && !TABS.some(t => t.to === active.value)))
+  access.canOpen('/erp/invoices')
+    ? { to: '/erp/invoices', label: 'Rechnungen', icon: 'i-lucide-receipt-text' }
+    : { to: '/erp/incoming', label: 'Eingang', icon: 'i-lucide-inbox' },
+])
+const moreActive = computed(() => route.path === '/more' || (active.value !== null && !TABS.value.some(t => t.to === active.value)))
 
 async function logout() {
   busy.value = true
@@ -60,7 +67,7 @@ async function logout() {
           </span>
         </NuxtLink>
         <nav class="flex flex-1 flex-col gap-4">
-          <div v-for="group in NAV_GROUPS" :key="group.label ?? 'start'" class="space-y-0.5">
+          <div v-for="group in navGroups" :key="group.label ?? 'start'" class="space-y-0.5">
             <p v-if="group.label" class="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wider text-dimmed">
               {{ group.label }}
             </p>
@@ -83,6 +90,7 @@ async function logout() {
           </div>
           <div class="mt-auto space-y-0.5">
             <NuxtLink
+              v-if="access.canOpen(SETTINGS_ITEM.to)"
               :to="SETTINGS_ITEM.to"
               class="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition"
               :class="active === SETTINGS_ITEM.to ? 'bg-elevated font-medium text-highlighted' : 'text-muted hover:bg-elevated/60 hover:text-highlighted'"
@@ -109,6 +117,7 @@ async function logout() {
             </div>
             <div class="ml-auto flex items-center gap-2">
               <UButton
+                v-if="access.can('super')"
                 to="/alerts"
                 color="neutral"
                 variant="ghost"
@@ -152,7 +161,7 @@ async function logout() {
                 <div class="grid grid-cols-2 gap-3 pb-4">
                   <!-- A plain link: leaveDrawerTo() navigates, see useBackCloses. -->
                   <a
-                    v-for="a in QUICK_ACTIONS"
+                    v-for="a in quickActions"
                     :key="a.to"
                     :href="a.to"
                     class="flex flex-col gap-2 rounded-xl border border-default bg-elevated/40 p-4"

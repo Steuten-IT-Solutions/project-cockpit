@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
-import { SEARCH_GROUPS, SEARCH_PAGES, searchPages, type SearchHit, type SearchKind } from '#shared/lib/search'
+import { pagesFor, SEARCH_GROUPS, searchPages, type SearchHit, type SearchKind } from '#shared/lib/search'
 
 // The global search window. It is placed once in the layout; SearchField (top bar, start page)
 // and the "Suche" tab on phones open it, and so do Ctrl+K (⌘K on a Mac) and "/". Pages and
@@ -84,9 +84,12 @@ function item(hit: SearchHit): CommandPaletteItem {
 
 // Without a query: the ERP's pages as shortcuts. With one: pages and settings first, then the
 // records, grouped by kind in the order of SEARCH_GROUPS.
+const access = useAccess()
 const groups = computed((): CommandPaletteGroup<CommandPaletteItem>[] => {
   const q = term.value.trim()
-  const hits = q === '' ? SEARCH_PAGES.filter(p => p.kind === 'page' && p.to.startsWith('/erp')) : [...searchPages(q), ...records.value]
+  // Only pages the user's roles open; the server filters the records the same way.
+  const roles = access.roles.value
+  const hits = q === '' ? pagesFor(roles).filter(p => p.kind === 'page' && p.to.startsWith('/erp')) : [...searchPages(q, roles), ...records.value]
   const byKind = new Map<SearchKind, SearchHit[]>()
   for (const hit of hits) byKind.set(hit.kind, [...(byKind.get(hit.kind) ?? []), hit])
   const result: CommandPaletteGroup<CommandPaletteItem>[] = (Object.keys(SEARCH_GROUPS) as SearchKind[])

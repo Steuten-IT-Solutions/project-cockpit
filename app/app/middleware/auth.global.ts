@@ -1,9 +1,13 @@
-// Every page needs a login, except the two login steps and the setup of the first account.
+import { canOpen } from '#shared/lib/access'
+
+// Every page needs a login, except the two login steps, the setup of the first account and the
+// invitation link. A page the user's roles do not open leads to the start page; the server
+// refuses its data anyway.
 export default defineNuxtRouteMiddleware(async (to) => {
   const state = useCockpitSession()
   const session = state.value ?? await refreshCockpitSession()
 
-  if (to.path === '/setup') {
+  if (to.path === '/setup' || to.path === '/invite') {
     return
   }
   if (to.path === '/login') {
@@ -17,5 +21,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
   }
   if (session.user === null) {
     return navigateTo('/login')
+  }
+  if (!canOpen(session.user.roles, to.path)) {
+    return navigateTo('/')
   }
 })

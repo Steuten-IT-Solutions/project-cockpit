@@ -47,6 +47,13 @@ const EVENT_LABELS: Record<string, string> = {
   login_throttled: 'Gesperrt wegen Fehlversuchen',
   logout: 'Abmeldung',
   setup: 'Konto eingerichtet',
+  invite_accepted: 'Zugang über Einladung eingerichtet',
+  user_created: 'Benutzer angelegt',
+  user_invited: 'Einladungslink erstellt',
+  user_updated: 'Benutzer geändert',
+  user_disabled: 'Benutzer deaktiviert',
+  user_enabled: 'Benutzer aktiviert',
+  user_reset: 'Zugang zurückgesetzt',
 }
 
 const cronOk = computed(() => {

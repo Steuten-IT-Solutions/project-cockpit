@@ -31,7 +31,7 @@ export async function resetDatabase(): Promise<void> {
   const crypto = new Crypto(deriveAppKey(APP_KEY))
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ')
   const [result] = await db.execute(
-    'INSERT INTO users (username, password_hash, totp_secret_enc, totp_last_step, created_at) VALUES (?, ?, ?, 0, ?)',
+    "INSERT INTO users (username, roles, password_hash, totp_secret_enc, totp_last_step, created_at) VALUES (?, 'super', ?, ?, 0, ?)",
     [USER.username, await hashPassword(USER.password), crypto.encrypt(USER.totp), now],
   )
   const userId = (result as { insertId: number }).insertId

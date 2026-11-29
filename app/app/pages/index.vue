@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Dashboard } from '#shared/types/cockpit'
 import { euro, quantity, day } from '#shared/lib/erp'
-import { QUICK_ACTIONS } from '#shared/lib/navigation'
+import { quickActionsFor } from '#shared/lib/navigation'
 import { attentionItems, greeting, type AttentionTone } from '#shared/lib/start'
 import { ciBadge } from '#shared/lib/projects'
 
@@ -22,9 +22,13 @@ interface Overview {
   today: string
 }
 
+// Each user sees the parts their roles open: the server fills the overview accordingly, and
+// the operations dashboard is asked for by super users only (it would refuse the others).
+const access = useAccess()
+const quickActions = computed(() => quickActionsFor(access.roles.value))
 const [{ data: erp }, { data: ops }, { data: badges }] = await Promise.all([
   useFetch<Overview>('/api/erp/overview'),
-  useFetch<Dashboard>('/api/dashboard'),
+  useFetch<Dashboard>('/api/dashboard', { immediate: access.can('super') }),
   useBadges(),
 ])
 
@@ -63,7 +67,7 @@ const opsTiles = computed(() => {
   const installations = (d?.installations.length ?? 0) + (d?.reports.length ?? 0)
   const alerting = new Set((d?.openAlerts ?? []).map(a => a.installationId).filter(id => id !== null)).size
   const next = erp.value?.subscriptions[0]
-  return [
+  const tiles = [
     { to: '/projects', icon: 'i-lucide-folder-git-2', label: 'Projekte', state: projects.length === 0 ? 'noch keine Daten' : red > 0 ? `${projects.length} · ${red} mit roter CI` : `${projects.length} · CI grün`, alarm: red > 0 },
     { to: '/projects#installationen', icon: 'i-lucide-server', label: 'Installationen', state: installations === 0 ? 'keine Meldungen' : alerting > 0 ? `${installations} · ${alerting} mit Warnung` : `${installations} · in Ordnung`, alarm: alerting > 0 },
     { to: '/alerts', icon: 'i-lucide-triangle-alert', label: 'Warnungen', state: badges.value.alerts > 0 ? `${badges.value.alerts} offen` : 'keine offen', alarm: badges.value.alerts > 0 },
@@ -71,6 +75,7 @@ const opsTiles = computed(() => {
     { to: '/erp/subscriptions', icon: 'i-lucide-repeat', label: 'Wiederkehrend', state: next ? `nächste am ${day(next.nextDate)}` : 'keine aktiv', alarm: false },
     { to: '/erp/time', icon: 'i-lucide-timer', label: 'Zeiten', state: erp.value && erp.value.time.count > 0 ? `${quantity(erp.value.time.hoursMilli)} Std. offen` : 'alles abgerechnet', alarm: false },
   ]
+  return tiles.filter(t => access.canOpen(t.to))
 })
 </script>
 
@@ -91,9 +96,9 @@ const opsTiles = computed(() => {
     </div>
 
     <!-- Quick actions; on phones the "+" in the tab bar offers the same. -->
-    <div class="hidden gap-3 sm:grid sm:grid-cols-2 xl:grid-cols-4">
+    <div v-if="quickActions.length > 0" class="hidden gap-3 sm:grid sm:grid-cols-2 xl:grid-cols-4">
       <NuxtLink
-        v-for="(a, index) in QUICK_ACTIONS"
+        v-for="(a, index) in quickActions"
         :key="a.to"
         :to="a.to"
         class="flex items-center gap-3 rounded-xl border p-3.5 transition"
@@ -111,22 +116,22 @@ const opsTiles = computed(() => {
 
     <!-- Key figures -->
     <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <NuxtLink to="/erp/invoices?filter=unpaid" class="rounded-xl border border-default p-3.5 transition hover:border-primary/50">
+      <NuxtLink v-if="access.can('sales')" to="/erp/invoices?filter=unpaid" class="rounded-xl border border-default p-3.5 transition hover:border-primary/50">
         <span class="flex items-center gap-1.5 text-xs text-muted"><UIcon name="i-lucide-hourglass" class="size-4" />Offene Rechnungen</span>
         <span class="mt-1 block text-xl font-semibold tabular-nums text-highlighted sm:text-2xl">{{ euro(erp.unpaid.cents) }}</span>
         <span class="text-xs text-muted">{{ erp.unpaid.count === 1 ? '1 Rechnung' : `${erp.unpaid.count} Rechnungen` }}</span>
       </NuxtLink>
-      <NuxtLink to="/erp/invoices?filter=overdue" class="rounded-xl border border-default p-3.5 transition hover:border-primary/50">
+      <NuxtLink v-if="access.can('sales')" to="/erp/invoices?filter=overdue" class="rounded-xl border border-default p-3.5 transition hover:border-primary/50">
         <span class="flex items-center gap-1.5 text-xs text-muted"><UIcon name="i-lucide-alarm-clock" class="size-4" :class="erp.overdue.count > 0 ? 'text-error' : ''" />Überfällig</span>
         <span class="mt-1 block text-xl font-semibold tabular-nums sm:text-2xl" :class="erp.overdue.count > 0 ? 'text-error' : 'text-highlighted'">{{ euro(erp.overdue.cents) }}</span>
         <span class="text-xs text-muted">{{ erp.overdue.count === 1 ? '1 Rechnung' : `${erp.overdue.count} Rechnungen` }}</span>
       </NuxtLink>
-      <NuxtLink to="/erp/incoming" class="rounded-xl border border-default p-3.5 transition hover:border-primary/50">
+      <NuxtLink v-if="access.can('purchasing')" to="/erp/incoming" class="rounded-xl border border-default p-3.5 transition hover:border-primary/50">
         <span class="flex items-center gap-1.5 text-xs text-muted"><UIcon name="i-lucide-inbox" class="size-4" />Eingang offen</span>
         <span class="mt-1 block text-xl font-semibold tabular-nums text-highlighted sm:text-2xl">{{ euro(erp.incoming.cents) }}</span>
         <span class="text-xs text-muted">{{ erp.incoming.count }} offen<span v-if="erp.incoming.dueSoon > 0">, {{ erp.incoming.dueSoon }} bald fällig</span></span>
       </NuxtLink>
-      <NuxtLink to="/erp/time" class="rounded-xl border border-default p-3.5 transition hover:border-primary/50">
+      <NuxtLink v-if="access.can('sales')" to="/erp/time" class="rounded-xl border border-default p-3.5 transition hover:border-primary/50">
         <span class="flex items-center gap-1.5 text-xs text-muted"><UIcon name="i-lucide-timer" class="size-4" />Nicht abgerechnet</span>
         <span class="mt-1 block text-xl font-semibold tabular-nums text-highlighted sm:text-2xl">{{ quantity(erp.time.hoursMilli) }} Std.</span>
         <span class="text-xs text-muted">{{ erp.time.count === 1 ? '1 Eintrag' : `${erp.time.count} Einträge` }}</span>
@@ -162,7 +167,7 @@ const opsTiles = computed(() => {
       </section>
 
       <!-- Operations at a glance -->
-      <section class="overflow-hidden rounded-xl border border-default">
+      <section v-if="opsTiles.length > 0" class="overflow-hidden rounded-xl border border-default">
         <h2 class="flex items-center gap-2 border-b border-default px-4 py-3 font-semibold text-highlighted">
           <UIcon name="i-lucide-activity" class="size-[18px]" />Betrieb und Abläufe
         </h2>

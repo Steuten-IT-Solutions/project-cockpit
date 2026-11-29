@@ -5,7 +5,7 @@ import type { CompanySettings, GraphCertificateInfo, GraphSettings, MailboxSetti
 
 // Own company data, printed on every document and copied into each invoice when it
 // is finalized (later changes do not touch issued invoices). Also the logo, the e-mail
-// senders and texts, the mailbox for incoming invoices and Microsoft 365.
+// senders and texts, the mailbox for incoming invoices, Microsoft 365 and the users.
 useHead({ title: 'ERP-Einstellungen · Cockpit' })
 
 // One page with tabs instead of one long page. The tab is kept in the address (?tab=…),
@@ -15,7 +15,7 @@ const TABS = [
   { value: 'belege', label: 'E-Mail', icon: 'i-lucide-mail' },
   { value: 'postfach', label: 'Postfach', icon: 'i-lucide-inbox' },
   { value: 'microsoft', label: 'Microsoft 365', icon: 'i-lucide-cloud' },
-  { value: 'konto', label: 'Konto', icon: 'i-lucide-user' },
+  { value: 'benutzer', label: 'Benutzer', icon: 'i-lucide-users-round' },
 ]
 const view = useListState({ tab: 'firma' }, { tab: TABS.map(t => t.value) })
 const { data, refresh } = await useFetch<{ settings: CompanySettings | null, defaultMailText: string, defaultMailTextEn: string }>('/api/erp/settings')
@@ -129,13 +129,6 @@ async function testGraph() {
 }
 async function createCertificate() {
   if (await run('graph-cert', () => cockpitSend('POST', '/api/erp/graph/certificate')) !== null) await refreshGraph()
-}
-
-// The logged-in user's own first name, used by the greeting on the start page.
-const session = useCockpitSession()
-const account = reactive({ firstName: session.value?.user?.storedFirstName ?? '' })
-async function saveAccount() {
-  if (await run('account', () => cockpitSend('PUT', '/api/account', { ...account })) !== null) await refreshCockpitSession()
 }
 
 async function removeLogo() {
@@ -445,27 +438,7 @@ async function removeLogo() {
         </div>
       </UCard>
     </template>
-    <template v-if="view.tab === 'konto'">
-      <UCard id="konto">
-        <template #header>
-          <h2 class="font-semibold text-highlighted">
-            Dein Konto
-          </h2>
-        </template>
-        <form class="grid gap-3 sm:grid-cols-3" @submit.prevent="saveAccount">
-          <p class="text-xs text-muted sm:col-span-3">
-            Angemeldet als {{ session?.user?.username }}. Der Vorname erscheint in der Begrüßung auf der Startseite. Leer lassen nimmt den Anmeldenamen, wenn er wie ein Vorname aussieht.
-          </p>
-          <UFormField label="Vorname">
-            <UInput v-model="account.firstName" :maxlength="64" autocomplete="given-name" class="w-full" />
-          </UFormField>
-          <div class="sm:col-span-3">
-            <UButton type="submit" :loading="busy === 'account'">
-              Speichern
-            </UButton>
-          </div>
-        </form>
-      </UCard>
-    </template>
+    <!-- Users and roles; only super users get this page at all (shared/lib/access.ts). -->
+    <UserAdmin v-if="view.tab === 'benutzer'" />
   </div>
 </template>
