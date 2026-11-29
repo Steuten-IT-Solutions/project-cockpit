@@ -1,2 +1,35 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+
+/*
+ * The company's colours (see website/assets/site.css), as Tailwind palettes for Nuxt UI
+ * (app/app.config.ts picks them). "steel" is the light blue of the logo, #9fc3d6 is its 400,
+ * which Nuxt UI uses as the primary colour in dark mode; light mode uses the darker 500, so text
+ * keeps enough contrast on white. "ink" are the blue-grey neutrals of the website, its
+ * background #111618 is ink-900.
+ */
+@theme static {
+  --color-steel-50: #f3f8fa;
+  --color-steel-100: #e4eff4;
+  --color-steel-200: #cfe2ea;
+  --color-steel-300: #b3d1de;
+  --color-steel-400: #9fc3d6;
+  --color-steel-500: #3f7b99;
+  --color-steel-600: #346680;
+  --color-steel-700: #2c5468;
+  --color-steel-800: #264556;
+  --color-steel-900: #213a48;
+  --color-steel-950: #142530;
+
+  --color-ink-50: #f6f7f8;
+  --color-ink-100: #eef1f3;
+  --color-ink-200: #d9dee2;
+  --color-ink-300: #bcc4c9;
+  --color-ink-400: #a5adb2;
+  --color-ink-500: #6b757a;
+  --color-ink-600: #4a5459;
+  --color-ink-700: #2a3337;
+  --color-ink-800: #1b2225;
+  --color-ink-900: #111618;
+  --color-ink-950: #0b0f10;
+}

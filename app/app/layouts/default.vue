@@ -1,13 +1,36 @@
 <script setup lang="ts">
-// Frame of every page: a header with the navigation, the search and the logout button, then the page.
+import { activeNav, NAV_GROUPS, QUICK_ACTIONS, SETTINGS_ITEM } from '#shared/lib/navigation'
+
+// Frame of every page. Wide screens (from 1024 px, Tailwind "lg"): a sidebar with all areas on
+// the left and a top bar with the search. Phones and tablets: a slim top bar and a tab bar at
+// the bottom (Start, Rechnungen, "+", Suche, Mehr), where the thumb reaches it.
 const session = useCockpitSession()
+const route = useRoute()
+const searchOpen = useSearchWindow()
+const active = computed(() => activeNav(route.path))
 const busy = ref(false)
-const LINKS = [
-  { to: '/', label: 'Projekte' },
-  { to: '/alerts', label: 'Warnungen' },
-  { to: '/costs', label: 'Kosten' },
-  { to: '/erp', label: 'ERP' },
+const plusOpen = ref(false)
+
+// The counters; fetched again on every page change, so a paid invoice or a resolved alert
+// disappears from the sidebar without a reload.
+const { data: badges, refresh: refreshBadges } = useBadges()
+watch(() => route.path, () => {
+  if (session.value?.user) refreshBadges()
+})
+function badge(to: string): { count: number, alarm: boolean } | null {
+  const b = badges.value
+  if (to === '/erp/invoices' && b.overdueInvoices > 0) return { count: b.overdueInvoices, alarm: true }
+  if (to === '/erp/incoming' && b.mailWaiting > 0) return { count: b.mailWaiting, alarm: false }
+  if (to === '/alerts' && b.alerts > 0) return { count: b.alerts, alarm: true }
+  return null
+}
+
+// The tab bar; the middle "+" and "Suche" are buttons, not links.
+const TABS = [
+  { to: '/', label: 'Start', icon: 'i-lucide-house' },
+  { to: '/erp/invoices', label: 'Rechnungen', icon: 'i-lucide-receipt-text' },
 ]
+const moreActive = computed(() => route.path === '/more' || (active.value !== null && !TABS.some(t => t.to === active.value)))
 
 async function logout() {
   busy.value = true
@@ -24,31 +47,153 @@ async function logout() {
 
 <template>
   <div class="min-h-screen bg-default">
-    <header class="border-b border-default">
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3">
-        <NuxtLink to="/" class="font-semibold text-highlighted">
-          Cockpit
+    <template v-if="session?.user">
+      <!-- Sidebar, wide screens only -->
+      <aside class="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col gap-4 overflow-y-auto border-r border-default bg-elevated/30 px-3 py-4 lg:flex" aria-label="Hauptnavigation">
+        <NuxtLink to="/" class="flex items-center gap-3 px-2">
+          <img src="/logo-s.svg" alt="" width="36" height="36" class="size-9 rounded-lg bg-ink-200 p-1">
+          <span class="leading-tight">
+            <span class="block font-semibold text-highlighted">Steuten IT</span>
+            <span class="block text-xs text-muted">intern</span>
+          </span>
         </NuxtLink>
-        <nav v-if="session?.user" class="flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Hauptnavigation">
-          <NuxtLink v-for="link in LINKS" :key="link.to" :to="link.to" class="text-sm text-muted hover:text-highlighted" active-class="text-highlighted font-medium">
-            {{ link.label }}
-          </NuxtLink>
-          <GlobalSearch />
-          <UButton
-            color="neutral"
-            variant="outline"
-            size="sm"
-            icon="i-lucide-log-out"
-            :loading="busy"
-            @click="logout"
-          >
-            Abmelden
-          </UButton>
+        <nav class="flex flex-1 flex-col gap-4">
+          <div v-for="group in NAV_GROUPS" :key="group.label ?? 'start'" class="space-y-0.5">
+            <p v-if="group.label" class="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wider text-dimmed">
+              {{ group.label }}
+            </p>
+            <NuxtLink
+              v-for="item in group.items"
+              :key="item.to"
+              :to="item.to"
+              class="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition"
+              :class="active === item.to ? 'bg-elevated font-medium text-highlighted' : 'text-muted hover:bg-elevated/60 hover:text-highlighted'"
+              :aria-current="active === item.to ? 'page' : undefined"
+            >
+              <UIcon :name="item.icon" class="size-[18px] shrink-0" :class="active === item.to ? 'text-primary' : ''" />
+              <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+              <span
+                v-if="badge(item.to)"
+                class="rounded-full px-1.5 text-xs tabular-nums"
+                :class="badge(item.to)!.alarm ? 'bg-error/15 text-error' : 'bg-elevated text-muted'"
+              >{{ badge(item.to)!.count }}</span>
+            </NuxtLink>
+          </div>
+          <div class="mt-auto space-y-0.5">
+            <NuxtLink
+              :to="SETTINGS_ITEM.to"
+              class="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition"
+              :class="active === SETTINGS_ITEM.to ? 'bg-elevated font-medium text-highlighted' : 'text-muted hover:bg-elevated/60 hover:text-highlighted'"
+            >
+              <UIcon :name="SETTINGS_ITEM.icon" class="size-[18px] shrink-0" />{{ SETTINGS_ITEM.label }}
+            </NuxtLink>
+            <button type="button" class="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-muted transition hover:bg-elevated/60 hover:text-highlighted" :disabled="busy" @click="logout">
+              <UIcon name="i-lucide-log-out" class="size-[18px] shrink-0" />Abmelden
+            </button>
+          </div>
         </nav>
+      </aside>
+
+      <div class="lg:pl-60">
+        <!-- Top bar -->
+        <header class="sticky top-0 z-20 border-b border-default bg-default/90 backdrop-blur">
+          <div class="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
+            <NuxtLink to="/" class="flex items-center gap-2.5 lg:hidden">
+              <img src="/logo-s.svg" alt="" width="32" height="32" class="size-8 rounded-lg bg-ink-200 p-1">
+              <span class="font-semibold text-highlighted">Steuten IT</span>
+            </NuxtLink>
+            <div class="hidden max-w-xl flex-1 lg:block">
+              <SearchField />
+            </div>
+            <div class="ml-auto flex items-center gap-2">
+              <UButton
+                to="/alerts"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-bell"
+                :aria-label="badges.alerts > 0 ? `Warnungen: ${badges.alerts} offen` : 'Warnungen'"
+                class="relative"
+              >
+                <span v-if="badges.alerts > 0" class="absolute right-1.5 top-1.5 size-2 rounded-full bg-error" />
+              </UButton>
+            </div>
+          </div>
+        </header>
+
+        <main class="mx-auto max-w-6xl px-4 pb-28 pt-6 lg:pb-10">
+          <slot />
+        </main>
       </div>
-    </header>
-    <main class="mx-auto max-w-6xl px-4 py-6">
-      <slot />
-    </main>
+
+      <!-- Tab bar, phones and tablets -->
+      <nav class="fixed inset-x-0 bottom-0 z-30 border-t border-default bg-default/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" aria-label="Hauptnavigation">
+        <ul class="mx-auto grid max-w-md grid-cols-5 items-end px-2 pt-1.5 pb-2 text-[11px]">
+          <li v-for="tab in TABS" :key="tab.to">
+            <NuxtLink :to="tab.to" class="flex flex-col items-center gap-0.5 py-1" :class="active === tab.to ? 'font-semibold text-primary' : 'text-muted'" :aria-current="active === tab.to ? 'page' : undefined">
+              <span class="relative">
+                <UIcon :name="tab.icon" class="size-6" />
+                <span v-if="badge(tab.to)?.alarm" class="absolute -right-1 -top-0.5 size-2 rounded-full bg-error" />
+              </span>
+              {{ tab.label }}
+            </NuxtLink>
+          </li>
+          <li class="flex justify-center">
+            <UDrawer v-model:open="plusOpen" title="Neu anlegen" description="Was möchtest du erfassen?">
+              <button type="button" class="-mt-6 flex flex-col items-center gap-0.5 text-muted" aria-label="Neu anlegen">
+                <span class="grid size-12 place-items-center rounded-full bg-primary text-inverted shadow-lg">
+                  <UIcon name="i-lucide-plus" class="size-6" />
+                </span>
+                Neu
+              </button>
+              <template #body>
+                <div class="grid grid-cols-2 gap-3 pb-4">
+                  <NuxtLink
+                    v-for="a in QUICK_ACTIONS"
+                    :key="a.to"
+                    :to="a.to"
+                    class="flex flex-col gap-2 rounded-xl border border-default bg-elevated/40 p-4"
+                    @click="plusOpen = false"
+                  >
+                    <span class="grid size-10 place-items-center rounded-lg bg-primary/15 text-primary"><UIcon :name="a.icon" class="size-5" /></span>
+                    <span class="font-medium text-highlighted">{{ a.label }}</span>
+                    <span class="text-xs text-muted">{{ a.hint }}</span>
+                  </NuxtLink>
+                </div>
+              </template>
+            </UDrawer>
+          </li>
+          <li>
+            <button type="button" class="flex w-full flex-col items-center gap-0.5 py-1 text-muted" @click="searchOpen = true">
+              <UIcon name="i-lucide-search" class="size-6" />
+              Suche
+            </button>
+          </li>
+          <li>
+            <NuxtLink to="/more" class="flex flex-col items-center gap-0.5 py-1" :class="moreActive ? 'font-semibold text-primary' : 'text-muted'">
+              <span class="relative">
+                <UIcon name="i-lucide-layout-grid" class="size-6" />
+                <span v-if="badges.alerts > 0 || badges.mailWaiting > 0" class="absolute -right-1 -top-0.5 size-2 rounded-full" :class="badges.alerts > 0 ? 'bg-error' : 'bg-primary'" />
+              </span>
+              Mehr
+            </NuxtLink>
+          </li>
+        </ul>
+      </nav>
+
+      <GlobalSearch />
+    </template>
+
+    <!-- Not logged in (error pages): only the logo and the page -->
+    <template v-else>
+      <header class="border-b border-default">
+        <div class="mx-auto flex max-w-6xl items-center gap-2.5 px-4 py-3">
+          <img src="/logo-s.svg" alt="" width="32" height="32" class="size-8 rounded-lg bg-ink-200 p-1">
+          <span class="font-semibold text-highlighted">Steuten IT</span>
+        </div>
+      </header>
+      <main class="mx-auto max-w-6xl px-4 py-6">
+        <slot />
+      </main>
+    </template>
   </div>
 </template>

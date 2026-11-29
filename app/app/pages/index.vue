@@ -1,299 +1,179 @@
 <script setup lang="ts">
 import type { Dashboard } from '#shared/types/cockpit'
-import { ciBadge, siteUrl, vercelBadge } from '#shared/lib/projects'
-import { companyName, cronLabel, light, alertLabel, newerRelease, reportProblems, variantLabel } from '#shared/lib/status'
+import { euro, quantity, day } from '#shared/lib/erp'
+import { QUICK_ACTIONS } from '#shared/lib/navigation'
+import { attentionItems, greeting, type AttentionTone } from '#shared/lib/start'
+import { ciBadge } from '#shared/lib/projects'
 
-// The overview: projects from GitHub with CI, Vercel and installation state, the
-// release box, the company installations and the system status (PHP: templates/dashboard.php).
-useHead({ title: 'Übersicht · Cockpit' })
+// The start page: ERP and operations together. Quick actions, the key figures, everything that
+// needs attention today, and a tile per operations area (the former cockpit overview is now
+// /projects).
+useHead({ title: 'Start · Cockpit' })
 
-const route = useRoute()
-const flash = useFlash()
-const notice = useNotice()
-const { time, age } = useFormat()
-const showHidden = computed(() => route.query.all === '1')
-const { data, refresh } = await useFetch<Dashboard>('/api/dashboard', { query: { all: computed(() => (showHidden.value ? '1' : undefined)) } })
+interface Overview {
+  hasSettings: boolean
+  drafts: number
+  unpaid: { count: number, cents: number }
+  overdue: { count: number, cents: number }
+  incoming: { count: number, cents: number, dueSoon: number }
+  subscriptions: { id: number, name: string, customerName: string, nextDate: string }[]
+  time: { count: number, hoursMilli: number }
+  overdueList: { id: number, number: string | null, customerName: string, dueDate: string | null, openCents: number, reminderLevel: number }[]
+  today: string
+}
 
-const alertsByInstallation = computed(() => {
-  const map: Record<string, Dashboard['openAlerts']> = {}
-  for (const a of data.value?.openAlerts ?? []) {
-    if (a.installationId !== null) (map[a.installationId] ??= []).push(a)
-  }
-  return map
+const [{ data: erp }, { data: ops }, { data: badges }] = await Promise.all([
+  useFetch<Overview>('/api/erp/overview'),
+  useFetch<Dashboard>('/api/dashboard'),
+  useBadges(),
+])
+
+// Hour and date in the cockpit's time zone (Europe/Berlin), so the page rendered on the server
+// and the browser agree.
+const timeZone = useCockpitSession().value?.timezone ?? 'Europe/Berlin'
+const now = new Date()
+const hour = Number(new Intl.DateTimeFormat('de-DE', { hour: 'numeric', hour12: false, timeZone }).format(now)) % 24
+const dateText = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long', timeZone }).format(now)
+
+const attention = computed(() => (erp.value === undefined || erp.value === null)
+  ? []
+  : attentionItems({
+      hasSettings: erp.value.hasSettings,
+      drafts: erp.value.drafts,
+      incomingDueSoon: erp.value.incoming.dueSoon,
+      overdueList: erp.value.overdueList,
+      mailWaiting: badges.value.mailWaiting,
+      alerts: ops.value?.openAlerts ?? [],
+      projects: ops.value?.projects ?? [],
+    }))
+const SHOWN = 8
+const urgent = computed(() => attention.value.filter(i => i.tone === 'fail').length)
+
+const TONE_CLASS: Record<AttentionTone, string> = {
+  fail: 'bg-error/15 text-error',
+  warn: 'bg-warning/15 text-warning',
+  info: 'bg-primary/15 text-primary',
+}
+
+// One tile per operations area, with a short state line.
+const opsTiles = computed(() => {
+  const d = ops.value
+  const projects = d?.projects ?? []
+  const red = projects.filter(p => ciBadge(p.ciStatus, p.ciConclusion)[1] === 'fail').length
+  const installations = (d?.installations.length ?? 0) + (d?.reports.length ?? 0)
+  const alerting = new Set((d?.openAlerts ?? []).map(a => a.installationId).filter(id => id !== null)).size
+  const next = erp.value?.subscriptions[0]
+  return [
+    { to: '/projects', icon: 'i-lucide-folder-git-2', label: 'Projekte', state: projects.length === 0 ? 'noch keine Daten' : red > 0 ? `${projects.length} · ${red} mit roter CI` : `${projects.length} · CI grün`, alarm: red > 0 },
+    { to: '/projects#installationen', icon: 'i-lucide-server', label: 'Installationen', state: installations === 0 ? 'keine Meldungen' : alerting > 0 ? `${installations} · ${alerting} mit Warnung` : `${installations} · in Ordnung`, alarm: alerting > 0 },
+    { to: '/alerts', icon: 'i-lucide-triangle-alert', label: 'Warnungen', state: badges.value.alerts > 0 ? `${badges.value.alerts} offen` : 'keine offen', alarm: badges.value.alerts > 0 },
+    { to: '/costs', icon: 'i-lucide-wallet', label: 'Kosten', state: 'Ausgaben je Projekt', alarm: false },
+    { to: '/erp/subscriptions', icon: 'i-lucide-repeat', label: 'Wiederkehrend', state: next ? `nächste am ${day(next.nextDate)}` : 'keine aktiv', alarm: false },
+    { to: '/erp/time', icon: 'i-lucide-timer', label: 'Zeiten', state: erp.value && erp.value.time.count > 0 ? `${quantity(erp.value.time.hoursMilli)} Std. offen` : 'alles abgerechnet', alarm: false },
+  ]
 })
-const releaseAlerts = computed(() => (data.value?.openAlerts ?? []).filter(a => a.installationId === null))
-
-/** The installation badge of a project card: format 2 wins over format 1. */
-function installationBadge(projectId: number): { label: string, tone: 'ok' | 'fail' | 'warn' } | null {
-  const d = data.value!
-  const ids = d.installationsByRepo[projectId] ?? []
-  if (ids.length > 0) {
-    const red = ids.some(id => (alertsByInstallation.value[id] ?? []).length > 0)
-    return red ? { label: 'Installation: Warnung', tone: 'fail' } : { label: 'Installation ok', tone: 'ok' }
-  }
-  const reports = d.reportsByRepo[projectId] ?? []
-  if (reports.length > 0) {
-    const failing = reports.some(r => reportProblems(r, d.now).length > 0)
-    return failing ? { label: 'Installation: Problem', tone: 'warn' } : { label: 'Installation ok', tone: 'ok' }
-  }
-  return null
-}
-
-const EVENT_LABELS: Record<string, string> = {
-  login: 'Anmeldung',
-  login_recovery: 'Anmeldung mit Wiederherstellungscode',
-  login_failed: 'Falsches Passwort',
-  code_failed: 'Falscher Code',
-  login_throttled: 'Gesperrt wegen Fehlversuchen',
-  logout: 'Abmeldung',
-  setup: 'Konto eingerichtet',
-}
-
-const cronOk = computed(() => {
-  const c = data.value?.system.lastCron
-  if (!c) return false
-  const started = Date.parse(`${c.startedAt.replace(' ', 'T')}Z`) / 1000
-  return c.status === 'ok' && data.value!.now - started < 3600
-})
-
-const refreshing = ref(false)
-async function runJobs() {
-  refreshing.value = true
-  try {
-    const result = await cockpitPost<{ status: string, message: string }>('/api/refresh')
-    if (result.status === 'ok') notice.ok(result.message)
-    else notice.warn(result.message)
-    await refresh()
-  }
-  catch (e) {
-    notice.fail(e)
-  }
-  finally {
-    refreshing.value = false
-  }
-}
 </script>
 
 <template>
-  <div v-if="data" class="space-y-6">
-    <UAlert v-if="flash" color="warning" variant="subtle" :title="flash" />
-
-    <div class="flex flex-wrap items-center justify-between gap-3">
+  <div v-if="erp" class="space-y-6">
+    <div>
       <h1 class="text-2xl font-semibold text-highlighted">
-        Projekte
+        {{ greeting(hour) }}
       </h1>
-      <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-refresh-cw" :loading="refreshing" @click="runJobs">
-        Jetzt aktualisieren
-      </UButton>
+      <p class="text-sm text-muted">
+        {{ dateText }} · {{ urgent === 0 ? 'nichts Dringendes' : urgent === 1 ? '1 Sache braucht dich' : `${urgent} Dinge brauchen dich` }}
+      </p>
     </div>
 
-    <ReleasesBox />
+    <!-- On phones the search field sits right here; on wide screens it is in the top bar. -->
+    <div class="lg:hidden">
+      <SearchField large />
+    </div>
 
-    <UAlert
-      v-if="!data.githubConfigured"
-      color="info"
-      variant="subtle"
-      title="Die GitHub App ist noch nicht eingetragen (NUXT_GITHUB_CLIENT_ID). Projekte erscheinen danach beim nächsten Lauf der Hintergrundjobs."
-    />
-    <p v-else-if="data.projects === null || (data.projects.length === 0 && data.hiddenCount === 0)" class="text-muted">
-      Noch keine Projektdaten. Sie erscheinen nach dem nächsten Lauf der Hintergrundjobs (alle 15 Minuten).
-    </p>
-    <template v-else>
-      <p class="text-sm text-muted">
-        Stand: {{ time(data.lastSync) }} ·
-        <NuxtLink v-if="showHidden" to="/" class="text-primary hover:underline">Ausgeblendete verbergen</NuxtLink>
-        <NuxtLink v-else-if="data.hiddenCount > 0" :to="{ path: '/', query: { all: '1' } }" class="text-primary hover:underline">
-          {{ data.hiddenCount }} ausgeblendete anzeigen
-        </NuxtLink>
-        <span v-else>alle angezeigt</span>
-      </p>
-      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <UCard v-for="p in data.projects" :key="p.id" :class="p.hidden ? 'opacity-60' : ''">
-          <h2 class="font-semibold">
-            <NuxtLink :to="{ path: '/project', query: { id: p.id } }" class="text-highlighted hover:underline">
-              {{ p.name }}
-            </NuxtLink>
-          </h2>
-          <p class="text-sm text-muted">
-            {{ p.owner }}<template v-if="p.isPrivate"> · privat</template><template v-if="p.isArchived"> · archiviert</template><template v-if="p.isFork"> · Fork</template><template v-if="p.hidden"> · ausgeblendet</template>
-          </p>
-          <div class="my-3 flex flex-wrap gap-1.5">
-            <ToneBadge :label="ciBadge(p.ciStatus, p.ciConclusion)[0]" :tone="ciBadge(p.ciStatus, p.ciConclusion)[1]" :href="p.ciUrl" />
-            <ToneBadge
-              v-for="v in data.vercelByRepo[p.id] ?? []"
-              :key="v.id"
-              :label="vercelBadge(v.deployState)[0]"
-              :tone="vercelBadge(v.deployState)[1]"
-              :href="v.deployInspectorUrl"
-            />
-            <NuxtLink v-if="installationBadge(p.id)" to="#installationen" class="inline-flex">
-              <ToneBadge :label="installationBadge(p.id)!.label" :tone="installationBadge(p.id)!.tone" />
-            </NuxtLink>
-            <ToneBadge v-if="p.releaseTag !== null" :label="p.releaseTag" tone="neutral" />
-            <ToneBadge v-if="p.hasNote" label="Notiz" tone="neutral" />
-          </div>
-          <p class="text-sm text-muted">
-            {{ p.openIssues }} Issues · {{ p.openPrs }} PRs · Push {{ age(p.pushedAt, data.now) }}
-          </p>
-          <p v-if="p.syncError !== null" class="mt-1 text-xs text-error">
-            Abruf fehlgeschlagen: {{ p.syncError }}
-          </p>
-        </UCard>
-      </div>
-    </template>
+    <!-- Quick actions; on phones the "+" in the tab bar offers the same. -->
+    <div class="hidden gap-3 sm:grid sm:grid-cols-2 xl:grid-cols-4">
+      <NuxtLink
+        v-for="(a, index) in QUICK_ACTIONS"
+        :key="a.to"
+        :to="a.to"
+        class="flex items-center gap-3 rounded-xl border p-3.5 transition"
+        :class="index === 0 ? 'border-transparent bg-primary text-inverted hover:bg-primary/90' : 'border-default bg-elevated/40 hover:border-primary/50'"
+      >
+        <span class="grid size-10 shrink-0 place-items-center rounded-lg" :class="index === 0 ? 'bg-black/10' : 'bg-primary/15 text-primary'">
+          <UIcon :name="a.icon" class="size-5" />
+        </span>
+        <span class="min-w-0">
+          <span class="block font-semibold" :class="index === 0 ? '' : 'text-highlighted'">{{ a.label }}</span>
+          <span class="block text-xs opacity-75">{{ a.hint }}</span>
+        </span>
+      </NuxtLink>
+    </div>
 
-    <template v-if="data.vercelUnmatched.length > 0">
-      <h2 class="text-lg font-semibold text-highlighted">
-        Vercel ohne GitHub-Karte
-      </h2>
-      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <UCard v-for="v in data.vercelUnmatched" :key="v.id">
-          <h3 class="font-semibold text-highlighted">
-            {{ v.name }}
-          </h3>
-          <p class="text-sm text-muted">
-            {{ v.repoFullName !== null ? `${v.repoFullName} · für die GitHub App nicht freigegeben` : 'ohne Git-Verbindung' }}
-          </p>
-          <div class="my-3">
-            <ToneBadge :label="vercelBadge(v.deployState)[0]" :tone="vercelBadge(v.deployState)[1]" :href="v.deployInspectorUrl" />
-          </div>
-          <p class="text-sm text-muted">
-            Deployment {{ age(v.deployCreatedAt, data.now) }}<template v-if="v.productionDomain !== null">
-              · <ExternalLink :href="siteUrl(v.productionDomain)">{{ v.productionDomain }}</ExternalLink>
-            </template>
-          </p>
-        </UCard>
-      </div>
-    </template>
+    <!-- Key figures -->
+    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <NuxtLink to="/erp/invoices?filter=unpaid" class="rounded-xl border border-default p-3.5 transition hover:border-primary/50">
+        <span class="flex items-center gap-1.5 text-xs text-muted"><UIcon name="i-lucide-hourglass" class="size-4" />Offene Rechnungen</span>
+        <span class="mt-1 block text-xl font-semibold tabular-nums text-highlighted sm:text-2xl">{{ euro(erp.unpaid.cents) }}</span>
+        <span class="text-xs text-muted">{{ erp.unpaid.count === 1 ? '1 Rechnung' : `${erp.unpaid.count} Rechnungen` }}</span>
+      </NuxtLink>
+      <NuxtLink to="/erp/invoices?filter=overdue" class="rounded-xl border border-default p-3.5 transition hover:border-primary/50">
+        <span class="flex items-center gap-1.5 text-xs text-muted"><UIcon name="i-lucide-alarm-clock" class="size-4" :class="erp.overdue.count > 0 ? 'text-error' : ''" />Überfällig</span>
+        <span class="mt-1 block text-xl font-semibold tabular-nums sm:text-2xl" :class="erp.overdue.count > 0 ? 'text-error' : 'text-highlighted'">{{ euro(erp.overdue.cents) }}</span>
+        <span class="text-xs text-muted">{{ erp.overdue.count === 1 ? '1 Rechnung' : `${erp.overdue.count} Rechnungen` }}</span>
+      </NuxtLink>
+      <NuxtLink to="/erp/incoming" class="rounded-xl border border-default p-3.5 transition hover:border-primary/50">
+        <span class="flex items-center gap-1.5 text-xs text-muted"><UIcon name="i-lucide-inbox" class="size-4" />Eingang offen</span>
+        <span class="mt-1 block text-xl font-semibold tabular-nums text-highlighted sm:text-2xl">{{ euro(erp.incoming.cents) }}</span>
+        <span class="text-xs text-muted">{{ erp.incoming.count }} offen<span v-if="erp.incoming.dueSoon > 0">, {{ erp.incoming.dueSoon }} bald fällig</span></span>
+      </NuxtLink>
+      <NuxtLink to="/erp/time" class="rounded-xl border border-default p-3.5 transition hover:border-primary/50">
+        <span class="flex items-center gap-1.5 text-xs text-muted"><UIcon name="i-lucide-timer" class="size-4" />Nicht abgerechnet</span>
+        <span class="mt-1 block text-xl font-semibold tabular-nums text-highlighted sm:text-2xl">{{ quantity(erp.time.hoursMilli) }} Std.</span>
+        <span class="text-xs text-muted">{{ erp.time.count === 1 ? '1 Eintrag' : `${erp.time.count} Einträge` }}</span>
+      </NuxtLink>
+    </div>
 
-    <template v-if="data.statusReceiver || data.reports.length > 0 || data.installations.length > 0">
-      <h2 id="installationen" class="text-lg font-semibold text-highlighted">
-        Kompanie-Installationen
-      </h2>
-      <p v-for="a in releaseAlerts" :key="a.id" class="text-sm text-error">
-        <NuxtLink to="/alerts" class="hover:underline">{{ a.detail }}</NuxtLink>
-      </p>
-      <p v-if="data.installations.length === 0 && data.reports.length === 0" class="text-sm text-muted">
-        Noch keine Meldungen. Installationen melden sich stündlich, sobald ein Admin unter <em>Einstellungen → Updates</em> zugestimmt hat.
-      </p>
-      <div v-if="data.installations.length > 0" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <UCard v-for="i in data.installations" :key="i.id">
-          <h3 class="font-semibold">
-            <NuxtLink :to="{ path: '/installation', query: { id: i.id } }" class="text-highlighted hover:underline">
-              {{ companyName(i.kompanie) }}
-            </NuxtLink>
-          </h3>
-          <p class="text-sm text-muted">
-            {{ variantLabel(i.variant) }} · Version {{ i.version }} · PHP {{ i.php }} / {{ i.dbDriver }}
-          </p>
-          <div class="my-3 flex flex-wrap gap-1.5">
-            <ToneBadge v-if="light(i, (alertsByInstallation[i.id] ?? []).length > 0) === 'ok'" label="in Ordnung" tone="ok" />
-            <ToneBadge v-else-if="light(i, (alertsByInstallation[i.id] ?? []).length > 0) === 'warn'" label="Hinweise" tone="warn" />
-            <ToneBadge v-else-if="light(i, (alertsByInstallation[i.id] ?? []).length > 0) === 'maintenance'" label="in Wartung" tone="neutral" />
-            <ToneBadge v-for="a in alertsByInstallation[i.id] ?? []" :key="a.id" :label="alertLabel(a.alertKey)" tone="fail" />
-            <ToneBadge
-              v-if="newerRelease(i.version, data.releaseByRepo[i.kompanie.toLowerCase()])"
-              :label="`${newerRelease(i.version, data.releaseByRepo[i.kompanie.toLowerCase()])} veröffentlicht`"
-              tone="neutral"
-            />
-          </div>
-          <p class="text-sm text-muted">
-            Lebenszeichen {{ age(i.lastHeartbeat ?? i.lastSeen, data.now) }} · {{ cronLabel(i.cronKind) }}
-          </p>
-        </UCard>
-      </div>
-      <template v-if="data.reports.length > 0">
-        <p class="text-sm text-muted">
-          Ältere Installationen (Format 1, täglich, nicht signiert – nur ein Hinweis):
+    <div class="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
+      <!-- Needs attention -->
+      <section class="overflow-hidden rounded-xl border border-default">
+        <h2 class="flex items-center gap-2 border-b border-default px-4 py-3 font-semibold text-highlighted">
+          <UIcon name="i-lucide-bell-ring" class="size-[18px]" />Braucht Aufmerksamkeit
+        </h2>
+        <p v-if="attention.length === 0" class="flex items-center gap-3 px-4 py-6 text-sm text-muted">
+          <span class="grid size-9 place-items-center rounded-lg bg-success/15 text-success"><UIcon name="i-lucide-check" class="size-5" /></span>
+          Alles erledigt. Keine überfälligen Rechnungen, keine Warnungen.
         </p>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <UCard v-for="r in data.reports" :key="`${r.kompanie}|${r.variant}`">
-            <h3 class="font-semibold text-highlighted">
-              <NuxtLink
-                v-if="data.reportProject[`${r.kompanie}|${r.variant}`] !== undefined"
-                :to="{ path: '/project', query: { id: data.reportProject[`${r.kompanie}|${r.variant}`] } }"
-                class="hover:underline"
-              >
-                {{ companyName(r.kompanie) }}
-              </NuxtLink>
-              <template v-else>
-                {{ companyName(r.kompanie) }}
-              </template>
-            </h3>
-            <p class="text-sm text-muted">
-              {{ variantLabel(r.variant) }} · Version {{ r.version }} · PHP {{ r.php }} / {{ r.dbDriver }}
-            </p>
-            <div class="my-3 flex flex-wrap gap-1.5">
-              <ToneBadge v-if="reportProblems(r, data.now).length === 0" label="in Ordnung" tone="ok" />
-              <ToneBadge v-for="problem in reportProblems(r, data.now)" :key="problem" :label="problem" tone="warn" />
-              <ToneBadge
-                v-if="newerRelease(r.version, data.releaseByRepo[r.kompanie.toLowerCase()])"
-                :label="`${newerRelease(r.version, data.releaseByRepo[r.kompanie.toLowerCase()])} veröffentlicht`"
-                tone="neutral"
-              />
-            </div>
-            <p class="text-sm text-muted">
-              Meldung {{ age(r.receivedAt, data.now) }}<template v-if="r.updateAt !== null">
-                · Update {{ age(r.updateAt, data.now) }}
-              </template>
-            </p>
-          </UCard>
-        </div>
-      </template>
-    </template>
-
-    <h2 class="text-lg font-semibold text-highlighted">
-      System
-    </h2>
-    <div class="grid gap-4 lg:grid-cols-2">
-      <UCard>
-        <template #header>
-          <h3 class="font-semibold text-highlighted">
-            Systemstatus
-          </h3>
-        </template>
-        <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-          <dt class="text-muted">
-            Laufzeit
-          </dt>
-          <dd>{{ data.system.runtime }}</dd>
-          <dt class="text-muted">
-            Datenbank-Schema
-          </dt>
-          <dd>{{ data.system.schemaVersion ?? 'nicht migriert' }}</dd>
-          <dt class="text-muted">
-            Letzter Lauf der Hintergrundjobs
-          </dt>
-          <dd>
-            <ToneBadge v-if="data.system.lastCron === null" label="noch keiner" tone="warn" />
-            <template v-else>
-              <ToneBadge :label="data.system.lastCron.status" :tone="cronOk ? 'ok' : 'warn'" />
-              {{ time(data.system.lastCron.startedAt) }} · {{ data.system.lastCron.phpVersion }} ({{ data.system.lastCron.phpSapi }})
-              <small v-if="data.system.lastCron.message" class="block text-muted">{{ data.system.lastCron.message }}</small>
-            </template>
-          </dd>
-          <dt class="text-muted">
-            Wiederherstellungscodes
-          </dt>
-          <dd><ToneBadge :label="`${data.system.recoveryLeft} übrig`" :tone="data.system.recoveryLeft >= 3 ? 'ok' : 'warn'" /></dd>
-        </dl>
-      </UCard>
-      <UCard>
-        <template #header>
-          <h3 class="font-semibold text-highlighted">
-            Letzte Anmeldeereignisse
-          </h3>
-        </template>
-        <p v-if="data.system.events.length === 0" class="text-sm text-muted">
-          Keine Einträge.
-        </p>
-        <ul v-else class="divide-y divide-default text-sm">
-          <li v-for="(e, n) in data.system.events" :key="n" class="flex justify-between gap-4 py-1.5">
-            <span>{{ EVENT_LABELS[e.event] ?? e.event }}</span>
-            <time class="text-muted">{{ time(e.createdAt) }}</time>
+        <ul v-else class="divide-y divide-default">
+          <li v-for="item in attention.slice(0, SHOWN)" :key="item.key">
+            <NuxtLink :to="item.to" class="flex items-center gap-3 px-4 py-2.5 transition hover:bg-elevated/50">
+              <span class="grid size-9 shrink-0 place-items-center rounded-lg" :class="TONE_CLASS[item.tone]"><UIcon :name="item.icon" class="size-[18px]" /></span>
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-sm font-medium text-highlighted">{{ item.title }}</span>
+                <span class="block truncate text-xs text-muted">{{ item.detail }}</span>
+              </span>
+              <span v-if="item.value" class="whitespace-nowrap text-sm font-semibold tabular-nums">{{ item.value }}</span>
+              <UIcon v-else name="i-lucide-chevron-right" class="size-4 text-dimmed" />
+            </NuxtLink>
           </li>
         </ul>
-      </UCard>
+        <p v-if="attention.length > SHOWN" class="border-t border-default px-4 py-2 text-xs text-muted">
+          und {{ attention.length - SHOWN }} weitere
+        </p>
+      </section>
+
+      <!-- Operations at a glance -->
+      <section class="overflow-hidden rounded-xl border border-default">
+        <h2 class="flex items-center gap-2 border-b border-default px-4 py-3 font-semibold text-highlighted">
+          <UIcon name="i-lucide-activity" class="size-[18px]" />Betrieb und Abläufe
+        </h2>
+        <div class="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3">
+          <NuxtLink v-for="t in opsTiles" :key="t.to" :to="t.to" class="flex flex-col gap-1.5 rounded-lg bg-elevated/50 p-3 transition hover:bg-elevated">
+            <span class="grid size-9 place-items-center rounded-lg" :class="t.alarm ? 'bg-error/15 text-error' : 'bg-primary/15 text-primary'"><UIcon :name="t.icon" class="size-[18px]" /></span>
+            <span class="text-sm font-medium text-highlighted">{{ t.label }}</span>
+            <span class="text-xs text-muted">{{ t.state }}</span>
+          </NuxtLink>
+        </div>
+      </section>
     </div>
   </div>
 </template>

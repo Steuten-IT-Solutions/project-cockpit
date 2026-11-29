@@ -1,0 +1,72 @@
+// The navigation of the whole app: the sidebar on wide screens, the "Mehr" page with tiles and
+// the tab bar on phones all read these lists, so a new page is added in one place only.
+// The ERP is the main application; the former cockpit (projects, installations, alerts, costs)
+// is the group "Betrieb".
+
+export interface NavItem {
+  to: string
+  label: string
+  /** A Lucide icon, written as Nuxt UI expects it: "i-lucide-<name>". */
+  icon: string
+  /** Detail pages that belong to this item, e.g. /erp/invoice to "Rechnungen". */
+  also?: string[]
+}
+
+export interface NavGroup {
+  /** Heading above the group; null for the first group (only "Start"). */
+  label: string | null
+  items: NavItem[]
+}
+
+export const NAV_GROUPS: NavGroup[] = [
+  { label: null, items: [{ to: '/', label: 'Start', icon: 'i-lucide-house', also: ['/erp'] }] },
+  {
+    label: 'Verkauf',
+    items: [
+      { to: '/erp/invoices', label: 'Rechnungen', icon: 'i-lucide-receipt-text', also: ['/erp/invoice'] },
+      { to: '/erp/sales', label: 'Angebote & Aufträge', icon: 'i-lucide-file-pen-line', also: ['/erp/sales-document'] },
+      { to: '/erp/subscriptions', label: 'Wiederkehrend', icon: 'i-lucide-repeat' },
+      { to: '/erp/customers', label: 'Kunden', icon: 'i-lucide-users' },
+      { to: '/erp/articles', label: 'Artikel', icon: 'i-lucide-package' },
+    ],
+  },
+  {
+    label: 'Einkauf & Zeit',
+    items: [
+      { to: '/erp/incoming', label: 'Eingangsrechnungen', icon: 'i-lucide-inbox', also: ['/erp/incoming-invoice'] },
+      { to: '/erp/time', label: 'Zeiten', icon: 'i-lucide-timer' },
+      { to: '/erp/reports', label: 'Auswertung', icon: 'i-lucide-chart-column' },
+    ],
+  },
+  {
+    label: 'Betrieb',
+    items: [
+      { to: '/projects', label: 'Projekte', icon: 'i-lucide-folder-git-2', also: ['/project', '/installation'] },
+      { to: '/alerts', label: 'Warnungen', icon: 'i-lucide-triangle-alert' },
+      { to: '/costs', label: 'Kosten', icon: 'i-lucide-wallet' },
+    ],
+  },
+]
+
+/** Shown at the foot of the sidebar and as the last tiles of "Mehr". */
+export const SETTINGS_ITEM: NavItem = { to: '/erp/settings', label: 'Einstellungen', icon: 'i-lucide-settings' }
+
+/** The things one creates most often: the "+" in the tab bar and the tiles on the start page. */
+export const QUICK_ACTIONS: (NavItem & { hint: string })[] = [
+  { to: '/erp/invoice?id=new', label: 'Neue Rechnung', hint: 'Entwurf anlegen', icon: 'i-lucide-receipt-text' },
+  { to: '/erp/sales-document?id=new&kind=quote', label: 'Angebot', hint: 'für einen Kunden', icon: 'i-lucide-file-pen-line' },
+  { to: '/erp/time', label: 'Zeit erfassen', hint: 'auf ein Projekt', icon: 'i-lucide-timer' },
+  { to: '/erp/incoming#erfassen', label: 'Beleg erfassen', hint: 'Foto oder PDF', icon: 'i-lucide-camera' },
+]
+
+/**
+ * The item a path belongs to, for the highlight in the sidebar and the tab bar: the item itself
+ * or one of its detail pages ("also"). Query and hash do not count.
+ */
+export function activeNav(path: string, items: NavItem[] = NAV_GROUPS.flatMap(g => g.items).concat(SETTINGS_ITEM)): string | null {
+  const clean = path.split(/[?#]/)[0]!.replace(/(.)\/$/, '$1')
+  for (const item of items) {
+    if (item.to === clean || (item.also ?? []).includes(clean)) return item.to
+  }
+  return null
+}

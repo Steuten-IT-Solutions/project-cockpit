@@ -187,7 +187,6 @@ const state = computed(() => INVOICE_STATES[invoice.value?.state ?? 'draft']!)
 
 <template>
   <div v-if="data" class="space-y-4">
-    <ErpNav />
     <NuxtLink to="/erp/invoices" class="text-sm text-muted hover:underline">
       ← Alle Rechnungen
     </NuxtLink>

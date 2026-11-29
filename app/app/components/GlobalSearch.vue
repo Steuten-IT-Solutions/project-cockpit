@@ -2,11 +2,12 @@
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import { SEARCH_GROUPS, SEARCH_PAGES, searchPages, type SearchHit, type SearchKind } from '#shared/lib/search'
 
-// The global search: a button in the header that opens a search window (also with Ctrl+K,
-// ⌘K on a Mac, or "/"). Pages and settings are found in the browser at once; records
-// (customers, invoices, incoming invoices …) come from /api/erp/search a moment after typing
-// stops, so not every keystroke asks the server.
-const open = ref(false)
+// The global search window. It is placed once in the layout; SearchField (top bar, start page)
+// and the "Suche" tab on phones open it, and so do Ctrl+K (⌘K on a Mac) and "/". Pages and
+// settings are found in the browser at once; records (customers, invoices, incoming
+// invoices …) come from /api/erp/search a moment after typing stops, so not every keystroke
+// asks the server.
+const open = useSearchWindow()
 const term = ref('')
 const records = ref<SearchHit[]>([])
 const loading = ref(false)
@@ -99,11 +100,6 @@ const groups = computed((): CommandPaletteGroup<CommandPaletteItem>[] => {
 
 <template>
   <UModal v-model:open="open" title="Suchen" description="Belege, Kunden, Seiten und Einstellungen im Cockpit" :ui="{ content: 'sm:max-w-2xl' }">
-    <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-search" aria-label="Suchen (Strg+K)">
-      <span class="hidden sm:inline">Suchen</span>
-      <UKbd value="meta" class="hidden sm:inline-flex" />
-      <UKbd value="K" class="hidden sm:inline-flex" />
-    </UButton>
     <template #content>
       <UCommandPalette
         v-model:search-term="term"

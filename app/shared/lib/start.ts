@@ -1,0 +1,88 @@
+import { day, euro, REMINDER_LEVELS } from './erp'
+import { ciBadge } from './projects'
+import { alertLabel, companyName } from './status'
+
+// The start page's list "Braucht Aufmerksamkeit": invoices, mailbox, alerts and red CI in one
+// list, most urgent first. Pure, so it is unit tested; the page only draws the result.
+
+export type AttentionTone = 'fail' | 'warn' | 'info'
+
+export interface AttentionItem {
+  key: string
+  icon: string
+  tone: AttentionTone
+  title: string
+  detail: string
+  /** Shown on the right, e.g. an amount; empty for none. */
+  value: string
+  to: string
+}
+
+export interface AttentionInput {
+  hasSettings: boolean
+  drafts: number
+  incomingDueSoon: number
+  overdueList: { id: number, number: string | null, customerName: string, dueDate: string | null, openCents: number, reminderLevel: number }[]
+  mailWaiting: number
+  alerts: { id: number, kompanie: string, alertKey: string }[]
+  projects: { id: number, name: string, ciStatus: string | null, ciConclusion: string | null }[]
+}
+
+const ORDER: Record<AttentionTone, number> = { fail: 0, warn: 1, info: 2 }
+
+export function attentionItems(input: AttentionInput): AttentionItem[] {
+  const items: AttentionItem[] = []
+  if (!input.hasSettings) {
+    items.push({ key: 'settings', icon: 'i-lucide-building-2', tone: 'warn', title: 'Firmendaten fehlen', detail: 'Sie stehen auf jeder Rechnung', value: '', to: '/erp/settings' })
+  }
+  for (const i of input.overdueList) {
+    const reminder = REMINDER_LEVELS[i.reminderLevel]
+    items.push({
+      key: `invoice-${i.id}`,
+      icon: 'i-lucide-alarm-clock',
+      tone: 'fail',
+      title: `${i.number ?? 'Rechnung'} · ${i.customerName}`,
+      detail: `fällig seit ${day(i.dueDate)}${reminder !== undefined ? ` · ${reminder}` : ''}`,
+      value: euro(i.openCents),
+      to: `/erp/invoice?id=${i.id}`,
+    })
+  }
+  for (const a of input.alerts) {
+    items.push({ key: `alert-${a.id}`, icon: 'i-lucide-triangle-alert', tone: 'fail', title: companyName(a.kompanie), detail: alertLabel(a.alertKey), value: '', to: '/alerts' })
+  }
+  for (const p of input.projects) {
+    if (ciBadge(p.ciStatus, p.ciConclusion)[1] === 'fail') {
+      items.push({ key: `ci-${p.id}`, icon: 'i-lucide-git-branch', tone: 'fail', title: p.name, detail: 'CI rot', value: '', to: `/project?id=${p.id}` })
+    }
+  }
+  if (input.mailWaiting > 0) {
+    items.push({
+      key: 'mailbox', icon: 'i-lucide-inbox', tone: 'warn',
+      title: input.mailWaiting === 1 ? '1 Beleg im Postfach' : `${input.mailWaiting} Belege im Postfach`,
+      detail: 'warten auf Erfassung', value: '', to: '/erp/incoming',
+    })
+  }
+  if (input.incomingDueSoon > 0) {
+    items.push({
+      key: 'incoming-due', icon: 'i-lucide-calendar-clock', tone: 'warn',
+      title: input.incomingDueSoon === 1 ? '1 Eingangsrechnung bald fällig' : `${input.incomingDueSoon} Eingangsrechnungen bald fällig`,
+      detail: 'in den nächsten 7 Tagen', value: '', to: '/erp/incoming',
+    })
+  }
+  if (input.drafts > 0) {
+    items.push({
+      key: 'drafts', icon: 'i-lucide-file-pen-line', tone: 'info',
+      title: input.drafts === 1 ? '1 Rechnungsentwurf' : `${input.drafts} Rechnungsentwürfe`,
+      detail: 'warten aufs Festschreiben', value: '', to: '/erp/invoices?filter=draft',
+    })
+  }
+  // Stable sort: within a tone the order above stays (invoices before alerts before CI).
+  return items.sort((a, b) => ORDER[a.tone] - ORDER[b.tone])
+}
+
+/** "Guten Morgen" … "Guten Abend" for an hour of the day (0–23). */
+export function greeting(hour: number): string {
+  if (hour >= 5 && hour < 11) return 'Guten Morgen'
+  if (hour >= 11 && hour < 18) return 'Guten Tag'
+  return 'Guten Abend'
+}

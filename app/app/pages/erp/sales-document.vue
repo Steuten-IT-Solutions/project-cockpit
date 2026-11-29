@@ -106,7 +106,6 @@ const statusLabel = computed(() => (kind.value === 'quote' ? QUOTE_STATES : ORDE
 
 <template>
   <div v-if="data" class="space-y-4">
-    <ErpNav />
     <NuxtLink to="/erp/sales" class="text-sm text-muted hover:underline">
       ← Angebote & Aufträge
     </NuxtLink>
