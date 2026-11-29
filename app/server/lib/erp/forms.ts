@@ -1,6 +1,6 @@
 import { parseAmount } from '#shared/lib/costs'
 import type { ProjectShare } from '#shared/types/erp'
-import { cleanText, CURRENCIES, CUSTOMER_KINDS, INCOMING_CATEGORIES, isEmail, isoDate, isValidIban, isVatId, MAIL_SENDERS, type MailSenderField, parsePercent, parseQuantity, SUBSCRIPTION_INTERVALS, euroParts, UNITS, VAT_RATES } from '#shared/lib/erp'
+import { cleanText, CURRENCIES, CUSTOMER_KINDS, INCOMING_CATEGORIES, isEmail, isoDate, isValidIban, isVatId, MAIL_SENDERS, MAIL_TEXTS, type MailSenderField, type MailTextField, parsePercent, parseQuantity, SUBSCRIPTION_INTERVALS, euroParts, UNITS, VAT_RATES } from '#shared/lib/erp'
 
 // Validation of the ERP's forms. Each function takes the request body and returns the
 // clean values or a German message for the user. Pure, unit tested.
@@ -73,7 +73,7 @@ export function catalogFromBody(body: Body, smallBusiness: boolean): CatalogInpu
   return { name, description: cleanText(field(body, 'description'), 500, true), unit, unitPriceCents, vatRate }
 }
 
-export interface SettingsInput extends Record<MailSenderField, string | null> {
+export interface SettingsInput extends Record<MailSenderField | MailTextField, string | null> {
   name: string, contactName: string | null, street: string, postcode: string, city: string, country: string
   email: string | null, phone: string | null, website: string | null, taxNumber: string | null, vatId: string | null
   iban: string, bic: string | null, bankName: string | null, smallBusiness: boolean, paymentDays: number
@@ -115,6 +115,7 @@ export function settingsFromBody(body: Body): SettingsInput | string {
     email, phone: optional(body, 'phone', 50), website: optional(body, 'website', 190), taxNumber, vatId, iban, bic,
     bankName: optional(body, 'bankName', 100), smallBusiness: field(body, 'smallBusiness') === true, paymentDays,
     exemptionReason: optional(body, 'exemptionReason', 255), mailFrom, ...senders, mailText: cleanText(field(body, 'mailText'), 2000, true),
+    ...Object.fromEntries(MAIL_TEXTS.map(t => [t.field, cleanText(field(body, t.field), 2000, true)])) as Record<MailTextField, string | null>,
   }
 }
 

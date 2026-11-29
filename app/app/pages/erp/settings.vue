@@ -1,11 +1,21 @@
 <script setup lang="ts">
-import { day, MAIL_SENDERS } from '#shared/lib/erp'
+import { day, MAIL_SENDERS, MAIL_TEXTS } from '#shared/lib/erp'
 import type { CompanySettings, GraphCertificateInfo, GraphSettings, MailboxSettings } from '#shared/types/erp'
 
 // Own company data, printed on every document and copied into each invoice when it
-// is finalized (later changes do not touch issued invoices). Also the logo and the
-// e-mail sender and text.
+// is finalized (later changes do not touch issued invoices). Also the logo, the e-mail
+// senders and texts, the mailbox for incoming invoices and Microsoft 365.
 useHead({ title: 'ERP-Einstellungen · Cockpit' })
+
+// One page with tabs instead of one long page. The tab is kept in the address (?tab=…),
+// so a reload or a link (e.g. from the search) opens the same tab.
+const TABS = [
+  { value: 'firma', label: 'Firma', icon: 'i-lucide-building-2' },
+  { value: 'belege', label: 'E-Mail', icon: 'i-lucide-mail' },
+  { value: 'postfach', label: 'Postfach', icon: 'i-lucide-inbox' },
+  { value: 'microsoft', label: 'Microsoft 365', icon: 'i-lucide-cloud' },
+]
+const view = useListState({ tab: 'firma' }, { tab: TABS.map(t => t.value) })
 const { data, refresh } = await useFetch<{ settings: CompanySettings | null, defaultMailText: string }>('/api/erp/settings')
 const { busy, run } = useAction()
 
@@ -13,7 +23,7 @@ const form = reactive({
   name: '', contactName: '', street: '', postcode: '', city: '', country: 'DE', email: '', phone: '', website: '',
   taxNumber: '', vatId: '', iban: '', bic: '', bankName: '', smallBusiness: true, paymentDays: '14',
   exemptionReason: '', mailFrom: '', mailFromInvoice: '', mailFromCancellation: '', mailFromReminder: '', mailFromQuote: '',
-  mailFromOrder: '', mailText: '',
+  mailFromOrder: '', mailText: '', mailTextInvoice: '', mailTextCancellation: '', mailTextQuote: '', mailTextOrder: '',
 })
 function fill() {
   const s = data.value?.settings
@@ -122,9 +132,14 @@ async function removeLogo() {
     <h1 class="text-2xl font-semibold text-highlighted">
       Einstellungen
     </h1>
+    <!-- Only the tab bar; the panels below are shown by the chosen tab. On a phone the bar
+         scrolls sideways instead of squeezing the labels. -->
+    <UTabs v-model="view.tab" :items="TABS" :content="false" variant="link" :ui="{ list: 'overflow-x-auto', trigger: 'shrink-0', leadingIcon: 'hidden sm:inline-flex' }" />
     <UAlert v-if="error" color="error" variant="subtle" :title="error" role="alert" />
-    <form class="grid gap-4 lg:grid-cols-2" @submit.prevent="save">
-      <UCard>
+
+    <!-- Company data, senders and texts are one record, saved together from either tab. -->
+    <form v-if="view.tab === 'firma'" class="grid gap-4 lg:grid-cols-2" @submit.prevent="save">
+      <UCard id="firma-daten">
         <template #header>
           <h2 class="font-semibold text-highlighted">
             Firma
@@ -162,7 +177,7 @@ async function removeLogo() {
         </div>
       </UCard>
 
-      <UCard>
+      <UCard id="firma-steuern">
         <template #header>
           <h2 class="font-semibold text-highlighted">
             Steuern und Bank
@@ -201,35 +216,14 @@ async function removeLogo() {
         </div>
       </UCard>
 
-      <UCard>
-        <template #header>
-          <h2 class="font-semibold text-highlighted">
-            E-Mail-Versand
-          </h2>
-        </template>
-        <div class="space-y-3">
-          <UFormField label="Absender" help="Muss ein Postfach auf deinem Mailserver sein, z. B. Steuten IT Solutions <rechnung@steuten-it-solutions.de>.">
-            <UInput v-model="form.mailFrom" :maxlength="190" class="w-full" />
-          </UFormField>
-          <!-- Optional own sender per kind of document; empty uses the general sender above. -->
-          <fieldset class="space-y-3">
-            <legend class="text-sm font-medium text-highlighted">
-              Eigener Absender je Beleg
-            </legend>
-            <p class="text-xs text-muted">
-              Leer lassen, dann gilt der Absender oben. Nimm nur Adressen, die dein Mailserver für den Versand erlaubt, sonst landen die Mails im Spam.
-            </p>
-            <UFormField v-for="sender in MAIL_SENDERS" :key="sender.kind" :label="sender.label" hint="optional">
-              <UInput v-model="form[sender.field]" :maxlength="190" :placeholder="form.mailFrom || 'Name <adresse@…>'" class="w-full" />
-            </UFormField>
-          </fieldset>
-          <UFormField label="Text der E-Mail" help="Platzhalter: {dokument}, {nummer}, {betrag}, {faellig}, {absender}">
-            <UTextarea v-model="form.mailText" :rows="7" :maxlength="2000" autoresize class="w-full" />
-          </UFormField>
-        </div>
-      </UCard>
-
-      <UCard>
+      <div class="lg:col-span-2">
+        <UButton type="submit" :loading="busy === 'save'">
+          Speichern
+        </UButton>
+      </div>
+    </form>
+    <div v-if="view.tab === 'firma'" class="grid gap-4 lg:grid-cols-2">
+      <UCard id="firma-logo" class="lg:col-span-2">
         <template #header>
           <h2 class="font-semibold text-highlighted">
             Logo
@@ -257,6 +251,62 @@ async function removeLogo() {
           </p>
         </div>
       </UCard>
+    </div>
+
+    <form v-if="view.tab === 'belege'" class="grid gap-4 lg:grid-cols-2" @submit.prevent="save">
+      <UCard id="belege-absender">
+        <template #header>
+          <h2 class="font-semibold text-highlighted">
+            Absender
+          </h2>
+        </template>
+        <div class="space-y-3">
+          <UFormField label="Absender" help="Muss ein Postfach auf deinem Mailserver bzw. bei Microsoft 365 sein, z. B. Steuten IT Solutions <rechnung@steuten-it-solutions.de>.">
+            <UInput v-model="form.mailFrom" :maxlength="190" class="w-full" />
+          </UFormField>
+          <!-- Optional own sender per kind of document; empty uses the general sender above. -->
+          <fieldset class="space-y-3">
+            <legend class="text-sm font-medium text-highlighted">
+              Eigener Absender je Beleg
+            </legend>
+            <p class="text-xs text-muted">
+              Leer lassen, dann gilt der Absender oben. Nimm nur Adressen, die dein Mailserver für den Versand erlaubt, sonst landen die Mails im Spam.
+            </p>
+            <UFormField v-for="sender in MAIL_SENDERS" :key="sender.kind" :label="sender.label" hint="optional">
+              <UInput v-model="form[sender.field]" :maxlength="190" :placeholder="form.mailFrom || 'Name <adresse@…>'" class="w-full" />
+            </UFormField>
+          </fieldset>
+        </div>
+      </UCard>
+
+      <UCard id="belege-texte">
+        <template #header>
+          <h2 class="font-semibold text-highlighted">
+            Text der E-Mails
+          </h2>
+        </template>
+        <div class="space-y-3">
+          <p class="text-xs text-muted">
+            Platzhalter: {unser_dokument} (passend zur Belegart, z. B. „unsere Rechnung“, „unser Angebot“), {dokument}, {nummer}, {betrag}, {faellig} (Fälligkeit bzw. „gültig bis“ beim Angebot), {absender}.
+          </p>
+          <UFormField label="Standardtext" help="Gilt für alle Belege ohne eigenen Text.">
+            <UTextarea v-model="form.mailText" :rows="7" :maxlength="2000" autoresize class="w-full" />
+          </UFormField>
+          <!-- Optional own text per kind of document; empty uses the standard text above.
+               Reminders are missing: their text is written from the overdue invoice. -->
+          <fieldset class="space-y-3">
+            <legend class="text-sm font-medium text-highlighted">
+              Eigener Text je Beleg
+            </legend>
+            <p class="text-xs text-muted">
+              Leer lassen, dann gilt der Standardtext. Zahlungserinnerungen und Mahnungen haben einen eigenen, festen Text.
+            </p>
+            <UFormField v-for="text in MAIL_TEXTS" :key="text.kind" :label="text.label" hint="optional">
+              <UTextarea v-model="form[text.field]" :rows="3" :maxlength="2000" autoresize placeholder="Standardtext" class="w-full" />
+            </UFormField>
+          </fieldset>
+        </div>
+      </UCard>
 
       <div class="lg:col-span-2">
         <UButton type="submit" :loading="busy === 'save'">
@@ -265,106 +315,110 @@ async function removeLogo() {
       </div>
     </form>
 
-    <UCard>
-      <template #header>
-        <h2 class="font-semibold text-highlighted">
-          Postfach für Eingangsrechnungen
-        </h2>
-      </template>
-      <form class="grid gap-3 sm:grid-cols-3" @submit.prevent="saveMailbox">
-        <p class="text-xs text-muted sm:col-span-3">
-          Das Cockpit ruft dieses Postfach alle 15 Minuten ab. E-Rechnungen werden sofort erfasst, andere PDFs und Fotos landen unter Eingangsrechnungen → „Aus dem Postfach“. Die E-Mails werden danach in den Ordner „Verarbeitet“ verschoben, nie gelöscht. Benutzer leer lassen schaltet den Abruf aus.
-        </p>
-        <UFormField label="Mailserver">
-          <UInput v-model="mailboxForm.host" :maxlength="190" class="w-full" />
-        </UFormField>
-        <UFormField label="Benutzer (E-Mail-Adresse)">
-          <UInput v-model="mailboxForm.user" type="email" :maxlength="190" placeholder="eingangsrechnung@…" class="w-full" />
-        </UFormField>
-        <UFormField label="Passwort" :hint="mailbox?.hasPassword ? 'gespeichert, leer lassen zum Behalten' : undefined">
-          <UInput v-model="mailboxForm.password" type="password" autocomplete="new-password" class="w-full" />
-        </UFormField>
-        <div class="flex flex-wrap gap-2 sm:col-span-3">
-          <UButton type="submit" :loading="busy === 'mailbox'" :disabled="!data.settings">
-            Postfach speichern
-          </UButton>
-          <UButton v-if="mailbox?.user" color="neutral" variant="outline" icon="i-lucide-mail" :loading="busy === 'mailbox-fetch'" @click="fetchMailbox">
-            Jetzt abrufen
-          </UButton>
-        </div>
-      </form>
-    </UCard>
-
-    <UCard v-if="graph">
-      <template #header>
-        <h2 class="font-semibold text-highlighted">
-          Microsoft 365
-        </h2>
-      </template>
-      <div class="space-y-4">
-        <p class="text-xs text-muted">
-          Das Cockpit meldet sich mit einem eigenen Zertifikat bei Microsoft an (App-Registrierung in Entra, ohne Passwort). Damit holt es die Eingangsrechnungen aus dem Postfach und verschickt Rechnungen, Mahnungen, Angebote und Warnungen. Solange die Schalter aus sind, bleibt es bei IMAP und dem Mailserver auf dem Server.
-        </p>
-        <div>
-          <p class="mb-2 text-sm font-medium">
-            Zertifikat
+    <template v-if="view.tab === 'postfach'">
+      <UCard id="postfach">
+        <template #header>
+          <h2 class="font-semibold text-highlighted">
+            Postfach für Eingangsrechnungen
+          </h2>
+        </template>
+        <form class="grid gap-3 sm:grid-cols-3" @submit.prevent="saveMailbox">
+          <p class="text-xs text-muted sm:col-span-3">
+            Das Cockpit ruft dieses Postfach alle 15 Minuten ab. E-Rechnungen werden sofort erfasst, andere PDFs und Fotos landen unter Eingangsrechnungen → „Aus dem Postfach“. Die E-Mails werden danach in den Ordner „Verarbeitet“ verschoben, nie gelöscht. Benutzer leer lassen schaltet den Abruf aus.
           </p>
-          <p v-if="graph.certificates.length === 0" class="text-sm text-muted">
-            Noch keins. Erzeuge eins, lade es herunter und dann in der App-Registrierung unter „Zertifikate & Geheimnisse“ hoch.
-          </p>
-          <ul v-else class="divide-y divide-default">
-            <li v-for="c in graph.certificates" :key="c.id" class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-              <div class="min-w-0">
-                <p class="truncate font-mono text-xs">
-                  {{ c.thumbprint }}
-                </p>
-                <p class="text-xs text-muted">
-                  gültig bis {{ day(c.notAfter.slice(0, 10)) }}<span v-if="c.lastUsedAt"> · zuletzt benutzt {{ day(c.lastUsedAt.slice(0, 10)) }}</span>
-                </p>
-              </div>
-              <div class="flex items-center gap-2">
-                <UBadge :color="CERT_STATUS[c.status].color" variant="subtle" :label="CERT_STATUS[c.status].label" />
-                <UButton :to="`/api/erp/graph/certificate/${c.id}`" external size="xs" color="neutral" variant="outline" icon="i-lucide-download">
-                  .cer
-                </UButton>
-              </div>
-            </li>
-          </ul>
-          <p class="mt-2 text-xs text-muted">
-            Das Cockpit erneuert das Zertifikat 30 Tage vor Ablauf selbst und entfernt das alte bei Microsoft. Ein neu erzeugtes Zertifikat wird aktiv, sobald die Anmeldung damit klappt.
-          </p>
-          <UButton class="mt-2" size="xs" color="neutral" variant="outline" icon="i-lucide-key-round" :loading="busy === 'graph-cert'" @click="createCertificate">
-            Neues Zertifikat erzeugen
-          </UButton>
-        </div>
-        <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="saveGraph">
-          <UFormField label="Mandanten-ID (Verzeichnis-ID)">
-            <UInput v-model="graphForm.tenantId" :maxlength="36" placeholder="00000000-0000-0000-0000-000000000000" class="w-full font-mono" />
+          <UFormField label="Mailserver">
+            <UInput v-model="mailboxForm.host" :maxlength="190" class="w-full" />
           </UFormField>
-          <UFormField label="Anwendungs-ID (Client-ID)">
-            <UInput v-model="graphForm.clientId" :maxlength="36" class="w-full font-mono" />
+          <UFormField label="Benutzer (E-Mail-Adresse)">
+            <UInput v-model="mailboxForm.user" type="email" :maxlength="190" placeholder="eingangsrechnung@…" class="w-full" />
           </UFormField>
-          <UFormField label="Objekt-ID der App-Registrierung" help="Unter „App-Registrierungen“, nicht unter „Unternehmensanwendungen“. Nötig für die Erneuerung des Zertifikats.">
-            <UInput v-model="graphForm.appObjectId" :maxlength="36" class="w-full font-mono" />
+          <UFormField label="Passwort" :hint="mailbox?.hasPassword ? 'gespeichert, leer lassen zum Behalten' : undefined">
+            <UInput v-model="mailboxForm.password" type="password" autocomplete="new-password" class="w-full" />
           </UFormField>
-          <UFormField label="Postfach für Eingangsrechnungen">
-            <UInput v-model="graphForm.mailbox" type="email" :maxlength="190" class="w-full" />
-          </UFormField>
-          <USwitch v-model="graphForm.fetchEnabled" label="Eingangsrechnungen über Microsoft 365 abrufen (statt IMAP)" class="sm:col-span-2" />
-          <USwitch v-model="graphForm.sendEnabled" label="E-Mails über Microsoft 365 senden (statt über den Mailserver auf dem Server)" class="sm:col-span-2" />
-          <p class="text-xs text-muted sm:col-span-2">
-            Jeder Absender (z. B. rechnung@, noreply@) muss ein Postfach bei Microsoft sein, das die App benutzen darf.
-          </p>
-          <div class="flex flex-wrap gap-2 sm:col-span-2">
-            <UButton type="submit" :loading="busy === 'graph'">
-              Speichern
+          <div class="flex flex-wrap gap-2 sm:col-span-3">
+            <UButton type="submit" :loading="busy === 'mailbox'" :disabled="!data.settings">
+              Postfach speichern
             </UButton>
-            <UButton color="neutral" variant="outline" icon="i-lucide-plug" :loading="busy === 'graph-test'" @click="testGraph">
-              Verbindung testen
+            <UButton v-if="mailbox?.user" color="neutral" variant="outline" icon="i-lucide-mail" :loading="busy === 'mailbox-fetch'" @click="fetchMailbox">
+              Jetzt abrufen
             </UButton>
           </div>
         </form>
-      </div>
-    </UCard>
+      </UCard>
+    </template>
+
+    <template v-if="view.tab === 'microsoft' && graph">
+      <UCard id="microsoft365">
+        <template #header>
+          <h2 class="font-semibold text-highlighted">
+            Microsoft 365
+          </h2>
+        </template>
+        <div class="space-y-4">
+          <p class="text-xs text-muted">
+            Das Cockpit meldet sich mit einem eigenen Zertifikat bei Microsoft an (App-Registrierung in Entra, ohne Passwort). Damit holt es die Eingangsrechnungen aus dem Postfach und verschickt Rechnungen, Mahnungen, Angebote und Warnungen. Solange die Schalter aus sind, bleibt es bei IMAP und dem Mailserver auf dem Server.
+          </p>
+          <div>
+            <p class="mb-2 text-sm font-medium">
+              Zertifikat
+            </p>
+            <p v-if="graph.certificates.length === 0" class="text-sm text-muted">
+              Noch keins. Erzeuge eins, lade es herunter und dann in der App-Registrierung unter „Zertifikate & Geheimnisse“ hoch.
+            </p>
+            <ul v-else class="divide-y divide-default">
+              <li v-for="c in graph.certificates" :key="c.id" class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                <div class="min-w-0">
+                  <p class="truncate font-mono text-xs">
+                    {{ c.thumbprint }}
+                  </p>
+                  <p class="text-xs text-muted">
+                    gültig bis {{ day(c.notAfter.slice(0, 10)) }}<span v-if="c.lastUsedAt"> · zuletzt benutzt {{ day(c.lastUsedAt.slice(0, 10)) }}</span>
+                  </p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <UBadge :color="CERT_STATUS[c.status].color" variant="subtle" :label="CERT_STATUS[c.status].label" />
+                  <UButton :to="`/api/erp/graph/certificate/${c.id}`" external size="xs" color="neutral" variant="outline" icon="i-lucide-download">
+                    .cer
+                  </UButton>
+                </div>
+              </li>
+            </ul>
+            <p class="mt-2 text-xs text-muted">
+              Das Cockpit erneuert das Zertifikat 30 Tage vor Ablauf selbst und entfernt das alte bei Microsoft. Ein neu erzeugtes Zertifikat wird aktiv, sobald die Anmeldung damit klappt.
+            </p>
+            <UButton class="mt-2" size="xs" color="neutral" variant="outline" icon="i-lucide-key-round" :loading="busy === 'graph-cert'" @click="createCertificate">
+              Neues Zertifikat erzeugen
+            </UButton>
+          </div>
+          <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="saveGraph">
+            <UFormField label="Mandanten-ID (Verzeichnis-ID)">
+              <UInput v-model="graphForm.tenantId" :maxlength="36" placeholder="00000000-0000-0000-0000-000000000000" class="w-full font-mono" />
+            </UFormField>
+            <UFormField label="Anwendungs-ID (Client-ID)">
+              <UInput v-model="graphForm.clientId" :maxlength="36" class="w-full font-mono" />
+            </UFormField>
+            <UFormField label="Objekt-ID der App-Registrierung" help="Unter „App-Registrierungen“, nicht unter „Unternehmensanwendungen“. Nötig für die Erneuerung des Zertifikats.">
+              <UInput v-model="graphForm.appObjectId" :maxlength="36" class="w-full font-mono" />
+            </UFormField>
+            <UFormField label="Postfach für Eingangsrechnungen">
+              <UInput v-model="graphForm.mailbox" type="email" :maxlength="190" class="w-full" />
+            </UFormField>
+            <USwitch v-model="graphForm.fetchEnabled" label="Eingangsrechnungen über Microsoft 365 abrufen (statt IMAP)" class="sm:col-span-2" />
+            <USwitch v-model="graphForm.sendEnabled" label="E-Mails über Microsoft 365 senden (statt über den Mailserver auf dem Server)" class="sm:col-span-2" />
+            <p class="text-xs text-muted sm:col-span-2">
+              Jeder Absender (z. B. rechnung@, noreply@) muss ein Postfach bei Microsoft sein, das die App benutzen darf.
+            </p>
+            <div class="flex flex-wrap gap-2 sm:col-span-2">
+              <UButton type="submit" :loading="busy === 'graph'">
+                Speichern
+              </UButton>
+              <UButton color="neutral" variant="outline" icon="i-lucide-plug" :loading="busy === 'graph-test'" @click="testGraph">
+                Verbindung testen
+              </UButton>
+            </div>
+          </form>
+        </div>
+      </UCard>
+    </template>
   </div>
 </template>

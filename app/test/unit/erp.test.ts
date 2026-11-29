@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   addDays, addMonths, csvAmount, equalShares, splitCents, csvRow, daysBetween, documentNumber, euro, invoiceState, isoDate, isValidIban, lineDiscount, lineFromForm, lineNet, openAmount, parsePercent, percentText,
-  linesFromForm, mailText, parseQuantity, senderFor, period, priceText, quantity, reminderText, totals,
+  linesFromForm, mailText, ourDocument, textFor, parseQuantity, senderFor, period, priceText, quantity, reminderText, totals,
 } from '../../shared/lib/erp'
 import { nextReminder } from '../../server/lib/erp/dunning'
 import { chainHash, correctionProblem, finalizeProblem } from '../../server/lib/erp/invoices'
@@ -161,6 +161,21 @@ describe('texts', () => {
     expect(mailText('{dokument} {nummer} über {betrag}, fällig {faellig}. {absender} {unbekannt}', {
       document: 'Rechnung', number: 'R-2026-0001', grossCents: 13500, dueDate: '2026-12-10', sender: 'Christian',
     })).toBe('Rechnung R-2026-0001 über 135,00 €, fällig 10.12.2026. Christian {unbekannt}')
+  })
+
+  it('uses the own text of a kind of document, else the general text', () => {
+    const settings = { mailText: 'Allgemein', mailTextInvoice: 'Rechnungstext', mailTextCancellation: null, mailTextQuote: null, mailTextOrder: null }
+    expect(textFor(settings, 'invoice')).toBe('Rechnungstext')
+    expect(textFor(settings, 'quote')).toBe('Allgemein')
+    expect(textFor({ ...settings, mailText: null }, 'order')).toBeNull()
+    expect(textFor(null, 'invoice')).toBeNull()
+  })
+
+  it('names each kind of document with the right possessive', () => {
+    const values = { number: 'X-1', grossCents: 100, dueDate: null, sender: 'C' }
+    expect(mailText(null, { ...values, document: 'Rechnung' })).toContain('anbei erhalten Sie unsere Rechnung X-1 über')
+    expect(mailText(null, { ...values, document: 'Angebot' })).toContain('anbei erhalten Sie unser Angebot X-1 über')
+    for (const document of ['Stornorechnung', 'Rechnungskorrektur', 'Auftragsbestätigung']) expect(ourDocument(document)).toBe(`unsere ${document}`)
   })
 
   it('writes reminders with amount, deadline and account', () => {
