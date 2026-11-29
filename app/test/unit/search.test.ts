@@ -88,7 +88,7 @@ describe('searching the records', () => {
 
 describe('searching pages and settings', () => {
   it('finds settings by words that are not in their title', () => {
-    expect(searchPages('iban')[0]).toMatchObject({ kind: 'setting', title: 'Bankverbindung', to: '/erp/settings?tab=firma#firma-daten' })
+    expect(searchPages('iban')[0]).toMatchObject({ kind: 'setting', title: 'Bankverbindung', to: '/erp/settings?tab=firma#firma-steuern' })
     expect(searchPages('kleinunternehmer')[0]?.title).toBe('Kleinunternehmerregelung')
     expect(searchPages('zertifikat')[0]?.to).toBe('/erp/settings?tab=microsoft#microsoft365')
     expect(searchPages('neue rechnung')[0]?.to).toBe('/erp/invoice?id=new')
