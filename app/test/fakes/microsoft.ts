@@ -4,7 +4,7 @@ import { createHash, randomUUID, verify, X509Certificate } from 'node:crypto'
 // signed tokens like Microsoft does (signature by a registered certificate, audience,
 // issuer), so the tests prove the cockpit's JWTs, not just that some request was made.
 
-interface Message { id: string, folder: string, mime: Buffer }
+interface Message { id: string, folder: string, mime: Buffer, isRead?: boolean }
 
 export interface FakeMicrosoft {
   fetch: typeof fetch
@@ -118,6 +118,13 @@ export function fakeMicrosoft(mailbox: string, senders: string[]): FakeMicrosoft
     if (raw !== null) {
       const message = fake.messages.find(m => m.id === raw[1])
       return message === undefined ? json(404, { error: { code: 'ErrorItemNotFound', message: 'Not found.' } }) : new Response(new Uint8Array(message.mime), { status: 200, headers: { 'Content-Length': String(message.mime.length) } })
+    }
+    const update = /^\/messages\/([^/]+)$/.exec(rest)
+    if (update !== null && method === 'PATCH') {
+      const message = fake.messages.find(m => m.id === update[1])
+      if (message === undefined) return json(404, { error: { code: 'ErrorItemNotFound', message: 'Not found.' } })
+      Object.assign(message, JSON.parse(body) as { isRead?: boolean })
+      return json(200, { id: message.id })
     }
     const move = /^\/messages\/([^/]+)\/move$/.exec(rest)
     if (move !== null && method === 'POST') {

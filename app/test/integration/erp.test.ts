@@ -200,6 +200,7 @@ describe('ERP', () => {
       [13, mail('Hallo', [])],
     ])
     const moved: [number, string][] = []
+    const seen: number[] = []
     const created: string[] = []
     const fake = {
       connect: async () => {},
@@ -208,6 +209,7 @@ describe('ERP', () => {
       getMailboxLock: async () => ({ release: () => {} }),
       search: async () => [...messages.keys()],
       fetchOne: async (uid: string) => ({ source: messages.get(Number(uid)), size: messages.get(Number(uid))!.length }),
+      messageFlagsAdd: async (uid: string, flags: string[]) => { if (flags.includes('\\Seen')) seen.push(Number(uid)) },
       messageMove: async (uid: string, folder: string) => { moved.push([Number(uid), folder]) },
       logout: async () => {},
       close: () => {},
@@ -218,6 +220,7 @@ describe('ERP', () => {
       const result = await fetchMailbox({ host: 'x', user: 'y', password: 'z' }, pool, engine, '2026-11-27 08:05:00', () => fake)
       expect(result).toEqual({ messages: 3, booked: 1, waiting: 1, ignored: 0 })
       expect(moved).toEqual([[11, 'Verarbeitet'], [12, 'Verarbeitet'], [13, 'Ohne Rechnung']])
+      expect(seen).toEqual([11, 12, 13])
       // The same file again (e.g. forwarded twice) is not taken twice.
       moved.length = 0
       expect(await fetchMailbox({ host: 'x', user: 'y', password: 'z' }, pool, engine, '2026-11-27 08:20:00', () => fake)).toEqual({ messages: 3, booked: 0, waiting: 0, ignored: 2 })
