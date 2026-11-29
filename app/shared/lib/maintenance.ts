@@ -61,9 +61,9 @@ function months(n: number): string {
 /** What the app shows its admins, for the preview in the ERP (the app has its own texts). */
 export function appText(state: ContractState): string {
   if (state.renewal !== null) {
-    return `Die Wartung verlängert sich am ${day(state.renewal.date)} um ${months(state.renewal.months)} für ${euro(state.renewal.amountCents)}.`
+    return `Der Wartungsvertrag verlängert sich am ${day(state.renewal.date)} um ${months(state.renewal.months)} für ${euro(state.renewal.amountCents)}.`
   }
-  return `Die Wartung läuft am ${day(state.until)} aus.`
+  return `Der Wartungsvertrag läuft am ${day(state.until)} aus.`
 }
 
 /** The repository name as the template's scripts/wartung.php compares it: without owner, lower case. */

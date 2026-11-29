@@ -15,8 +15,8 @@ describe('maintenance contracts', () => {
   it('runs until the day before the next invoice and renews for the amount of the lines', () => {
     const state = contractState(yearly)
     expect(state).toEqual({ until: '2026-12-31', renewal: { date: '2027-01-01', months: 12, amountCents: 12000 } })
-    expect(appText(state)).toBe(`Die Wartung verlängert sich am 01.01.2027 um 12 Monate für ${euro(12000)}.`)
-    expect(appText(contractState({ ...yearly, intervalMonths: 1 }))).toBe(`Die Wartung verlängert sich am 01.01.2027 um 1 Monat für ${euro(12000)}.`)
+    expect(appText(state)).toBe(`Der Wartungsvertrag verlängert sich am 01.01.2027 um 12 Monate für ${euro(12000)}.`)
+    expect(appText(contractState({ ...yearly, intervalMonths: 1 }))).toBe(`Der Wartungsvertrag verlängert sich am 01.01.2027 um 1 Monat für ${euro(12000)}.`)
     // Gross: with VAT the app shows what the company pays.
     expect(contractState({ ...yearly, lines: [{ ...yearly.lines[0]!, vatRate: 19 }] }).renewal?.amountCents).toBe(14280)
   })
@@ -24,7 +24,7 @@ describe('maintenance contracts', () => {
   it('ends when renewal is off, paused or past the end date', () => {
     for (const s of [{ ...yearly, renews: false }, { ...yearly, active: false }, { ...yearly, endDate: '2026-12-01' }]) {
       expect(renews(s)).toBe(false)
-      expect(appText(contractState(s))).toBe('Die Wartung läuft am 31.12.2026 aus.')
+      expect(appText(contractState(s))).toBe('Der Wartungsvertrag läuft am 31.12.2026 aus.')
     }
     // The end date is the last start of a period: a period starting on it is still billed.
     expect(renews({ ...yearly, endDate: '2027-01-01' })).toBe(true)
