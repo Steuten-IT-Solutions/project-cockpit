@@ -240,7 +240,8 @@ h1, h2, h3 { line-height: 1.15; letter-spacing: -0.025em; }
   .actions .button { flex: 0 0 auto; padding-inline: 24px; font-size: 1rem; }
 }
 
-/* Two phones with real screenshots of our apps, gently floating. */
+/* Two phones with real screenshots of our apps, gently floating. They link to the apps;
+   assets/phones.js lets visitors drag them and bring one to the front. */
 .hero-phones { position: relative; height: 360px; perspective: 1400px; }
 
 .phone {
@@ -251,7 +252,14 @@ h1, h2, h3 { line-height: 1.15; letter-spacing: -0.025em; }
   background: linear-gradient(145deg, #3a4246, #15191b);
   box-shadow: 0 0 0 1px rgb(255 255 255 / 14%), 0 40px 80px rgb(0 0 0 / 55%), inset 0 1px 0 rgb(255 255 255 / 20%);
 }
-.phone img { display: block; border-radius: 27px; }
+.phone img { display: block; border-radius: 27px; pointer-events: none; user-select: none; }
+/* Touch: a horizontal swipe drags a phone, a vertical one still scrolls the page. */
+.phone { cursor: grab; touch-action: pan-y; -webkit-user-drag: none; -webkit-tap-highlight-color: transparent; transition: box-shadow 0.3s var(--ease), opacity 0.3s; }
+.phone:hover { box-shadow: 0 0 0 1px rgb(255 255 255 / 30%), 0 40px 80px rgb(0 0 0 / 55%), inset 0 1px 0 rgb(255 255 255 / 20%); }
+.phone:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; z-index: 20; }
+.phone.is-dragging { cursor: grabbing; }
+.phone.is-front { opacity: 1; }
+.phone.is-behind { opacity: 0.85; }
 
 .phone-front { left: 50%; top: 10px; transform: translateX(-20%) rotateY(-14deg) rotateZ(3deg); animation: float 8s ease-in-out infinite; z-index: 2; }
 .phone-back { left: 50%; top: 40px; transform: translateX(-85%) rotateY(14deg) rotateZ(-5deg) scale(0.9); animation: float-back 9s ease-in-out infinite; opacity: 0.85; }

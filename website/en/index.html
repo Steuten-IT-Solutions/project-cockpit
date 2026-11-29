@@ -11,6 +11,7 @@
   <link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/">
   <link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/">
   <link rel="stylesheet" href="/assets/site.css">
+  <script src="/assets/phones.js" defer></script>
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 </head>
 <body class="home">
@@ -49,9 +50,11 @@
             <a class="button button-ghost" href="#projects">See projects</a>
           </div>
         </div>
-        <div class="hero-phones" aria-hidden="true">
-          <div class="phone phone-back"><img src="/assets/projects/en/garden.webp" alt="" width="540" height="1169"></div>
-          <div class="phone phone-front"><img src="/assets/projects/en/marine.webp" alt="" width="540" height="1169"></div>
+        <!-- Links to the apps shown. assets/phones.js lets visitors drag them around and bring one
+             to the front; without it they are plain links. -->
+        <div class="hero-phones" title="Drag the apps to move them, tap to open">
+          <a class="phone phone-back" href="https://my-garden-planner.app" aria-label="Open Garden Planner"><img src="/assets/projects/en/garden.webp" alt="" width="540" height="1169" draggable="false"></a>
+          <a class="phone phone-front" href="https://marinekompanie-lank.de/app" aria-label="Open the Marinekompanie Lank app"><img src="/assets/projects/en/marine.webp" alt="" width="540" height="1169" draggable="false"></a>
         </div>
       </div>
     </section>

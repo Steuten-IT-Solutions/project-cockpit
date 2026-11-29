@@ -118,8 +118,9 @@ the new Nuxt cockpit; see `app/README.md`, "Deployment" and "Cutover checklist".
 ## Company website
 
 `website/` is the company website for `www.steuten-it-solutions.de` (the apex redirects to www):
-plain HTML and one stylesheet, no scripts, no cookies, nothing loaded from other hosts, plus a
-contact form (see below). Pages are
+plain HTML, one stylesheet and one small script (`assets/phones.js`: the phones in the hero can
+be dragged and brought to the front; without it they are plain links), no cookies, nothing loaded
+from other hosts, plus a contact form (see below). Pages are
 folders with an `index.html` (`/impressum/`, `/datenschutz/`); `404.html` is the error page.
 The site is German and English: the English pages mirror the German ones under `/en/`
 (`/en/imprint/`, `/en/privacy/`, `/en/contact/thanks/`, `/en/contact/error/`). Each pair links to the
@@ -127,7 +128,8 @@ other with a language switch in the header and `<link rel="alternate" hreflang>`
 English legal pages say that the German texts are binding. Change both languages in the same pull
 request. The English form sends `lang=en`, so the contact route redirects to the English result pages.
 The design (dark, anthracite like the logo) is defined by the variables at the top of
-`website/assets/site.css`; all motion is CSS only and off for visitors who prefer reduced motion.
+`website/assets/site.css`; the decorative motion is CSS only and off for visitors who prefer reduced
+motion. The CSP (`cockpit-setup website`) allows scripts from this host only (`script-src 'self'`).
 
 - **Check:** `bin/check-website.sh` (CI job `website`) fails on open placeholders
   (`{{OFFEN: …}}`), inline scripts or styles, resources loaded from other hosts (links to
