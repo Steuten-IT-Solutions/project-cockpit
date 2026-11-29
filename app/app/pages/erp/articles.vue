@@ -23,6 +23,9 @@ function edit(c: CatalogItem) {
   error.value = null
 }
 
+// The global search links here with ?edit=<id>.
+useEditFromQuery(() => data.value?.catalog, edit)
+
 function reset() {
   Object.assign(form, empty())
   editId.value = null

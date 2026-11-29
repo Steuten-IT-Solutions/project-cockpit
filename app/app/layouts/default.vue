@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Frame of every page: a header with the user and the logout button, then the page.
+// Frame of every page: a header with the navigation, the search and the logout button, then the page.
 const session = useCockpitSession()
 const busy = ref(false)
 const LINKS = [
@@ -33,6 +33,7 @@ async function logout() {
           <NuxtLink v-for="link in LINKS" :key="link.to" :to="link.to" class="text-sm text-muted hover:text-highlighted" active-class="text-highlighted font-medium">
             {{ link.label }}
           </NuxtLink>
+          <GlobalSearch />
           <UButton
             color="neutral"
             variant="outline"

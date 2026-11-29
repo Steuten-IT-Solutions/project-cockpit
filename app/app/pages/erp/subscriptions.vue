@@ -35,6 +35,9 @@ function edit(s: Subscription) {
   error.value = null
   document.getElementById('subscription-form')?.scrollIntoView({ behavior: 'smooth' })
 }
+// The global search links here with ?edit=<id>.
+useEditFromQuery(() => data.value?.subscriptions, edit)
+
 function reset() {
   Object.assign(form, empty())
   editId.value = null

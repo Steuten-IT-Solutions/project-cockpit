@@ -29,6 +29,9 @@ function edit(c: Customer) {
   document.getElementById('customer-form')?.scrollIntoView({ behavior: 'smooth' })
 }
 
+// The global search links here with ?edit=<id>.
+useEditFromQuery(() => data.value?.customers, edit)
+
 function reset() {
   Object.assign(form, empty())
   editId.value = null
