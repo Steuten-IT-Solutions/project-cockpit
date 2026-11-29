@@ -1136,7 +1136,14 @@ journal_setup() {
     grep -qxF "$journal $ARCHIVE_ADDRESS" /etc/postfix/virtual \
         || echo "$journal $ARCHIVE_ADDRESS" >> /etc/postfix/virtual
     echo "$journal journal_clients" > /etc/postfix/journal_rcpt
-    echo '!/\.outbound\.protection\.outlook\.com$/ REJECT Journal reports only from Microsoft 365' \
+    # check_client_access looks up the client hostname AND, separately, the client IP address.
+    # The address never ends in outlook.com, so it must be skipped (DUNNO), or the negated
+    # pattern would reject Microsoft's own servers. Without a verified hostname Postfix looks
+    # up "unknown", which is rejected.
+    printf '%s\n' \
+        '/^[0-9.]+$/ DUNNO' \
+        '/:/ DUNNO' \
+        '!/\.outbound\.protection\.outlook\.com$/ REJECT Journal reports only from Microsoft 365' \
         > /etc/postfix/journal_clients
 }
 
