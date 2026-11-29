@@ -1,5 +1,5 @@
 import { addDays } from '#shared/lib/erp'
-import { search } from '#shared/lib/search'
+import { limitByGroup, search } from '#shared/lib/search'
 import { IncomingRepository } from '../../lib/erp/incoming'
 import { InvoiceRepository } from '../../lib/erp/invoices'
 import { SalesRepository } from '../../lib/erp/sales'
@@ -22,5 +22,6 @@ export default defineEventHandler(async (event) => {
     new TimeRepository(erp.pool).list(addDays(erp.today(), -365)), erp.master.projects(), documentTexts(erp.pool),
   ])
   const entries = searchEntries({ customers, suppliers, articles, invoices, sales, incoming: incomingInvoices, subscriptions, time, projects, ...texts })
-  return { hits: search(entries, q, 40) }
+  // Master data (customers, suppliers …) before documents, each group best first.
+  return { hits: limitByGroup(search(entries, q, Number.MAX_SAFE_INTEGER)) }
 })

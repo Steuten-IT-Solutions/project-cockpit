@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountText, dateText, fold, matchScore, search, SEARCH_PAGES, searchPages, searchWords } from '../../shared/lib/search'
+import { amountText, dateText, fold, matchScore, search, SEARCH_PAGES, searchPages, searchWords, limitByGroup, SEARCH_GROUPS, type SearchHit } from '../../shared/lib/search'
 import { type SearchData, searchEntries } from '../../server/lib/erp/search'
 import type { Customer, IncomingInvoice, InvoiceSummary, SalesDocument } from '../../shared/types/erp'
 
@@ -97,5 +97,27 @@ describe('searching pages and settings', () => {
   it('has unique titles and only cockpit paths', () => {
     expect(new Set(SEARCH_PAGES.map(p => p.title)).size).toBe(SEARCH_PAGES.length)
     expect(SEARCH_PAGES.every(p => p.to.startsWith('/'))).toBe(true)
+  })
+})
+
+describe('ordering the hits', () => {
+  const hit = (kind: SearchHit['kind'], title: string): SearchHit => ({ kind, title, detail: '', to: `/${title}` })
+
+  it('puts master data before documents, each group best first', () => {
+    const best = [hit('incoming', 'Hetzner R1'), hit('incoming', 'Hetzner R2'), hit('supplier', 'Hetzner'), hit('invoice', 'R-1'), hit('customer', 'Hetzner Kunde')]
+    expect(limitByGroup(best).map(h => h.title)).toEqual(['Hetzner Kunde', 'Hetzner', 'R-1', 'Hetzner R1', 'Hetzner R2'])
+  })
+
+  it('keeps a supplier even when many documents rank higher', () => {
+    const many = [...Array.from({ length: 50 }, (_, i) => hit('incoming', `Beleg ${i}`)), hit('supplier', 'Hetzner')]
+    const limited = limitByGroup(many)
+    expect(limited[0]).toMatchObject({ kind: 'supplier' })
+    expect(limited).toHaveLength(41)
+  })
+
+  it('orders the groups of the search window master data first', () => {
+    const kinds = Object.keys(SEARCH_GROUPS)
+    expect(kinds.indexOf('supplier')).toBeLessThan(kinds.indexOf('incoming'))
+    expect(kinds.indexOf('customer')).toBeLessThan(kinds.indexOf('invoice'))
   })
 })
