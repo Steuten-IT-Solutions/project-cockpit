@@ -1,4 +1,5 @@
 import type { Line } from '../lib/erp'
+import type { Language } from '../lib/language'
 
 // What the ERP's API answers (server/api/erp) and the pages show. Amounts in cents,
 // quantities in thousandths, dates 'YYYY-MM-DD', timestamps UTC 'YYYY-MM-DD HH:MM:SS'.
@@ -32,6 +33,13 @@ export interface CompanySettings {
   mailTextCancellation: string | null
   mailTextQuote: string | null
   mailTextOrder: string | null
+  /** The same texts for customers with English documents. */
+  mailTextEn: string | null
+  mailTextInvoiceEn: string | null
+  mailTextCancellationEn: string | null
+  mailTextQuoteEn: string | null
+  mailTextOrderEn: string | null
+  exemptionReasonEn: string | null
   hasLogo: boolean
 }
 
@@ -44,6 +52,8 @@ export interface Customer {
   postcode: string
   city: string
   country: string
+  /** Language of the customer's documents and e-mails. */
+  language: Language
   email: string | null
   vatId: string | null
   projectId: number | null
@@ -88,6 +98,8 @@ export interface InvoiceSummary {
   sentAt: string | null
   precedingNumber: string | null
   cancelledBy: string | null
+  /** The document's language: as issued, or for a draft the customer's current one. */
+  language: Language
 }
 
 export interface InvoiceEvent { event: string, detail: string | null, createdAt: string }
@@ -220,6 +232,8 @@ export interface SalesDocument {
   netCents: number
   taxCents: number
   grossCents: number
+  /** The document's language: as issued, or for a draft the customer's current one. */
+  language: Language
   lines: Line[]
 }
 

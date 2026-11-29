@@ -20,6 +20,7 @@ final readonly class Invoice
     public const TYPE_INVOICE = '380';
     public const TYPE_CREDIT_NOTE = '381';
 
+    /** The German note; Texts holds it in every language. */
     public const SMALL_BUSINESS_NOTE = 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).';
 
     /**
@@ -41,7 +42,11 @@ final readonly class Invoice
         public ?string $exemptionReason = null,
         public ?string $note = null,
         public ?string $precedingNumber = null,
+        public string $language = 'de',
     ) {
+        if (!in_array($language, Texts::LANGUAGES, true)) {
+            throw new InvalidArgumentException("Unknown language '$language'.");
+        }
         if (!preg_match('/^[A-Z0-9][A-Z0-9-]{0,29}$/D', $number)) {
             throw new InvalidArgumentException('The invoice number may hold capital letters, digits and hyphens only.');
         }
@@ -82,10 +87,16 @@ final readonly class Invoice
         return $line->vatRate === 0 ? 'E' : 'S';
     }
 
-    /** Reason printed and written for exempt lines. */
+    /** Reason printed and written for exempt lines, in the invoice's language. */
     public function exemptionText(): string
     {
-        return $this->smallBusiness ? self::SMALL_BUSINESS_NOTE : (string)$this->exemptionReason;
+        return $this->smallBusiness ? $this->texts()->get('smallBusiness') : (string)$this->exemptionReason;
+    }
+
+    /** The words, numbers and dates of the customer's language (German or English). */
+    public function texts(): Texts
+    {
+        return new Texts($this->language);
     }
 
     /**

@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   addDays, addMonths, csvAmount, equalShares, splitCents, csvRow, daysBetween, documentNumber, euro, invoiceState, isoDate, isValidIban, lineDiscount, lineFromForm, lineNet, openAmount, parsePercent, percentText,
-  linesFromForm, mailText, ourDocument, textFor, parseQuantity, senderFor, period, priceText, quantity, reminderText, totals,
+  linesFromForm, mailText, textFor, parseQuantity, senderFor, period, priceText, quantity, reminderText, totals,
 } from '../../shared/lib/erp'
+import { dateIn, languageOf, mailSubject, moneyIn, ourDocumentIn } from '../../shared/lib/language'
 import { nextReminder } from '../../server/lib/erp/dunning'
 import { chainHash, correctionProblem, finalizeProblem } from '../../server/lib/erp/invoices'
 import { customerFromBody, incomingFromBody, projectSharesFromBody, settingsFromBody, timeFromBody } from '../../server/lib/erp/forms'
@@ -159,7 +160,7 @@ describe('invoice state', () => {
 describe('texts', () => {
   it('fills the mail template', () => {
     expect(mailText('{dokument} {nummer} über {betrag}, fällig {faellig}. {absender} {unbekannt}', {
-      document: 'Rechnung', number: 'R-2026-0001', grossCents: 13500, dueDate: '2026-12-10', sender: 'Christian',
+      kind: 'invoice', language: 'de', number: 'R-2026-0001', grossCents: 13500, dueDate: '2026-12-10', sender: 'Christian',
     })).toBe('Rechnung R-2026-0001 über 135,00 €, fällig 10.12.2026. Christian {unbekannt}')
   })
 
@@ -172,10 +173,41 @@ describe('texts', () => {
   })
 
   it('names each kind of document with the right possessive', () => {
-    const values = { number: 'X-1', grossCents: 100, dueDate: null, sender: 'C' }
-    expect(mailText(null, { ...values, document: 'Rechnung' })).toContain('anbei erhalten Sie unsere Rechnung X-1 über')
-    expect(mailText(null, { ...values, document: 'Angebot' })).toContain('anbei erhalten Sie unser Angebot X-1 über')
-    for (const document of ['Stornorechnung', 'Rechnungskorrektur', 'Auftragsbestätigung']) expect(ourDocument(document)).toBe(`unsere ${document}`)
+    const values = { number: 'X-1', grossCents: 100, dueDate: null, sender: 'C', language: 'de' as const }
+    expect(mailText(null, { ...values, kind: 'invoice' })).toContain('anbei erhalten Sie unsere Rechnung X-1 über')
+    expect(mailText(null, { ...values, kind: 'quote' })).toContain('anbei erhalten Sie unser Angebot X-1 über')
+    expect(ourDocumentIn('de', 'cancellation')).toBe('unsere Stornorechnung')
+    expect(ourDocumentIn('de', 'correction')).toBe('unsere Rechnungskorrektur')
+    expect(ourDocumentIn('de', 'order')).toBe('unsere Auftragsbestätigung')
+  })
+
+  it('writes the mail in English for English customers', () => {
+    const values = { number: 'R-2026-0001', grossCents: 123450, dueDate: '2026-12-09', sender: 'Christian', language: 'en' as const }
+    expect(mailText(null, { ...values, kind: 'invoice' })).toBe('Dear Sir or Madam,\n\nPlease find attached our invoice R-2026-0001 for €1,234.50.\n\nKind regards\nChristian')
+    expect(mailText('{dokument}, {unser_dokument}, due {faellig}', { ...values, kind: 'correction' })).toBe('credit note, our credit note, due 9 Dec 2026')
+    expect(mailSubject('en', 'cancellation', 'R-2026-0002', 'Steuten IT Solutions')).toBe('Cancellation invoice R-2026-0002 – Steuten IT Solutions')
+  })
+
+  it('takes the text of the customer\'s language and never mixes languages', () => {
+    const settings = { mailText: 'Allgemein', mailTextInvoice: 'Rechnungstext', mailTextEn: 'General', mailTextQuoteEn: 'Quote text' }
+    expect(textFor(settings, 'invoice', 'de')).toBe('Rechnungstext')
+    expect(textFor(settings, 'quote', 'en')).toBe('Quote text')
+    expect(textFor(settings, 'invoice', 'en')).toBe('General')
+    // No English text at all: the English default, not the German text.
+    expect(textFor({ mailText: 'Allgemein', mailTextInvoice: 'Rechnungstext' }, 'invoice', 'en')).toBeNull()
+  })
+
+  it('formats dates and amounts per language', () => {
+    expect(dateIn('de', '2026-03-09')).toBe('09.03.2026')
+    expect(dateIn('en', '2026-03-09')).toBe('9 Mar 2026')
+    expect(dateIn('en', null)).toBe('–')
+    expect(moneyIn('de', 123450)).toBe('1.234,50\u00a0€')
+    expect(moneyIn('en', 123450)).toBe('€1,234.50')
+    expect(moneyIn('en', -5)).toBe('-€0.05')
+    expect(moneyIn('de', 100000000)).toBe(euro(100000000))
+    expect(languageOf('en')).toBe('en')
+    expect(languageOf('fr')).toBe('de')
+    expect(languageOf(undefined)).toBe('de')
   })
 
   it('writes reminders with amount, deadline and account', () => {
@@ -184,6 +216,11 @@ describe('texts', () => {
     expect(text).toContain('135,00 €')
     expect(text).toContain('06.12.2026')
     expect(text).toContain('DE89 3704 0044 0532 0130 00')
+    const english = reminderText({ level: 1, number: 'R-2026-0001', issueDate: '2026-11-01', dueDate: '2026-11-15', openCents: 13500, newDueDate: '2026-12-06', sellerName: 'Steuten IT Solutions', iban: 'DE89370400440532013000', contactName: null }, 'en')
+    expect(english).toContain('our invoice R-2026-0001 of 1 Nov 2026 was due on 15 Nov 2026')
+    expect(english).toContain('Amount outstanding: €135.00')
+    expect(english).toContain('by 6 Dec 2026')
+    expect(english.endsWith('Kind regards\nSteuten IT Solutions\n')).toBe(true)
   })
 
   it('protects CSV against formulas but keeps numbers', () => {
@@ -195,6 +232,7 @@ describe('texts', () => {
   it('turns a time entry into a position', () => {
     expect(entryLine({ workDate: '2026-11-26', description: 'Server eingerichtet\nmit Backup', quantityMilli: 2500, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 }))
       .toEqual({ name: 'Server eingerichtet', description: 'Leistung am 26.11.2026\nmit Backup', quantityMilli: 2500, unit: 'HUR', unitPriceCents: 9000, vatRate: 0, discountBp: 0 })
+    expect(entryLine({ workDate: '2026-11-26', description: 'Set up server', quantityMilli: 1000, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 }, 'en').description).toBe('Service on 26 Nov 2026')
   })
 })
 
@@ -205,6 +243,9 @@ describe('forms', () => {
     expect(customerFromBody({ ...body, postcode: '4814' }, [])).toBe('Eine deutsche PLZ hat fünf Ziffern.')
     expect(customerFromBody({ ...body, kind: 'private' }, [])).toMatchObject({ vatId: null })
     expect(customerFromBody({ ...body, projectId: '7' }, [])).toBe('Unbekanntes Projekt.')
+    expect(customerFromBody(body, [])).toMatchObject({ language: 'de' })
+    expect(customerFromBody({ ...body, language: 'en' }, [])).toMatchObject({ language: 'en' })
+    expect(customerFromBody({ ...body, language: 'fr' }, [])).toBe('Bitte wähle Deutsch oder Englisch als Sprache.')
   })
 
   it('requires the mandatory invoice details of the company', () => {
@@ -328,5 +369,10 @@ describe('dunning', () => {
     expect(nextReminder(reminded, settings, '2026-11-12').title).toBe('2. Mahnung')
     expect(() => nextReminder({ ...reminded, reminderLevel: 3 }, settings, '2026-11-20')).toThrow('gerichtliches Mahnverfahren')
     expect(() => nextReminder({ ...invoice, state: 'paid' }, settings, '2026-11-01')).toThrow('bezahlt')
+    // An English invoice gets an English reminder; the title stays German for the cockpit.
+    const english = nextReminder({ ...invoice, language: 'en' }, settings, '2026-11-01')
+    expect(english.subject).toBe('Payment reminder: Invoice R-2026-0001 – Steuten IT Solutions')
+    expect(english.title).toBe('Zahlungserinnerung')
+    expect(english.text).toContain('Dear Sir or Madam')
   })
 })

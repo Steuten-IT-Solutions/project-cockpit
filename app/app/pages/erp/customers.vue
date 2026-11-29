@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { CUSTOMER_KINDS } from '#shared/lib/erp'
+import { LANGUAGES } from '#shared/lib/language'
 import type { Choice, Customer } from '#shared/types/erp'
 
 // Customers: German businesses and private persons. Archived instead of deleted,
@@ -9,19 +10,21 @@ const { data, refresh } = await useFetch<{ customers: Customer[], projects: Choi
 const { busy, run } = useAction()
 
 const NONE = 'none'
-const empty = () => ({ kind: 'business', name: '', contactName: '', street: '', postcode: '', city: '', country: 'DE', email: '', vatId: '', projectId: NONE, note: '' })
+const empty = () => ({ kind: 'business', name: '', contactName: '', street: '', postcode: '', city: '', country: 'DE', language: 'de', email: '', vatId: '', projectId: NONE, note: '' })
 const form = reactive(empty())
 const editId = ref<number | null>(null)
 const error = ref<string | null>(null)
 const showArchived = ref(false)
 
 const kindItems = Object.entries(CUSTOMER_KINDS).map(([value, label]) => ({ value, label }))
+// The language of the customer's documents (PDF) and e-mails.
+const languageItems = Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }))
 const projectItems = computed(() => [{ value: NONE, label: '– keins –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
 const list = computed(() => (data.value?.customers ?? []).filter(c => showArchived.value || !c.archived))
 
 function edit(c: Customer) {
   Object.assign(form, {
-    kind: c.kind, name: c.name, contactName: c.contactName ?? '', street: c.street, postcode: c.postcode, city: c.city, country: c.country,
+    kind: c.kind, name: c.name, contactName: c.contactName ?? '', street: c.street, postcode: c.postcode, city: c.city, country: c.country, language: c.language,
     email: c.email ?? '', vatId: c.vatId ?? '', projectId: c.projectId !== null ? String(c.projectId) : NONE, note: c.note ?? '',
   })
   editId.value = c.id
@@ -79,6 +82,7 @@ async function archive(c: Customer) {
             <div class="text-sm" :class="c.archived ? 'opacity-60' : ''">
               <strong>{{ c.name }}</strong>
               <span class="ml-1 text-xs text-muted">{{ CUSTOMER_KINDS[c.kind] }}</span>
+              <UBadge v-if="c.language !== 'de'" class="ml-1" size="sm" color="neutral" variant="subtle" :label="LANGUAGES[c.language]" />
               <p class="text-xs text-muted">
                 {{ [c.contactName, `${c.street}, ${c.postcode} ${c.city}`, c.email, c.vatId].filter(v => v).join(' · ') }}
               </p>
@@ -128,6 +132,9 @@ async function archive(c: Customer) {
           </div>
           <UFormField label="E-Mail für Rechnungen" hint="optional">
             <UInput v-model="form.email" type="email" :maxlength="190" class="w-full" />
+          </UFormField>
+          <UFormField label="Sprache" help="Sprache der Belege (Rechnung, Angebot, Auftragsbestätigung, Storno, Mahnungen) und der E-Mails an diesen Kunden. Bereits ausgestellte Belege bleiben in ihrer Sprache.">
+            <USelect v-model="form.language" :items="languageItems" class="w-full" />
           </UFormField>
           <UFormField v-if="form.kind === 'business'" label="USt-IdNr." hint="optional">
             <UInput v-model="form.vatId" :maxlength="20" placeholder="DE123456789" class="w-full" />
