@@ -28,6 +28,10 @@ export interface CompanySettings {
   mailFromQuote: string | null
   mailFromOrder: string | null
   mailText: string | null
+  mailTextInvoice: string | null
+  mailTextCancellation: string | null
+  mailTextQuote: string | null
+  mailTextOrder: string | null
   hasLogo: boolean
 }
 
