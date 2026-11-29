@@ -1,7 +1,7 @@
 # Project Cockpit
 
 Private management cockpit for all Steuten IT Solutions projects, served at
-`https://cockpit.steuten-it-solutions.de`. It is moving from the IONOS webspace to an own VPS
+`https://intern.steuten-it-solutions.de` (until November 2026 `cockpit.`, which now redirects there). It is moving from the IONOS webspace to an own VPS
 (Strato, Debian 13); see "Own server" below. Until the move is finished, both setups are documented.
 
 The user interface is German; code, comments, commits and documentation are English.

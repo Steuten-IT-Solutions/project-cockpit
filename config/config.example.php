@@ -17,7 +17,7 @@ declare(strict_types=1);
 
 return [
     // Public base URL of the cockpit, without trailing slash.
-    'base_url' => 'https://cockpit.steuten-it-solutions.de',
+    'base_url' => 'https://intern.steuten-it-solutions.de',
 
     // A random password of at least 40 characters (or 32 random bytes, base64-encoded).
     // Encrypts TOTP secrets at rest and keys the HMAC used for IP hashes and
