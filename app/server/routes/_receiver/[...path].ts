@@ -124,6 +124,7 @@ export default defineEventHandler(async (event) => {
     answer = json(500, { error: 'internal' })
   }
   setResponseStatus(event, answer.status)
-  setResponseHeaders(event, HEADERS)
+  setResponseHeaders(event, { ...HEADERS, ...answer.headers })
+  // Exactly the text the receiver signed (JSON.stringify of the same object).
   return JSON.stringify(answer.body)
 })

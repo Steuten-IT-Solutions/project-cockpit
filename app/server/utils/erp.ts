@@ -14,6 +14,9 @@ import type { Crypto } from '../lib/crypto'
 import type { Pool } from 'mysql2/promise'
 import { MasterData } from '../lib/erp/masterData'
 import { utc } from '../lib/time'
+import { GitHubClient } from '../lib/github/client'
+import { MaintenanceVariableSync, VariableRepository } from '../lib/github/maintenanceVariable'
+import { SubscriptionRepository } from '../lib/erp/subscriptions'
 
 // Shared services of the ERP routes (server/api/erp). Auto-imported by Nuxt.
 
@@ -51,6 +54,35 @@ export function useErp(event: H3Event) {
     /** Today in the cockpit's time zone (invoice dates are local days). */
     today: () => today(config.timezone),
     now: () => utc(),
+  }
+}
+
+/**
+ * The sync of the maintenance contracts to KOMPANIE_WARTUNG (server/lib/github), or null
+ * without the github and releases sections. Used by the background jobs and after saving.
+ */
+export function maintenanceSync(pool: Pool, config: CockpitConfig, key: string): MaintenanceVariableSync | null {
+  if (config.github === null || config.releases === null) return null
+  return new MaintenanceVariableSync(new GitHubClient(config.github.clientId, key, config.github.apiBase), new VariableRepository(pool),
+    () => new SubscriptionRepository(pool).contracts(), config.releases.repo)
+}
+
+/**
+ * After a recurring invoice was saved or deleted: update KOMPANIE_WARTUNG right away, so a
+ * changed contract counts at once. Never fails the save; the background job tries again
+ * within 15 minutes and the ERP shows the error. Returns a German note for the message.
+ */
+export async function syncMaintenanceNow(event: H3Event): Promise<string> {
+  const { pool, config } = useErp(event)
+  if (config.github === null || config.releases === null) return ''
+  try {
+    const sync = maintenanceSync(pool, config, await readKeyFile(config.github.privateKeyFile))
+    const result = await sync?.run(Math.floor(Date.now() / 1000), utc())
+    return result?.changed ? ' Wartungsliste in GitHub aktualisiert.' : ''
+  }
+  catch (e) {
+    console.error('[cockpit erp] maintenance variable:', e)
+    return ' Die Wartungsliste in GitHub konnte nicht aktualisiert werden (siehe Wiederkehrende Rechnungen).'
   }
 }
 

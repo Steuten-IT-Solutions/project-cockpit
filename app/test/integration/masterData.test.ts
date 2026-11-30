@@ -47,7 +47,11 @@ describe('master data pages', () => {
   it('creates and shows an article', async () => {
     const created = await send('POST', '/api/erp/catalog', { name: 'Wartung', unit: 'HUR', price: '80,00', vatRate: 0 })
     const page = await client.json<{ item: { name: string, unitPriceCents: number } }>(`/api/erp/catalog/${created.json.id as number}`)
-    expect(page.item).toMatchObject({ name: 'Wartung', unitPriceCents: 8000 })
+    expect(page.item).toMatchObject({ name: 'Wartung', unitPriceCents: 8000, intervalMonths: null })
+    // A rhythm for recurring invoices ("Wartung jährlich").
+    const yearly = await send('POST', '/api/erp/catalog', { name: 'Wartung jährlich', unit: 'LS', price: '120', vatRate: 0, intervalMonths: 12 })
+    expect((await client.json<{ item: { intervalMonths: number | null } }>(`/api/erp/catalog/${yearly.json.id as number}`)).item.intervalMonths).toBe(12)
+    expect((await send('POST', '/api/erp/catalog', { name: 'X', unit: 'LS', price: '1', vatRate: 0, intervalMonths: 5 })).json.statusMessage).toBe('Unbekannter Rhythmus.')
     expect((await client.request('/api/erp/catalog/999999')).status).toBe(404)
   })
 

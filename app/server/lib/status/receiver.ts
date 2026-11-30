@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Crypto } from '../crypto'
 import { JsonError, phpJsonDecode } from '../json'
+import type { ContractState } from '#shared/lib/maintenance'
 import { utc } from '../time'
 import { type Format2, fromFormat2, fromPayload, type StatusRow } from './report'
 
@@ -25,7 +26,8 @@ export const KEEP_DAYS = 60
 export const MAX_INSTALLATIONS = 2000
 export const REPLAY_WINDOW = 600
 
-export interface Answer { status: number, body: Record<string, unknown> }
+/** headers: extra response headers, e.g. the signature of the answer to a signed report. */
+export interface Answer { status: number, body: Record<string, unknown>, headers?: Record<string, string> }
 
 export function json(status: number, body: Record<string, unknown>): Answer {
   return { status, body }
@@ -64,6 +66,20 @@ export interface InstallationStore {
   claimNonce(installation: string, nonce: string, now: string): Promise<boolean>
   register(report: Format2, secretEnc: string, now: string): Promise<boolean>
   record(report: Format2, now: string): Promise<void>
+  /** The maintenance contract of the company (owner/name) in the ERP, null if it has none. */
+  contract(kompanie: string): Promise<ContractState | null>
+}
+
+/**
+ * The maintenance contract as the app receives it in the answer to a signed report. Amounts
+ * in cents, dates YYYY-MM-DD (Europe/Berlin calendar days). renewal null: it is not renewed
+ * and maintenance ends after "until".
+ */
+export function contractAnswer(c: ContractState): Record<string, unknown> {
+  return {
+    until: c.until,
+    renewal: c.renewal === null ? null : { date: c.renewal.date, months: c.renewal.months, amountCents: c.renewal.amountCents, currency: 'EUR' },
+  }
 }
 
 export class Receiver {
@@ -135,6 +151,27 @@ export class Receiver {
       return json(409, { error: 'report seen before', code: 'replay' })
     }
     await store.record(report, at)
-    return json(201, { ok: true })
+    return this.accepted(store, report, known === null ? report.key! : this.crypto.decrypt(known.secretEnc))
+  }
+
+  /**
+   * 201 with the company's maintenance contract, so the app can show its admins when
+   * maintenance renews and for how much. The answer is signed like the report (header
+   * X-Cockpit-Signature, HMAC-SHA256 with the installation's secret over the body) and
+   * repeats the report's nonce, so the app only trusts an answer to its own report. Only
+   * this installation can check it, so the amount never becomes public. maintenance null:
+   * no contract in the ERP; missing: unknown right now (the app keeps what it had).
+   */
+  private async accepted(store: InstallationStore, report: Format2, secretHex: string): Promise<Answer> {
+    const body: Record<string, unknown> = { ok: true, nonce: report.nonce }
+    try {
+      const contract = await store.contract(report.kompanie)
+      body.maintenance = contract === null ? null : contractAnswer(contract)
+    }
+    catch (e) {
+      // The report is stored; a failing ERP lookup must not make the app send it again.
+      console.error('[cockpit receiver] maintenance contract:', e)
+    }
+    return { status: 201, body, headers: { 'X-Cockpit-Signature': sign(JSON.stringify(body), secretHex) } }
   }
 }

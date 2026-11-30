@@ -62,7 +62,7 @@ export function customerFromBody(body: Body, projectIds: number[]): CustomerInpu
   }
 }
 
-export interface CatalogInput { name: string, description: string | null, unit: string, unitPriceCents: number, vatRate: number }
+export interface CatalogInput { name: string, description: string | null, unit: string, unitPriceCents: number, vatRate: number, intervalMonths: number | null }
 
 export function catalogFromBody(body: Body, smallBusiness: boolean): CatalogInput | string {
   const name = optional(body, 'name', 150)
@@ -74,7 +74,11 @@ export function catalogFromBody(body: Body, smallBusiness: boolean): CatalogInpu
   const vatRate = Number(field(body, 'vatRate'))
   if (!(VAT_RATES as readonly number[]).includes(vatRate)) return 'Unbekannter Steuersatz.'
   if (smallBusiness && vatRate !== 0) return 'Als Kleinunternehmer darfst du keine Umsatzsteuer ausweisen (§ 19 UStG).'
-  return { name, description: cleanText(field(body, 'description'), 500, true), unit, unitPriceCents, vatRate }
+  // Optional rhythm for recurring invoices; missing, empty or 0 means none.
+  const interval = field(body, 'intervalMonths')
+  const intervalMonths = interval === undefined || interval === null || interval === '' || Number(interval) === 0 ? null : Number(interval)
+  if (intervalMonths !== null && !(intervalMonths in SUBSCRIPTION_INTERVALS)) return 'Unbekannter Rhythmus.'
+  return { name, description: cleanText(field(body, 'description'), 500, true), unit, unitPriceCents, vatRate, intervalMonths }
 }
 
 export interface SettingsInput extends Record<MailSenderField | MailTextField, string | null> {
@@ -259,7 +263,7 @@ export function timeFromBody(body: Body, known: { customers: number[], projects:
 
 export interface SubscriptionInput {
   customerId: number, projectId: number | null, name: string, intervalMonths: number, nextDate: string
-  endDate: string | null, note: string | null, active: boolean
+  endDate: string | null, note: string | null, active: boolean, maintenance: boolean, renews: boolean
 }
 
 export function subscriptionFromBody(body: Body, known: { customers: number[], projects: number[] }): SubscriptionInput | string {
@@ -277,7 +281,13 @@ export function subscriptionFromBody(body: Body, known: { customers: number[], p
   const endDate = end === '' || end === null || end === undefined ? null : isoDate(end)
   if (endDate === null && end !== '' && end !== null && end !== undefined) return 'Das Enddatum ist ungültig.'
   if (endDate !== null && endDate < nextDate) return 'Das Enddatum liegt vor der nächsten Rechnung.'
-  return { customerId, projectId, name, intervalMonths, nextDate, endDate, note: cleanText(field(body, 'note'), 2000, true), active: field(body, 'active') !== false }
+  // A maintenance contract names the company app through its project (the app's repository).
+  const maintenance = field(body, 'maintenance') === true
+  if (maintenance && projectId === null) return 'Bitte bei einem Wartungsvertrag das Projekt der Kompanie-App wählen.'
+  return {
+    customerId, projectId, name, intervalMonths, nextDate, endDate, note: cleanText(field(body, 'note'), 2000, true), active: field(body, 'active') !== false,
+    maintenance, renews: field(body, 'renews') !== false,
+  }
 }
 
 /** Common fields of invoice drafts, quotes and orders. */

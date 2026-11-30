@@ -28,6 +28,7 @@ import { fetchIncomingMail, fetchSummary } from '../erp/mailbox'
 import { MicrosoftGraph } from '../graph/microsoft'
 import { switchingMailer } from '../graph/send'
 import { SubscriptionRepository } from '../erp/subscriptions'
+import { MaintenanceVariableSync, VARIABLE, VariableRepository } from '../github/maintenanceVariable'
 import { Notifier, sendmail } from '../status/notifier'
 import { cut } from '../text'
 import { utc, utcSeconds } from '../time'
@@ -206,6 +207,19 @@ async function execute(ctx: JobContext, trigger: string | null): Promise<JobResu
   }
   catch (e) {
     fail(`Wiederkehrende Rechnungen: ${(e as Error).message}`)
+  }
+
+  // Maintenance contracts of the company apps → KOMPANIE_WARTUNG of the template repository.
+  // After the recurring invoices, so a renewal billed just now already counts.
+  if (config.releases !== null && github !== null) {
+    try {
+      const sync = new MaintenanceVariableSync(github, new VariableRepository(pool), () => new SubscriptionRepository(pool).contracts(), config.releases.repo)
+      const result = await sync.run(nowSeconds(), utc())
+      if (result?.changed) messages.push(`Wartung: ${VARIABLE} aktualisiert (${result.entries} Kompanie-Apps)`)
+    }
+    catch (e) {
+      fail(`Wartung: ${(e as Error).message}`)
+    }
   }
 
   // Incoming invoices by e-mail (server/lib/erp/mailbox.ts), if a mailbox is set up.

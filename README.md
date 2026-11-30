@@ -378,6 +378,29 @@ Setup:
 4. Check in the app's *Advanced* tab that the `ping` delivery got `200`. A wrong secret gets `401`, a missing
    `releases` section `404`.
 
+## Maintenance contracts of the company apps
+
+The maintenance subscriptions (Wartungsabo, template `docs/RELEASE.md#wartungsabo`) are kept in the ERP as
+recurring invoices marked *Wartungsvertrag einer Kompanie-App*, with the app's repository as project. The customer
+gets an invoice per period as usual. "Maintenance until" is the last day already invoiced (the day before the next
+invoice); *Verlängert sich automatisch* off means no further invoices, so maintenance ends after that day.
+
+- **KOMPANIE_WARTUNG:** after every save and in every cron run the cockpit writes one line `repo date` per contract
+  into this Actions variable of the template repository (`releases.repo`), through the GitHub App with a token
+  limited to that repository. Lines of apps without a contract in the ERP are left as they are; a contract deleted
+  in the ERP removes its line. The ERP page *Wiederkehrende Rechnungen* shows the list and the last error.
+- **In the app:** the receiver answers every accepted signed status report (format 2 and 3) with
+  `{"ok": true, "nonce": …, "maintenance": {"until": "2026-12-31", "renewal": {"date": "2027-01-01", "months": 12,
+  "amountCents": 12000, "currency": "EUR"}}}` (`renewal` null when it is not renewed, `maintenance` null without a
+  contract, missing when the lookup failed). The header `X-Cockpit-Signature: sha256=<hex>` is the HMAC-SHA256 of
+  the body with the installation's secret, like the app's own signature, and the nonce is the report's, so only that
+  installation can trust and read it. The amount never goes into the public update list or workflow logs.
+
+Setup: GitHub App → *Permissions & events* → *Repository permissions* → **Variables: Read and write**, then accept
+the new permissions for the organisation's installation (Organisation → Settings → GitHub Apps → the app →
+*Review request*). Needs the `github` and `releases` sections. Without the permission the job reports
+"Recht „Variables: Read and write“ fehlt" and nothing else changes.
+
 ## Costs (phase 3)
 
 *Kosten* (Nuxt cockpit) is a view of the incoming invoices; nothing is entered there. It sums

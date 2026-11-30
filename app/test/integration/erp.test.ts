@@ -324,6 +324,14 @@ describe('ERP', () => {
     const { invoices } = await client.json<{ invoices: InvoiceSummary[] }>('/api/erp/invoices')
     const drafts = invoices.filter(i => i.state === 'draft' && i.deliveryDate.startsWith('2026-0'))
     expect(drafts.map(i => i.deliveryDate).sort()).toEqual(['2026-01-31', '2026-02-28'])
+
+    // A maintenance contract needs the app's project; without renewal no drafts are created.
+    const contract = { customerId, name: 'Wartung App', intervalMonths: 12, nextDate: '2026-01-01', maintenance: true, renews: false, lines: [LINE] }
+    expect((await send('POST', '/api/erp/subscriptions', contract)).json.statusMessage).toContain('Projekt der Kompanie-App')
+    expect((await send('POST', '/api/erp/subscriptions', { ...contract, projectId: 1 })).status).toBe(200)
+    expect((await send('POST', '/api/refresh', {})).status).toBe(200)
+    const after = await client.json<{ subscriptions: { name: string, nextDate: string, maintenance: boolean, renews: boolean }[] }>('/api/erp/subscriptions')
+    expect(after.subscriptions.find(s => s.name === 'Wartung App')).toMatchObject({ nextDate: '2026-01-01', maintenance: true, renews: false })
   })
 
   it('exports a ZIP and sums the year', async () => {

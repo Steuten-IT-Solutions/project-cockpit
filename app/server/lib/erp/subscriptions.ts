@@ -1,6 +1,7 @@
 import type { Pool } from 'mysql2/promise'
 import { addMonths, type Line, period } from '#shared/lib/erp'
 import { NOTES } from '#shared/lib/language'
+import { type ContractState, contractState, pickContract, renews } from '#shared/lib/maintenance'
 import type { Subscription } from '#shared/types/erp'
 import type { SubscriptionInput } from './forms'
 import type { InvoiceRepository } from './invoices'
@@ -16,19 +17,24 @@ import { exec, LINE_COLUMNS, one, rows, type Sql, transaction } from './sql'
 const MAX_CATCH_UP = 12
 
 const COLUMNS = `s.id, s.customer_id AS customerId, c.name AS customerName, s.project_id AS projectId, s.name, s.interval_months AS intervalMonths,
-  s.next_date AS nextDate, s.end_date AS endDate, s.note, s.active`
+  s.next_date AS nextDate, s.end_date AS endDate, s.note, s.active, s.maintenance, s.renews`
+
+/** TINYINT comes back as 0/1; the API answers true/false. */
+function flags<T extends { active: unknown, maintenance: unknown, renews: unknown }>(s: T): T & { active: boolean, maintenance: boolean, renews: boolean } {
+  return { ...s, active: Boolean(s.active), maintenance: Boolean(s.maintenance), renews: Boolean(s.renews) }
+}
 
 export class SubscriptionRepository {
   constructor(private readonly pool: Pool) {}
 
   async list(): Promise<Subscription[]> {
     const list = await rows<Subscription>(this.pool, `SELECT ${COLUMNS} FROM subscriptions s JOIN customers c ON c.id = s.customer_id ORDER BY s.active DESC, s.next_date, s.id`)
-    return Promise.all(list.map(async s => ({ ...s, active: Boolean(s.active), lines: await this.lines(s.id) })))
+    return Promise.all(list.map(async s => ({ ...flags(s), lines: await this.lines(s.id) })))
   }
 
   async find(id: number, db: Sql = this.pool): Promise<Subscription | null> {
     const s = await one<Subscription>(db, `SELECT ${COLUMNS} FROM subscriptions s JOIN customers c ON c.id = s.customer_id WHERE s.id = ?`, [id])
-    return s === null ? null : { ...s, active: Boolean(s.active), lines: await this.lines(id, db) }
+    return s === null ? null : { ...flags(s), lines: await this.lines(id, db) }
   }
 
   private lines(id: number, db: Sql = this.pool): Promise<Line[]> {
@@ -38,13 +44,13 @@ export class SubscriptionRepository {
   async save(id: number | null, s: SubscriptionInput, lines: Line[], now: string): Promise<number> {
     return transaction(this.pool, async (db) => {
       let target = id
-      const values = [s.customerId, s.projectId, s.name, s.intervalMonths, s.nextDate, s.endDate, s.note, s.active ? 1 : 0, now]
+      const values = [s.customerId, s.projectId, s.name, s.intervalMonths, s.nextDate, s.endDate, s.note, s.active ? 1 : 0, s.maintenance ? 1 : 0, s.renews ? 1 : 0, now]
       if (target === null) {
-        target = (await exec(db, `INSERT INTO subscriptions (customer_id, project_id, name, interval_months, next_date, end_date, note, active, updated_at, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [...values, now])).insertId
+        target = (await exec(db, `INSERT INTO subscriptions (customer_id, project_id, name, interval_months, next_date, end_date, note, active, maintenance, renews, updated_at, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [...values, now])).insertId
       }
       else {
-        await exec(db, `UPDATE subscriptions SET customer_id = ?, project_id = ?, name = ?, interval_months = ?, next_date = ?, end_date = ?, note = ?, active = ?, updated_at = ?
+        await exec(db, `UPDATE subscriptions SET customer_id = ?, project_id = ?, name = ?, interval_months = ?, next_date = ?, end_date = ?, note = ?, active = ?, maintenance = ?, renews = ?, updated_at = ?
           WHERE id = ?`, [...values, target])
         await exec(db, 'DELETE FROM subscription_lines WHERE subscription_id = ?', [target])
       }
@@ -61,6 +67,35 @@ export class SubscriptionRepository {
   }
 
   /**
+   * The maintenance contracts per company app repository (owner/name, as in projects and
+   * in the status reports). Several contracts of one app: the one reaching furthest.
+   */
+  async contracts(db: Sql = this.pool): Promise<Map<string, ContractState>> {
+    const found = await rows<{ id: number, repo: string }>(db, `SELECT s.id, p.full_name AS repo FROM subscriptions s
+      JOIN projects p ON p.id = s.project_id WHERE s.maintenance = 1 ORDER BY s.id`)
+    const byRepo = new Map<string, { repo: string, states: ContractState[] }>()
+    for (const { id, repo } of found) {
+      const s = await this.find(id, db)
+      if (s === null) continue
+      const key = repo.toLowerCase()
+      const entry = byRepo.get(key) ?? { repo, states: [] }
+      entry.states.push(contractState(s))
+      byRepo.set(key, entry)
+    }
+    const out = new Map<string, ContractState>()
+    for (const { repo, states } of byRepo.values()) out.set(repo, pickContract(states)!)
+    return out
+  }
+
+  /** The contract of one company app (owner/name, any case), or null if it has none. */
+  async contractOf(repo: string): Promise<ContractState | null> {
+    for (const [name, state] of await this.contracts()) {
+      if (name.toLowerCase() === repo.toLowerCase()) return state
+    }
+    return null
+  }
+
+  /**
    * Creates the draft for the next period and moves next_date on. Returns the new
    * invoice id, or null if the subscription is not active or has ended.
    */
@@ -69,7 +104,7 @@ export class SubscriptionRepository {
     return transaction(this.pool, async (db) => {
       const locked = await one<{ id: number }>(db, 'SELECT id FROM subscriptions WHERE id = ? FOR UPDATE', [id])
       const s = locked === null ? null : await this.find(id, db)
-      if (s === null || !s.active || (s.endDate !== null && s.nextDate > s.endDate)) return null
+      if (s === null || !renews(s)) return null
       const range = period(s.nextDate, s.intervalMonths)
       const customer = await new MasterData(db).customer(s.customerId)
       const note = [NOTES.servicePeriod(customer?.language ?? 'de', range.from, range.to), s.note].filter(v => v !== null && v !== '').join('\n')
@@ -88,7 +123,7 @@ export class SubscriptionRepository {
   async runDue(invoices: InvoiceRepository, today: string, now: string): Promise<number> {
     let created = 0
     for (let round = 0; round < MAX_CATCH_UP; round++) {
-      const due = await rows<{ id: number }>(this.pool, `SELECT id FROM subscriptions WHERE active = 1 AND next_date <= ?
+      const due = await rows<{ id: number }>(this.pool, `SELECT id FROM subscriptions WHERE active = 1 AND renews = 1 AND next_date <= ?
         AND (end_date IS NULL OR next_date <= end_date)`, [today])
       if (due.length === 0) break
       for (const { id } of due) {

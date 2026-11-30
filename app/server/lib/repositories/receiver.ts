@@ -3,6 +3,7 @@ import type { Incoming } from '../reports/bugReport'
 import type { FormatOneStore, InstallationStore } from '../status/receiver'
 import type { Format2, StatusRow, Usage } from '../status/report'
 import type { IncomingReportStore } from '../reports/receiver'
+import { SubscriptionRepository } from '../erp/subscriptions'
 
 // The receiver's writes, statement for statement as in the PHP cockpit
 // (src/Status/StatusRepository.php, InstallationRepository.php, src/Reports/BugReportRepository.php),
@@ -99,6 +100,10 @@ export class InstallationWriter implements InstallationStore {
 
   claimNonce(installation: string, nonce: string, now: string) {
     return claimNonce(this.pool, installation, nonce, now)
+  }
+
+  contract(kompanie: string) {
+    return new SubscriptionRepository(this.pool).contractOf(kompanie)
   }
 
   async register(report: Format2, secretEnc: string, now: string) {

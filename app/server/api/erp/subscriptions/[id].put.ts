@@ -8,5 +8,5 @@ export default defineEventHandler(async (event) => {
   if (await repository.find(id) === null) refuse('Der Eintrag existiert nicht mehr.')
   const { subscription, lines } = await readSubscription(event)
   await repository.save(id, subscription, lines, erp.now())
-  return { message: `${subscription.name} gespeichert.` }
+  return { message: `${subscription.name} gespeichert.${await syncMaintenanceNow(event)}` }
 })

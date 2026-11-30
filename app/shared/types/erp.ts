@@ -68,6 +68,8 @@ export interface CatalogItem {
   unit: string
   unitPriceCents: number
   vatRate: number
+  /** Billing rhythm in months for recurring invoices (e.g. 12 for "Wartung jährlich"); null = none. */
+  intervalMonths: number | null
   archived: boolean
 }
 
@@ -208,6 +210,10 @@ export interface Subscription {
   endDate: string | null
   note: string | null
   active: boolean
+  /** The maintenance contract of the company app in projectId (shown in the app, KOMPANIE_WARTUNG). */
+  maintenance: boolean
+  /** false: not renewed any more; no further drafts, the app shows when maintenance ends. */
+  renews: boolean
   lines: Line[]
 }
 
