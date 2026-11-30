@@ -7,6 +7,8 @@ export default defineEventHandler(async (event) => {
   const body = await readBody<Record<string, unknown>>(event)
   const username = typeof body?.username === 'string' ? body.username.trim() : ''
   const password = typeof body?.password === 'string' ? body.password : ''
+  // "Auf diesem Gerät angemeldet bleiben"; takes effect only after the second factor.
+  const remember = body?.remember === true
   const ip = clientIp(event)
   const { users, throttle, log } = useCockpit(event)
   const session = requireSession(event)
@@ -41,6 +43,7 @@ export default defineEventHandler(async (event) => {
   session.update((data) => {
     data.pendingUser = user.id
     data.pendingAt = Math.floor(Date.now() / 1000)
+    data.pendingRemember = remember
   })
   await session.regenerate()
   await commitSession(event)

@@ -44,11 +44,14 @@ export default defineEventHandler(async (event) => {
   })
 
   await throttle.clearAccount(user.username)
+  const remember = session.data.pendingRemember === true
   session.update((data) => {
     delete data.pendingUser
     delete data.pendingAt
+    delete data.pendingRemember
   })
   session.setUser(user.id)
+  session.setRemember(remember)
   await session.regenerate()
   await users.touchLogin(user.id)
   await log.record(usedRecovery ? 'login_recovery' : 'login', user.id, ip)

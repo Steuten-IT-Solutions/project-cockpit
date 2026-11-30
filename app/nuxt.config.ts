@@ -31,6 +31,10 @@ export default defineNuxtConfig({
     session: {
       idleTimeout: 2 * 60 * 60,
       absoluteTimeout: 12 * 60 * 60,
+      // "Auf diesem Gerät angemeldet bleiben": logged out after 14 days without use, and in any
+      // case 30 days after the login (then password and code again).
+      rememberIdleTimeout: 14 * 24 * 60 * 60,
+      rememberAbsoluteTimeout: 30 * 24 * 60 * 60,
     },
     // true behind HTTPS: cookies get the __Host- prefix and the Secure flag.
     secureCookies: true,

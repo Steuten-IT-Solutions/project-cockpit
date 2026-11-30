@@ -71,6 +71,7 @@ Only environment variables, never committed (see `.env.example`):
 | `NUXT_DATABASE_URL` | `mysql://user:password@host:3306/database` |
 | `NUXT_SECURE_COOKIES` | `true` in production (cookie `__Host-cockpit-session`, Secure); `false` only for local http |
 | `NUXT_SESSION_IDLE_TIMEOUT`, `NUXT_SESSION_ABSOLUTE_TIMEOUT` | Optional, seconds; default 2 h and 12 h like the PHP cockpit |
+| `NUXT_SESSION_REMEMBER_IDLE_TIMEOUT`, `NUXT_SESSION_REMEMBER_ABSOLUTE_TIMEOUT` | Optional, seconds; default 14 and 30 days. Apply when "Auf diesem Gerät angemeldet bleiben" was ticked at the login |
 
 ## Security
 
@@ -90,7 +91,10 @@ The same rules as the PHP cockpit, checked by the integration tests:
   no roles: there every set-up user, disabled ones included, could do everything.
 - **Sessions:** stored in `web_sessions`; the cookie holds a random token, the table only its
   SHA-256. New token on every login step, 2 h idle and 12 h absolute timeout, deleted on logout.
-  Cookie `HttpOnly`, `SameSite=Strict`, `Secure` with the `__Host-` prefix.
+  Cookie `HttpOnly`, `SameSite=Strict`, `Secure` with the `__Host-` prefix. With "Auf diesem Gerät
+  angemeldet bleiben" (ticked by default only in the installed app) the session lasts 14 days idle
+  and 30 days absolute, and the cookie gets a matching `Max-Age`, so it survives closing the app;
+  the server enforces both timeouts itself. A new full login (password and code) is needed after that.
 - **CSRF:** every request that changes something needs the session's token in `X-CSRF-Token`,
   and a foreign `Origin` is refused.
 - **Headers:** a strict Content Security Policy. Scripts only from the own origin plus Nuxt's
