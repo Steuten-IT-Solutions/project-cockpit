@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { codeAt } from '../../server/lib/totp'
-import { Client } from './client'
+import { Client, loggedIn } from './client'
 import { BASE, USER, resetDatabase, sql, startServer, stopServer } from './setup'
 
 const totpNow = () => codeAt(USER.totp, Math.floor(Date.now() / 30000))
@@ -78,6 +78,44 @@ describe('login', () => {
     expect((await other.post('/api/login/code', { code: totpNow() })).status).toBe(401)
 
     expect((await client.post('/api/logout', {})).status).toBe(200)
+    expect((await client.session()).user).toBeNull()
+  })
+
+  it('keeps a remembered session longer and only then gives the cookie an expiry', async () => {
+    await sql('UPDATE users SET totp_last_step = 0')
+    const client = new Client()
+    await client.session()
+    const first = await client.post('/api/login', { username: USER.username, password: USER.password, remember: true })
+    // Before the second factor, nothing is remembered yet: no expiry on the cookie.
+    expect(first.headers.getSetCookie().join()).not.toContain('Max-Age')
+    await client.session()
+    const second = await client.post('/api/login/code', { code: totpNow() })
+    expect(second.status).toBe(200)
+    expect(second.headers.getSetCookie().join()).toContain(`Max-Age=${14 * 86400}`)
+    expect((await client.session()).user?.username).toBe(USER.username)
+
+    // A normal session of the same user next to it.
+    const normal = await loggedIn()
+    expect((await normal.request('/api/session')).headers.getSetCookie().join()).not.toContain('Max-Age')
+
+    // Three hours without use and 13 hours after the login: past the normal timeouts only.
+    await sql('UPDATE web_sessions SET seen_at = UTC_TIMESTAMP() - INTERVAL 3 HOUR, created_at = UTC_TIMESTAMP() - INTERVAL 13 HOUR WHERE user_id IS NOT NULL')
+    expect((await normal.session()).user).toBeNull()
+    expect((await client.session()).user?.username).toBe(USER.username)
+
+    // 15 days without use: the remembered session ends too.
+    await sql('UPDATE web_sessions SET seen_at = UTC_TIMESTAMP() - INTERVAL 15 DAY WHERE remember = 1')
+    expect((await client.session()).user).toBeNull()
+  })
+
+  it('ends a remembered session 30 days after the login, even when it is used', async () => {
+    await sql('UPDATE users SET totp_last_step = 0')
+    const client = new Client()
+    await client.session()
+    await client.post('/api/login', { username: USER.username, password: USER.password, remember: true })
+    await client.session()
+    expect((await client.post('/api/login/code', { code: totpNow() })).status).toBe(200)
+    await sql('UPDATE web_sessions SET created_at = UTC_TIMESTAMP() - INTERVAL 31 DAY WHERE remember = 1')
     expect((await client.session()).user).toBeNull()
   })
 

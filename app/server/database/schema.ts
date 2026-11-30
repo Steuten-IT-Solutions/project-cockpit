@@ -67,6 +67,7 @@ export const authEvents = mysqlTable('auth_events', {
 export const webSessions = mysqlTable('web_sessions', {
   id: char('id', { length: 64 }).primaryKey(),
   userId: int('user_id', { unsigned: true }),
+  remember: boolean('remember').notNull(),
   data: text('data').notNull(),
   createdAt: datetime('created_at', { mode: 'string' }).notNull(),
   seenAt: datetime('seen_at', { mode: 'string' }).notNull(),

@@ -94,11 +94,17 @@ export async function commitSession(event: H3Event): Promise<void> {
   if (!session.isStored) {
     return
   }
+  // A remembered session ("angemeldet bleiben") gets an expiry, so the browser keeps the cookie
+  // when it or the installed app is closed; it is sent again with every answer, so it moves on
+  // with the idle timeout. Without an expiry (normal session) the browser drops it on closing.
+  // The server checks the timeouts itself either way (server/lib/session.ts).
+  const maxAge = session.cookieMaxAge
   setCookie(event, sessionCookieName(event), session.token, {
     httpOnly: true,
     secure: useRuntimeConfig(event).secureCookies,
     sameSite: 'strict',
     path: '/',
+    ...(maxAge === null ? {} : { maxAge }),
   })
 }
 
