@@ -32,6 +32,8 @@ final class JsonDocument
                 self::int($line, 'vatRate'),
                 self::optional($line, 'description'),
                 array_key_exists('discountBp', $line) ? self::int($line, 'discountBp') : 0,
+                self::optional($line, 'periodFrom') === null ? null : self::date($line, 'periodFrom'),
+                self::optional($line, 'periodTo') === null ? null : self::date($line, 'periodTo'),
             );
         }
         $seller = self::party(self::map($data, 'seller'), true);
@@ -86,9 +88,11 @@ final class JsonDocument
             $options['meta'] = [
                 $words->get('number') => $invoice->number,
                 $words->get('date') => $words->date($invoice->issueDate),
-                $words->get('deliveryDate') => $words->date($invoice->deliveryDate),
-                $words->get('corrects') => (string)$invoice->precedingNumber,
             ];
+            if (!$invoice->periodsOnAllLines()) {
+                $options['meta'][$words->get('deliveryDate')] = $words->date($invoice->deliveryDate);
+            }
+            $options['meta'][$words->get('corrects')] = (string)$invoice->precedingNumber;
             $options['closing'] = $words->get('correctionClosing', (string)$invoice->precedingNumber);
         }
         if ($mode === 'quote') {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cockpit\Invoicing;
 
+use DateTimeImmutable;
 use InvalidArgumentException;
 
 /**
@@ -18,6 +19,8 @@ final readonly class InvoiceLine
     /**
      * @param int $vatRate percent, e.g. 19 or 7; 0 for small-business or exempt lines
      * @param int $discountBp discount on the line in hundredths of a percent (1000 = 10 %)
+     * @param ?DateTimeImmutable $periodFrom first day of the line's service period (BG-26), e.g. of a maintenance year
+     * @param ?DateTimeImmutable $periodTo last day of that period; both or neither are given
      */
     public function __construct(
         public string $name,
@@ -27,6 +30,8 @@ final readonly class InvoiceLine
         public int $vatRate = 0,
         public ?string $description = null,
         public int $discountBp = 0,
+        public ?DateTimeImmutable $periodFrom = null,
+        public ?DateTimeImmutable $periodTo = null,
     ) {
         if (trim($name) === '') {
             throw new InvalidArgumentException('A line needs a name.');
@@ -46,6 +51,17 @@ final readonly class InvoiceLine
         if ($discountBp < 0 || $discountBp > 10000) {
             throw new InvalidArgumentException('The discount must be between 0 and 100 percent.');
         }
+        if (($periodFrom === null) !== ($periodTo === null)) {
+            throw new InvalidArgumentException('A service period needs a first and a last day.');
+        }
+        if ($periodFrom !== null && $periodTo !== null && $periodTo < $periodFrom) {
+            throw new InvalidArgumentException('The service period must not end before it starts.');
+        }
+    }
+
+    public function hasPeriod(): bool
+    {
+        return $this->periodFrom !== null && $this->periodTo !== null;
     }
 
     /** Quantity times price in cents, rounded half up, before the discount. */

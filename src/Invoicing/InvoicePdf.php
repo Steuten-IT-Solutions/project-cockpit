@@ -84,7 +84,8 @@ final class InvoicePdf
         if ($buyer->countryLine !== null) {
             $address[] = $buyer->countryLine;
         }
-        $pdf->MultiCell(85, 5, self::t(implode("\n", $address)));
+        // Left-aligned: MultiCell justifies by default, which spreads a long name over the line.
+        $pdf->MultiCell(85, 5, self::t(implode("\n", $address)), 0, 'L');
 
         // Seller block on the right.
         $pdf->SetXY(125, 20);
@@ -98,11 +99,14 @@ final class InvoicePdf
         $meta = [
             $words->get('invoiceNumber') => $invoice->number,
             $words->get('invoiceDate') => $words->date($invoice->issueDate),
-            $words->get('deliveryDate') => $words->date($invoice->deliveryDate),
         ];
+        // With a service period on every line, the lines say when the service is given.
+        if (!$invoice->periodsOnAllLines()) {
+            $meta[$words->get('deliveryDate')] = $words->date($invoice->deliveryDate);
+        }
         if ($invoice->type === Invoice::TYPE_CREDIT_NOTE) {
             $meta[$words->get('cancels')] = (string)$invoice->precedingNumber;
-        } else {
+        } elseif (!$invoice->nothingDue()) {
             $meta[$words->get('dueDate')] = $words->date($invoice->dueDate);
         }
         $meta = $options['meta'] ?? $meta;
@@ -151,6 +155,12 @@ final class InvoicePdf
                 $pdf->Cell($w, 6, self::t($value), 0, 0, $align);
             }
             $pdf->Ln();
+            if ($line->periodFrom !== null && $line->periodTo !== null) {
+                $pdf->SetX(self::LEFT + 12);
+                $pdf->SetFont('DejaVu', '', 8);
+                $pdf->MultiCell($cols[1][1], 4, self::t($words->get('servicePeriod', $words->date($line->periodFrom), $words->date($line->periodTo))), 0, 'L');
+                $pdf->SetFont('DejaVu', '', 9);
+            }
             if ($line->discountBp > 0) {
                 $pdf->SetX(self::LEFT + 12);
                 $pdf->SetFont('DejaVu', '', 8);
@@ -196,7 +206,7 @@ final class InvoicePdf
         }
         $notes[] = $options['closing'] ?? ($invoice->type === Invoice::TYPE_CREDIT_NOTE
             ? $words->get('cancellationClosing', (string)$invoice->precedingNumber)
-            : $words->get('payBy', $words->date($invoice->dueDate)));
+            : ($invoice->nothingDue() ? $words->get('noPayment') : $words->get('payBy', $words->date($invoice->dueDate))));
         $pdf->MultiCell(self::WIDTH, 5, self::t(implode("\n", $notes)), 0, 'L');
 
         // Footer with the seller's mandatory details, on the last page.
