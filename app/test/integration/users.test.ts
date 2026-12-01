@@ -74,7 +74,7 @@ describe('users and roles', () => {
     expect((await send(anna, 'POST', '/api/users', { username: 'evil', firstName: 'E', lastName: 'Muster', roles: ['super'] })).status).toBe(403)
     // The start page's data answers with her part only.
     expect((await anna.request('/api/erp/overview')).status).toBe(200)
-    expect(await anna.json('/api/badges')).toMatchObject({ alerts: 0, mailWaiting: 0 })
+    expect(await anna.json('/api/badges')).toMatchObject({ alerts: 0, mailWaiting: 0, incomingDueSoon: 0, redCi: 0, missingSettings: false })
     // The icons come from an API route of Nuxt Icon, for everyone.
     expect((await anna.request('/api/_nuxt_icon/lucide.json?icons=house')).status).toBe(200)
     // A page outside her roles leads to the start page.

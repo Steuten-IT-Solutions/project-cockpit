@@ -80,6 +80,29 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   return items.sort((a, b) => ORDER[a.tone] - ORDER[b.tone])
 }
 
+/**
+ * Counters of everything still to do, as /api/badges answers them. Each counter is 0 for users
+ * whose roles do not open its area, so the total only counts what the user can act on.
+ */
+export interface OpenTasks {
+  alerts: number
+  overdueInvoices: number
+  mailWaiting: number
+  invoiceDrafts: number
+  incomingDueSoon: number
+  redCi: number
+  missingSettings: boolean
+}
+
+/**
+ * The number on the app icon and next to "Start": the same things as the list "Braucht
+ * Aufmerksamkeit" above, but counted one by one (3 receipts in the mailbox count 3, as each
+ * one is a separate task), so the number shrinks with every task done.
+ */
+export function openTaskCount(t: OpenTasks): number {
+  return t.alerts + t.overdueInvoices + t.mailWaiting + t.invoiceDrafts + t.incomingDueSoon + t.redCi + (t.missingSettings ? 1 : 0)
+}
+
 /** "Guten Morgen" … "Guten Abend" for an hour of the day (0–23). */
 export function greeting(hour: number, firstName: string | null = null): string {
   const text = hour >= 5 && hour < 11 ? 'Guten Morgen' : hour >= 11 && hour < 18 ? 'Guten Tag' : 'Guten Abend'

@@ -89,13 +89,35 @@ self.addEventListener('fetch', function (event) {
 // Web push. Pushes carry no payload; the details are behind the login on the page "Warnungen".
 self.addEventListener('push', function (event) {
   event.waitUntil(
-    self.registration.showNotification('Cockpit', {
-      body: 'Neue Warnung oder Entwarnung einer Kompanie-App. Zum Öffnen tippen.',
-      tag: 'cockpit-alert',
-      renotify: true,
-    })
+    Promise.all([
+      self.registration.showNotification('Cockpit', {
+        body: 'Neue Warnung oder Entwarnung einer Kompanie-App. Zum Öffnen tippen.',
+        tag: 'cockpit-alert',
+        renotify: true,
+      }),
+      updateAppBadge(),
+    ])
   );
 });
+
+// The number of open tasks on the installed app's icon (app/composables/useAppBadge.ts sets it
+// while the app is open). After a push it is fetched here, so the icon is current even when the
+// app is closed. Only with a valid login: the request carries the session cookie and is marked
+// as a poll, so it does not keep the session alive; without a login the number stays as it was.
+function updateAppBadge() {
+  if (!self.navigator || typeof self.navigator.setAppBadge !== 'function') return Promise.resolve();
+  return fetch('/api/badges', { credentials: 'same-origin', headers: { 'x-cockpit-poll': '1' } })
+    .then(function (response) {
+      if (!response.ok) return;
+      return response.json().then(function (badges) {
+        var total = Number(badges && badges.total) || 0;
+        return total > 0 ? self.navigator.setAppBadge(total) : self.navigator.clearAppBadge();
+      });
+    })
+    .catch(function () {
+      // Offline or not allowed: the number is only a hint.
+    });
+}
 
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
