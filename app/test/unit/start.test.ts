@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { attentionItems, firstNameOf, greeting, type AttentionInput } from '../../shared/lib/start'
+import { attentionItems, firstNameOf, greeting, openTaskCount, type AttentionInput, type OpenTasks } from '../../shared/lib/start'
 
 const empty: AttentionInput = { hasSettings: true, drafts: 0, incomingDueSoon: 0, overdueList: [], mailWaiting: 0, alerts: [], projects: [] }
 
@@ -61,5 +61,18 @@ describe('firstNameOf', () => {
     expect(firstNameOf({ username: 'admin', firstName: null })).toBeNull()
     expect(firstNameOf({ username: 'cs2026', firstName: null })).toBeNull()
     expect(firstNameOf({ username: 'c', firstName: null })).toBeNull()
+  })
+})
+
+describe('openTaskCount', () => {
+  const none: OpenTasks = { alerts: 0, overdueInvoices: 0, mailWaiting: 0, invoiceDrafts: 0, incomingDueSoon: 0, redCi: 0, missingSettings: false }
+
+  it('is 0 when nothing is to do', () => {
+    expect(openTaskCount(none)).toBe(0)
+  })
+
+  it('counts every single task, and missing company data once', () => {
+    expect(openTaskCount({ alerts: 1, overdueInvoices: 2, mailWaiting: 3, invoiceDrafts: 4, incomingDueSoon: 5, redCi: 6, missingSettings: true })).toBe(22)
+    expect(openTaskCount({ ...none, mailWaiting: 3 })).toBe(3)
   })
 })

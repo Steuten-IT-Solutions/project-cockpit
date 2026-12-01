@@ -86,6 +86,10 @@ describe('ERP', () => {
     const draft = await send('POST', '/api/erp/invoices', { customerId, projectId: '1', deliveryDate: '2026-11-20', paymentDays: 14, note: 'Danke', lines: [LINE] })
     expect(draft.status).toBe(200)
     invoiceId = draft.json.id as number
+    // The draft is a task: it counts on the app icon until it is finalized.
+    const badges = await client.json<{ invoiceDrafts: number, missingSettings: boolean, total: number }>('/api/badges')
+    expect(badges).toMatchObject({ invoiceDrafts: 1, missingSettings: false })
+    expect(badges.total).toBeGreaterThanOrEqual(1)
     const preview = await client.request(`/api/erp/invoices/${invoiceId}/preview`)
     expect(preview.headers.get('content-type')).toBe('application/pdf')
     const previewPdf = Buffer.from(await preview.arrayBuffer())
@@ -96,6 +100,7 @@ describe('ERP', () => {
     const finalized = await send('POST', `/api/erp/invoices/${invoiceId}/finalize`)
     expect(finalized.status).toBe(200)
     invoiceNumber = finalized.json.number as string
+    expect((await client.json<{ invoiceDrafts: number }>('/api/badges')).invoiceDrafts).toBe(0)
     expect(invoiceNumber).toMatch(/^R-\d{4}-0001$/)
     expect((await send('POST', `/api/erp/invoices/${invoiceId}/finalize`)).json.statusMessage).toBe('Die Rechnung ist bereits festgeschrieben.')
     expect((await send('PUT', `/api/erp/invoices/${invoiceId}`, { customerId, deliveryDate: '2026-11-20', lines: [LINE] })).status).toBe(422)

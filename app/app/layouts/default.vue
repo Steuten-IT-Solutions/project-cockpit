@@ -23,8 +23,12 @@ const { data: badges, refresh: refreshBadges } = useBadges()
 watch(() => route.path, () => {
   if (session.value?.user) refreshBadges()
 })
+// The number of open tasks on the installed app's icon (see useAppBadge for where it shows).
+useAppBadge(badges, () => Boolean(session.value?.user))
 function badge(to: string): { count: number, alarm: boolean } | null {
   const b = badges.value
+  // Start: everything still to do; red when something urgent is among it (as on the start page).
+  if (to === '/' && b.total > 0) return { count: b.total, alarm: b.alerts + b.overdueInvoices + b.redCi > 0 }
   if (to === '/erp/invoices' && b.overdueInvoices > 0) return { count: b.overdueInvoices, alarm: true }
   if (to === '/erp/incoming' && b.mailWaiting > 0) return { count: b.mailWaiting, alarm: false }
   if (to === '/alerts' && b.alerts > 0) return { count: b.alerts, alarm: true }
@@ -45,6 +49,8 @@ async function logout() {
   busy.value = true
   try {
     await cockpitPost('/api/logout')
+    // No numbers of the company on the icon of a logged-out app.
+    setAppBadge(0)
     await refreshCockpitSession()
     await navigateTo('/login')
   }
@@ -144,7 +150,13 @@ async function logout() {
             <NuxtLink :to="tab.to" class="flex flex-col items-center gap-0.5 py-1" :class="active === tab.to ? 'font-semibold text-primary' : 'text-muted'" :aria-current="active === tab.to ? 'page' : undefined">
               <span class="relative">
                 <UIcon :name="tab.icon" class="size-6" />
-                <span v-if="badge(tab.to)?.alarm" class="absolute -right-1 -top-0.5 size-2 rounded-full bg-error" />
+                <!-- Start: the number of open tasks; other tabs: a red dot when something is urgent. -->
+                <span
+                  v-if="tab.to === '/' && badge(tab.to)"
+                  class="absolute -right-2.5 -top-1 min-w-4 rounded-full px-1 text-center text-[10px] font-semibold leading-4 tabular-nums text-inverted"
+                  :class="badge(tab.to)!.alarm ? 'bg-error' : 'bg-primary'"
+                >{{ badge(tab.to)!.count > 99 ? '99+' : badge(tab.to)!.count }}</span>
+                <span v-else-if="badge(tab.to)?.alarm" class="absolute -right-1 -top-0.5 size-2 rounded-full bg-error" />
               </span>
               {{ tab.label }}
             </NuxtLink>
