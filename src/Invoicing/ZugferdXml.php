@@ -57,10 +57,22 @@ final class ZugferdXml
             $b->setDocumentBuyerCommunication('EM', $buyer->email);
         }
 
-        $b->setDocumentSupplyChainEvent($invoice->deliveryDate);
+        // The time of supply: the delivery date (BT-72), or the service periods of the lines
+        // (BG-26), with the invoice period (BG-14) when all lines share one.
+        if (!$invoice->periodsOnAllLines()) {
+            $b->setDocumentSupplyChainEvent($invoice->deliveryDate);
+        }
+        $period = $invoice->commonPeriod();
+        if ($period !== null) {
+            $b->setDocumentBillingPeriod($period[0], $period[1], null);
+        }
         if ($invoice->type === Invoice::TYPE_INVOICE) {
             $b->addDocumentPaymentMeanToCreditTransfer(strtoupper(str_replace(' ', '', $invoice->iban)), $seller->name, null, $invoice->bic, $invoice->number);
-            $b->addDocumentPaymentTerm($invoice->texts()->get('paymentTerm', $invoice->texts()->date($invoice->dueDate)), $invoice->dueDate);
+            if ($invoice->nothingDue()) {
+                $b->addDocumentPaymentTerm($invoice->texts()->get('noPayment'));
+            } else {
+                $b->addDocumentPaymentTerm($invoice->texts()->get('paymentTerm', $invoice->texts()->date($invoice->dueDate)), $invoice->dueDate);
+            }
         }
 
         foreach ($invoice->vatBreakdown() as $group) {
@@ -81,6 +93,9 @@ final class ZugferdXml
             $b->setDocumentPositionNetPrice(self::eur($line->unitPriceCents));
             $b->setDocumentPositionQuantity($line->quantityMilli / 1000, $line->unit);
             $b->addDocumentPositionTax($invoice->categoryOf($line), 'VAT', (float)$line->vatRate);
+            if ($line->periodFrom !== null && $line->periodTo !== null) {
+                $b->setDocumentPositionBillingPeriod($line->periodFrom, $line->periodTo);
+            }
             if ($line->discountBp > 0) {
                 // Line allowance (BG-27): reason code 95 is "Discount" in UNTDID 5189.
                 $b->addDocumentPositionAllowanceCharge(

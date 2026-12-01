@@ -179,6 +179,42 @@ final class InvoicingTest extends TestCase
         self::assertStringStartsWith('Payable without deduction by ', $xpath->evaluate('string(//ram:SpecifiedTradePaymentTerms/ram:Description)'));
     }
 
+    public function testServicePeriodsReplaceTheDeliveryDate(): void
+    {
+        $samples = Samples::all();
+
+        $free = self::xpath(ZugferdXml::xml($samples['wartung-kostenlos']));
+        self::assertSame(0.0, $free->evaluate('count(//ram:ActualDeliverySupplyChainEvent)'), 'No delivery date (BT-72) beside the periods.');
+        self::assertSame('20261201', $free->evaluate('string(//ram:ApplicableHeaderTradeSettlement/ram:BillingSpecifiedPeriod/ram:StartDateTime/udt:DateTimeString)'));
+        self::assertSame('20271130', $free->evaluate('string(//ram:SpecifiedLineTradeSettlement/ram:BillingSpecifiedPeriod/ram:EndDateTime/udt:DateTimeString)'));
+        self::assertSame('Es ist keine Zahlung fällig.', $free->evaluate('string(//ram:SpecifiedTradePaymentTerms/ram:Description)'));
+        self::assertSame(0.0, $free->evaluate('count(//ram:SpecifiedTradePaymentTerms/ram:DueDateDateTime)'));
+        self::assertTrue($samples['wartung-kostenlos']->nothingDue());
+
+        $mixed = self::xpath(ZugferdXml::xml($samples['zeitraeume']));
+        self::assertSame(0.0, $mixed->evaluate('count(//ram:ApplicableHeaderTradeSettlement/ram:BillingSpecifiedPeriod)'), 'Different periods: no invoice period.');
+        self::assertSame(2.0, $mixed->evaluate('count(//ram:SpecifiedLineTradeSettlement/ram:BillingSpecifiedPeriod)'));
+        self::assertSame(0.0, $mixed->evaluate('count(//ram:ActualDeliverySupplyChainEvent)'));
+        self::assertFalse($samples['zeitraeume']->nothingDue());
+
+        // A line without a period keeps the delivery date.
+        $plain = self::xpath(ZugferdXml::xml($samples['kleinunternehmer']));
+        self::assertSame('20261115', $plain->evaluate('string(//ram:ActualDeliverySupplyChainEvent/ram:OccurrenceDateTime/udt:DateTimeString)'));
+        self::assertSame(0.0, $plain->evaluate('count(//ram:BillingSpecifiedPeriod)'));
+    }
+
+    public function testRejectsHalfOrReversedPeriods(): void
+    {
+        foreach ([[new DateTimeImmutable('2026-12-01'), null], [new DateTimeImmutable('2026-12-02'), new DateTimeImmutable('2026-12-01')]] as [$from, $to]) {
+            try {
+                new InvoiceLine('Wartung', 1000, 'LS', 100, periodFrom: $from, periodTo: $to);
+                self::fail('Expected an exception.');
+            } catch (InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
+    }
+
     private static function xpath(string $xml): DOMXPath
     {
         $doc = new DOMDocument();
@@ -186,6 +222,7 @@ final class InvoicingTest extends TestCase
         $xpath = new DOMXPath($doc);
         $xpath->registerNamespace('rsm', 'urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100');
         $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');
+        $xpath->registerNamespace('udt', 'urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100');
 
         return $xpath;
     }

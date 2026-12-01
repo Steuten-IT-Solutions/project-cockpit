@@ -43,3 +43,6 @@ export const num = (value: unknown): number => (value === null || value === unde
 
 /** Lines as stored (invoice_lines, subscription_lines, sales_lines) in the shape of `Line`. */
 export const LINE_COLUMNS = 'name, description, quantity_milli AS quantityMilli, unit, unit_price_cents AS unitPriceCents, vat_rate AS vatRate, discount_bp AS discountBp'
+
+/** Invoice lines also carry their service period (0034). */
+export const INVOICE_LINE_COLUMNS = `${LINE_COLUMNS}, period_from AS periodFrom, period_to AS periodTo`

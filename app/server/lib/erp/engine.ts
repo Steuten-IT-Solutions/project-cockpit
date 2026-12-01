@@ -35,7 +35,7 @@ export interface RenderDocument {
   dueDate: string
   seller: PartyDocument
   buyer: PartyDocument
-  lines: { name: string, description: string | null, quantityMilli: number, unit: string, unitPriceCents: number, vatRate: number, discountBp: number }[]
+  lines: { name: string, description: string | null, quantityMilli: number, unit: string, unitPriceCents: number, vatRate: number, discountBp: number, periodFrom?: string | null, periodTo?: string | null }[]
   smallBusiness: boolean
   iban: string
   bic?: string | null

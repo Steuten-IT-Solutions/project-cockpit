@@ -51,6 +51,25 @@ final class Samples
                 ],
                 false, $iban, bic: 'COBADEFFXXX', exemptionReason: 'Steuerfreie Leistung (Beispieltext für den Test).',
             ),
+            // A maintenance year billed in advance and given free of charge: the period is on
+            // the line (and as invoice period), there is no delivery date and nothing to pay.
+            'wartung-kostenlos' => new Invoice(
+                'R-2026-0003', $issued, new DateTimeImmutable('2027-11-30'), $due, $seller, $buyer,
+                [new InvoiceLine('Wartung Kompanie-App jährlich', 1000, 'LS', 10000, discountBp: 10000,
+                    periodFrom: new DateTimeImmutable('2026-12-01'), periodTo: new DateTimeImmutable('2027-11-30'))],
+                true, $iban,
+            ),
+            // Lines with different service periods: no common invoice period.
+            'zeitraeume' => new Invoice(
+                'R-2026-0004', $issued, new DateTimeImmutable('2027-11-30'), $due, $seller, $buyer,
+                [
+                    new InvoiceLine('Wartung Kompanie-App jährlich', 1000, 'LS', 10000,
+                        periodFrom: new DateTimeImmutable('2026-12-01'), periodTo: new DateTimeImmutable('2027-11-30')),
+                    new InvoiceLine('Hosting monatlich', 1000, 'MON', 1500,
+                        periodFrom: new DateTimeImmutable('2026-12-01'), periodTo: new DateTimeImmutable('2026-12-31')),
+                ],
+                true, $iban,
+            ),
         ];
     }
 }

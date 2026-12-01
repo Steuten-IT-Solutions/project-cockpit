@@ -324,6 +324,11 @@ describe('ERP', () => {
     const { invoices } = await client.json<{ invoices: InvoiceSummary[] }>('/api/erp/invoices')
     const drafts = invoices.filter(i => i.state === 'draft' && i.deliveryDate.startsWith('2026-0'))
     expect(drafts.map(i => i.deliveryDate).sort()).toEqual(['2026-01-31', '2026-02-28'])
+    // The period is on every line (printed there and in the e-invoice), not in the note.
+    const january = (await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${drafts.find(i => i.deliveryDate === '2026-01-31')!.id}`)).invoice
+    expect(january.note).toBeNull()
+    expect(january.lines[0]).toMatchObject({ periodFrom: '2026-01-01', periodTo: '2026-01-31' })
+    expect((await client.request(`/api/erp/invoices/${january.id}/preview`)).headers.get('content-type')).toBe('application/pdf')
 
     // A maintenance contract needs the app's project; without renewal no drafts are created.
     const contract = { customerId, name: 'Wartung App', intervalMonths: 12, nextDate: '2026-01-01', maintenance: true, renews: false, lines: [LINE] }

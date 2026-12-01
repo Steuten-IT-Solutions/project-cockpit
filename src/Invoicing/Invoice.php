@@ -81,6 +81,52 @@ final readonly class Invoice
         }
     }
 
+    /**
+     * Whether every line names its own service period. Then the periods on the lines are the
+     * time of supply (§ 14 Abs. 4 Nr. 6 UStG), and the document carries no single delivery
+     * date: for a maintenance year billed in advance the last day would read as if the
+     * service had already been given.
+     */
+    public function periodsOnAllLines(): bool
+    {
+        foreach ($this->lines as $line) {
+            if (!$line->hasPeriod()) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The one service period all lines share, for the invoice period of the e-invoice (BG-14);
+     * null if a line has none or the lines differ.
+     *
+     * @return array{DateTimeImmutable, DateTimeImmutable}|null
+     */
+    public function commonPeriod(): ?array
+    {
+        $period = null;
+        foreach ($this->lines as $line) {
+            if ($line->periodFrom === null || $line->periodTo === null) {
+                return null;
+            }
+            if ($period === null) {
+                $period = [$line->periodFrom, $line->periodTo];
+            } elseif ($line->periodFrom != $period[0] || $line->periodTo != $period[1]) {
+                return null;
+            }
+        }
+
+        return $period;
+    }
+
+    /** Nothing to pay: an invoice of 0,00 € (e.g. a position given free of charge). */
+    public function nothingDue(): bool
+    {
+        return $this->type === self::TYPE_INVOICE && $this->grossTotal() === 0;
+    }
+
     /** EN 16931 VAT category code of a line. */
     public function categoryOf(InvoiceLine $line): string
     {

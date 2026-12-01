@@ -7,7 +7,9 @@ import type { CatalogItem } from '#shared/types/erp'
 // computed here with the same rules as on the server (shared/lib/erp.ts), so what
 // is shown while typing is what will be printed.
 const lines = defineModel<LineForm[]>({ required: true })
-const props = defineProps<{ catalog: CatalogItem[], smallBusiness: boolean }>()
+// periods: show the service period of each line (invoices only; quotes, orders and recurring
+// invoices do not store one, the recurring invoice sets it when it creates the draft).
+const props = defineProps<{ catalog: CatalogItem[], smallBusiness: boolean, periods?: boolean }>()
 // The recurring invoice takes the article's rhythm from this.
 const emit = defineEmits<{ picked: [item: CatalogItem] }>()
 
@@ -96,6 +98,14 @@ const sum = computed(() => totals(lines.value
         <div class="col-span-2 text-right text-sm sm:col-span-1 sm:pt-7">
           <span class="text-muted">Netto </span><strong>{{ lineSum(line) }}</strong>
         </div>
+      </div>
+      <div v-if="periods" class="grid grid-cols-2 gap-2 sm:grid-cols-6">
+        <UFormField label="Leistung von" hint="optional" class="sm:col-span-2">
+          <UInput v-model="line.periodFrom" type="date" class="w-full" />
+        </UFormField>
+        <UFormField label="Leistung bis" class="sm:col-span-2">
+          <UInput v-model="line.periodTo" type="date" class="w-full" />
+        </UFormField>
       </div>
     </div>
 

@@ -74,6 +74,21 @@ final class JsonDocumentTest extends TestCase
         self::assertArrayNotHasKey('title', JsonDocument::options($cancellation, JsonDocument::invoice($cancellation)));
     }
 
+    public function testTakesServicePeriodsPerLine(): void
+    {
+        $data = self::document();
+        $data['lines'][0] += ['periodFrom' => '2026-12-01', 'periodTo' => '2027-11-30'];
+        $invoice = JsonDocument::invoice($data);
+        self::assertSame('2026-12-01', $invoice->lines[0]->periodFrom?->format('Y-m-d'));
+        self::assertTrue($invoice->periodsOnAllLines());
+        $correction = ['type' => '381', 'precedingNumber' => 'R-2026-0001', 'correction' => true, 'number' => 'R-2026-0002'] + $data;
+        self::assertArrayNotHasKey('Leistungsdatum', JsonDocument::options($correction, JsonDocument::invoice($correction))['meta'] ?? []);
+        self::assertFalse(JsonDocument::invoice(self::document())->periodsOnAllLines());
+        $data['lines'][0]['periodTo'] = '30.11.2027';
+        $this->expectException(InvalidArgumentException::class);
+        JsonDocument::invoice($data);
+    }
+
     public function testPrintsTheCustomersLanguage(): void
     {
         $data = ['language' => 'en'] + self::document();

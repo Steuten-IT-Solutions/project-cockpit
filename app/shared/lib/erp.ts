@@ -26,6 +26,12 @@ export interface Line {
   vatRate: number
   /** Discount on the line in hundredths of a percent: 1000 = 10 %, 0 = none. */
   discountBp: number
+  /**
+   * Service period of the line (YYYY-MM-DD), e.g. the maintenance year of a recurring
+   * invoice. Only invoice lines store it; both or neither are set.
+   */
+  periodFrom?: string | null
+  periodTo?: string | null
 }
 
 /** A line as typed into the form: quantity and price as German text. */
@@ -38,6 +44,9 @@ export interface LineForm {
   vatRate: number
   /** Discount in percent as German text ("10", "12,5"); empty for none. */
   discount: string
+  /** Service period (YYYY-MM-DD); empty for none. Only invoices show these fields. */
+  periodFrom?: string
+  periodTo?: string
 }
 
 type Priced = Pick<Line, 'quantityMilli' | 'unitPriceCents'> & { discountBp?: number }
@@ -196,7 +205,14 @@ export function lineFromForm(form: Partial<LineForm>, position: number, smallBus
   if (smallBusiness && vatRate !== 0) return `Position ${position}: Als Kleinunternehmer darfst du keine Umsatzsteuer ausweisen (§ 19 UStG).`
   const discountBp = parsePercent(form.discount ?? '')
   if (discountBp === null) return `Position ${position}: Der Rabatt muss ein Prozentsatz zwischen 0 und 100 sein, z. B. 10 oder 12,5.`
-  return { name, description: cleanText(form.description, 500, true), quantityMilli, unit: form.unit, unitPriceCents, vatRate, discountBp }
+  const fromText = (form.periodFrom ?? '').trim()
+  const toText = (form.periodTo ?? '').trim()
+  const periodFrom = fromText === '' ? null : isoDate(fromText)
+  const periodTo = toText === '' ? null : isoDate(toText)
+  if ((fromText !== '' && periodFrom === null) || (toText !== '' && periodTo === null)) return `Position ${position}: Der Leistungszeitraum ist kein gültiges Datum.`
+  if ((periodFrom === null) !== (periodTo === null)) return `Position ${position}: Bitte Beginn und Ende des Leistungszeitraums angeben (oder beide leer lassen).`
+  if (periodFrom !== null && periodTo !== null && periodTo < periodFrom) return `Position ${position}: Der Leistungszeitraum endet vor seinem Beginn.`
+  return { name, description: cleanText(form.description, 500, true), quantityMilli, unit: form.unit, unitPriceCents, vatRate, discountBp, periodFrom, periodTo }
 }
 
 /** All lines of a document; at least one, at most 100. */
@@ -216,6 +232,7 @@ export function lineToForm(line: Line): LineForm {
   return {
     name: line.name, description: line.description ?? '', quantity: quantity(line.quantityMilli),
     unit: line.unit, price: priceText(line.unitPriceCents), vatRate: line.vatRate, discount: percentText(line.discountBp),
+    periodFrom: line.periodFrom ?? '', periodTo: line.periodTo ?? '',
   }
 }
 

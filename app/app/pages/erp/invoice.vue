@@ -225,7 +225,7 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
             <UFormField label="Projekt" hint="optional">
               <USelect v-model="form.projectId" :items="projectItems" class="w-full" />
             </UFormField>
-            <UFormField label="Leistungsdatum" required help="Tag der Lieferung oder Leistung (bei Zeiträumen: das Ende).">
+            <UFormField label="Leistungsdatum" required help="Tag der Lieferung oder Leistung. Haben alle Positionen einen Leistungszeitraum, steht stattdessen der Zeitraum bei den Positionen.">
               <UInput v-model="form.deliveryDate" type="date" class="w-full" />
             </UFormField>
             <UFormField label="Zahlungsziel (Tage)" help="Fällig ab dem Rechnungsdatum, also dem Tag des Festschreibens.">
@@ -238,7 +238,7 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
           <h2 class="font-semibold text-highlighted">
             Positionen
           </h2>
-          <ErpLines v-model="form.lines" :catalog="data.catalog" :small-business="data.smallBusiness" />
+          <ErpLines v-model="form.lines" :catalog="data.catalog" :small-business="data.smallBusiness" periods />
           <div class="flex flex-wrap gap-2 border-t border-default pt-4">
             <UButton type="submit" :loading="busy === 'save'">
               Speichern
@@ -340,6 +340,9 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
             <li v-for="(l, i) in invoice.lines" :key="i" class="flex justify-between gap-4 py-2">
               <div>
                 <strong>{{ l.name }}</strong>
+                <p v-if="l.periodFrom && l.periodTo" class="text-muted">
+                  Leistungszeitraum {{ day(l.periodFrom) }} – {{ day(l.periodTo) }}
+                </p>
                 <p v-if="l.description" class="whitespace-pre-line text-muted">
                   {{ l.description }}
                 </p>
@@ -491,7 +494,7 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
           Rechnungskorrektur …
         </UButton>
         <form v-else class="mt-3 space-y-3" @submit.prevent="correct">
-          <ErpLines v-model="correctionLines" :catalog="[]" :small-business="data.smallBusiness" />
+          <ErpLines v-model="correctionLines" :catalog="[]" :small-business="data.smallBusiness" periods />
           <UFormField label="Grund" hint="optional, steht auf der Rechnungskorrektur">
             <UInput v-model="correctionReason" :maxlength="300" class="w-full" />
           </UFormField>

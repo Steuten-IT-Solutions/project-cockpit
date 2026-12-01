@@ -1,6 +1,5 @@
 import type { Pool } from 'mysql2/promise'
 import { addMonths, type Line, period } from '#shared/lib/erp'
-import { NOTES } from '#shared/lib/language'
 import { type ContractState, contractState, pickContract, renews } from '#shared/lib/maintenance'
 import type { Subscription } from '#shared/types/erp'
 import type { SubscriptionInput } from './forms'
@@ -106,11 +105,13 @@ export class SubscriptionRepository {
       const s = locked === null ? null : await this.find(id, db)
       if (s === null || !renews(s)) return null
       const range = period(s.nextDate, s.intervalMonths)
-      const customer = await new MasterData(db).customer(s.customerId)
-      const note = [NOTES.servicePeriod(customer?.language ?? 'de', range.from, range.to), s.note].filter(v => v !== null && v !== '').join('\n')
+      // The period goes on every line (printed below its name and in the e-invoice per
+      // position), so lines added to the draft by hand can have periods of their own.
+      // deliveryDate stays stored for the lists; the document leaves it out (InvoicePdf).
       const invoiceId = await invoices.createDraft({
         customerId: s.customerId, projectId: s.projectId, deliveryDate: range.to, paymentDays: settings?.paymentDays ?? 14,
-        note, lines: s.lines, source: { type: 'subscription', id },
+        note: s.note === null || s.note === '' ? null : s.note,
+        lines: s.lines.map(l => ({ ...l, periodFrom: range.from, periodTo: range.to })), source: { type: 'subscription', id },
       }, now, db)
       const next = addMonths(s.nextDate, s.intervalMonths)
       const ended = s.endDate !== null && next > s.endDate

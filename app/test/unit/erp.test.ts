@@ -73,7 +73,11 @@ describe('amounts', () => {
 
   it('validates lines with German messages', () => {
     const ok = { name: 'Beratung', description: '', quantity: '1,5', unit: 'HUR', price: '90', vatRate: 0, discount: '' }
-    expect(lineFromForm(ok, 1, true)).toEqual({ name: 'Beratung', description: null, quantityMilli: 1500, unit: 'HUR', unitPriceCents: 9000, vatRate: 0, discountBp: 0 })
+    expect(lineFromForm(ok, 1, true)).toEqual({ name: 'Beratung', description: null, quantityMilli: 1500, unit: 'HUR', unitPriceCents: 9000, vatRate: 0, discountBp: 0, periodFrom: null, periodTo: null })
+    expect(lineFromForm({ ...ok, periodFrom: '2026-12-01', periodTo: '2027-11-30' }, 1, true)).toMatchObject({ periodFrom: '2026-12-01', periodTo: '2027-11-30' })
+    expect(lineFromForm({ ...ok, periodFrom: '2026-12-01', periodTo: '' }, 2, true)).toContain('Position 2: Bitte Beginn und Ende')
+    expect(lineFromForm({ ...ok, periodFrom: '2026-12-02', periodTo: '2026-12-01' }, 1, true)).toContain('endet vor seinem Beginn')
+    expect(lineFromForm({ ...ok, periodFrom: '2026-02-30', periodTo: '2026-03-01' }, 1, true)).toContain('kein gültiges Datum')
     expect(lineFromForm({ ...ok, discount: '12,5 %' }, 1, true)).toMatchObject({ discountBp: 1250 })
     expect(lineFromForm({ ...ok, discount: '101' }, 4, true)).toContain('Position 4: Der Rabatt')
     expect(lineFromForm({ ...ok, discount: '-5' }, 4, true)).toContain('Der Rabatt')

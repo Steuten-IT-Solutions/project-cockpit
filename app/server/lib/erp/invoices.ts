@@ -5,7 +5,7 @@ import { DRAFT_NUMBER, type Language, languageOf, NOTES } from '#shared/lib/lang
 import type { CompanySettings, InvoiceDetail, InvoiceEvent, InvoiceSummary, Payment, Reminder } from '#shared/types/erp'
 import { EngineInputError, type InvoiceEngine, type PartyDocument, type RenderDocument } from './engine'
 import { MasterData } from './masterData'
-import { exec, LINE_COLUMNS, num, one, rows, type Sql, transaction } from './sql'
+import { exec, INVOICE_LINE_COLUMNS, num, one, rows, type Sql, transaction } from './sql'
 
 // Outgoing invoices (module 1). A draft can be changed freely. Finalizing gives it the
 // next number, freezes seller and buyer, renders the ZUGFeRD PDF and the XML once and
@@ -121,7 +121,7 @@ export class InvoiceRepository {
   }
 
   async lines(id: number, db: Sql = this.pool): Promise<Line[]> {
-    return rows<Line>(db, `SELECT ${LINE_COLUMNS} FROM invoice_lines WHERE invoice_id = ? ORDER BY position, id`, [id])
+    return rows<Line>(db, `SELECT ${INVOICE_LINE_COLUMNS} FROM invoice_lines WHERE invoice_id = ? ORDER BY position, id`, [id])
   }
 
   async createDraft(d: DraftInput, now: string, db: Sql = this.pool): Promise<number> {
@@ -165,8 +165,9 @@ export class InvoiceRepository {
 
   private async writeLines(db: Sql, invoiceId: number, lines: Line[]): Promise<void> {
     for (const [i, l] of lines.entries()) {
-      await exec(db, `INSERT INTO invoice_lines (invoice_id, position, name, description, quantity_milli, unit, unit_price_cents, vat_rate, discount_bp)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [invoiceId, i + 1, l.name, l.description, l.quantityMilli, l.unit, l.unitPriceCents, l.vatRate, l.discountBp])
+      await exec(db, `INSERT INTO invoice_lines (invoice_id, position, name, description, quantity_milli, unit, unit_price_cents, vat_rate, discount_bp, period_from, period_to)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [invoiceId, i + 1, l.name, l.description, l.quantityMilli, l.unit, l.unitPriceCents, l.vatRate, l.discountBp,
+        l.periodFrom ?? null, l.periodTo ?? null])
     }
   }
 
