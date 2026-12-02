@@ -19,6 +19,7 @@ export async function sessionState(event: H3Event): Promise<SessionState> {
     user: user === null ? null : { id: user.id, username: user.username, firstName: firstNameOf(user), roles: parseRoles(user.roles) },
     pending: (await pendingUser(event)) !== null,
     csrf: session.csrf,
+    rememberUntil: user === null ? null : session.rememberUntil,
     timezone: cockpitConfig(event).timezone,
   }
 }

@@ -92,11 +92,18 @@ describe('login', () => {
     const second = await client.post('/api/login/code', { code: totpNow() })
     expect(second.status).toBe(200)
     expect(second.headers.getSetCookie().join()).toContain(`Max-Age=${14 * 86400}`)
-    expect((await client.session()).user?.username).toBe(USER.username)
+    const state = await client.session() as Awaited<ReturnType<Client['session']>> & { rememberUntil: string | null }
+    expect(state.user?.username).toBe(USER.username)
+    // Shown under "Mehr": the latest end, 30 days after the login.
+    expect(Date.parse(`${state.rememberUntil!.replace(' ', 'T')}Z`) - Date.now()).toBeGreaterThan(29 * 86400 * 1000)
+    // The list of logins shows the kind of login.
+    expect(await sql("SELECT id FROM auth_events WHERE event = 'login_remember'")).toHaveLength(1)
 
     // A normal session of the same user next to it.
     const normal = await loggedIn()
-    expect((await normal.request('/api/session')).headers.getSetCookie().join()).not.toContain('Max-Age')
+    const normalState = await normal.request('/api/session')
+    expect(normalState.headers.getSetCookie().join()).not.toContain('Max-Age')
+    expect(((await normalState.json()) as { rememberUntil: string | null }).rememberUntil).toBeNull()
 
     // Three hours without use and 13 hours after the login: past the normal timeouts only.
     await sql('UPDATE web_sessions SET seen_at = UTC_TIMESTAMP() - INTERVAL 3 HOUR, created_at = UTC_TIMESTAMP() - INTERVAL 13 HOUR WHERE user_id IS NOT NULL')

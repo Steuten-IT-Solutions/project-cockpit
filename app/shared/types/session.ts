@@ -13,6 +13,11 @@ export interface CockpitSession {
   csrf: string
   /** Time zone for displaying times, e.g. Europe/Berlin. */
   timezone: string
+  /**
+   * Set when the user chose "Auf diesem Gerät angemeldet bleiben": when this login ends at the
+   * latest (UTC 'YYYY-MM-DD HH:MM:SS'). null for a normal login (2 h without use).
+   */
+  rememberUntil: string | null
   /** One-time message for the next page. */
   flash: string | null
 }

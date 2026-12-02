@@ -88,6 +88,18 @@ export class Session {
     return Math.max(0, Math.min(idle, absolute - age))
   }
 
+  /**
+   * When a remembered session ends at the latest (UTC, as stored), shown under "Mehr" so the user
+   * can see that "angemeldet bleiben" is on. null for a normal session.
+   */
+  get rememberUntil(): string | null {
+    if (!this.rememberValue || this.userId === null) {
+      return null
+    }
+    const { absolute } = timeouts(this.options, this.userId, true)
+    return utc(0, (utcSeconds(this.createdAt) + absolute) * 1000)
+  }
+
   /** Whether the visitor must get (or keep) the cookie: false for a new session that was never needed. */
   get isStored(): boolean {
     return this.stored

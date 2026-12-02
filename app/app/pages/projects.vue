@@ -41,6 +41,7 @@ function installationBadge(projectId: number): { label: string, tone: 'ok' | 'fa
 
 const EVENT_LABELS: Record<string, string> = {
   login: 'Anmeldung',
+  login_remember: 'Anmeldung (angemeldet bleiben)',
   login_recovery: 'Anmeldung mit Wiederherstellungscode',
   login_failed: 'Falsches Passwort',
   code_failed: 'Falscher Code',
