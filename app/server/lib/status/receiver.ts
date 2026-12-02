@@ -3,7 +3,7 @@ import type { Crypto } from '../crypto'
 import { JsonError, phpJsonDecode } from '../json'
 import type { ContractState } from '#shared/lib/maintenance'
 import { utc } from '../time'
-import { type Format2, fromFormat2, fromPayload, type StatusRow } from './report'
+import { claimedInstallation, type Format2, fromFormat2, fromPayload, missingField, type StatusRow } from './report'
 
 // Accepts status reports at POST / of the status subdomain (src/Status/Receiver.php).
 //
@@ -17,7 +17,10 @@ import { type Format2, fromFormat2, fromPayload, type StatusRow } from './report
 // within REPLAY_WINDOW of the receiver's clock and "nonce" must be new.
 //
 // Both: at most MAX_BODY per report and 2000 reports per hour in total. The database is only
-// opened once a report passed validation, so junk requests never touch it.
+// opened once a report passed validation, so junk requests never touch it. Exception: a format 2
+// report that names an installation in the right shape but is refused anyway (unreadable required
+// field, clock outside the window, wrong signature) is counted and noted for that installation,
+// so the cockpit can warn "Meldung abgelehnt" at once (installations.rejected_at).
 
 export const MAX_BODY = 16384
 export const MAX_PER_HOUR = 2000
@@ -66,6 +69,11 @@ export interface InstallationStore {
   claimNonce(installation: string, nonce: string, now: string): Promise<boolean>
   register(report: Format2, secretEnc: string, now: string): Promise<boolean>
   record(report: Format2, now: string): Promise<void>
+  /**
+   * Notes that a report of this installation was refused and why; nothing happens for an unknown id.
+   * The cockpit warns until a later report is accepted (installations.rejected_at, migration 0035).
+   */
+  rejected(installation: string, code: string, now: string): Promise<void>
   /** The maintenance contract of the company (owner/name) in the ERP, null if it has none. */
   contract(kompanie: string): Promise<ContractState | null>
 }
@@ -122,8 +130,13 @@ export class Receiver {
 
   private async format2(payload: unknown, body: Buffer, signature: string, now: number): Promise<Answer> {
     const report = fromFormat2(payload, this.org, now)
-    if (report === null) return json(400, { error: 'invalid', code: 'invalid' })
-    if (Math.abs(report.sent - now) > REPLAY_WINDOW) return json(409, { error: 'outside the time window', code: 'replay' })
+    if (report === null) {
+      return this.refuse(claimedInstallation(payload), `invalid:${missingField(payload, this.org)}`, json(400, { error: 'invalid', code: 'invalid' }), now)
+    }
+    if (Math.abs(report.sent - now) > REPLAY_WINDOW) {
+      // Most likely the clock of the app's server is wrong.
+      return this.refuse(report.installation, 'clock', json(409, { error: 'outside the time window', code: 'replay' }), now)
+    }
 
     const store = this.installations()
     // Counted before any other database work, rejected attempts included.
@@ -145,6 +158,7 @@ export class Receiver {
     }
     // The stored secret decides; a "key" in the report never replaces it.
     if (known !== null && !hashEquals(sign(body, this.crypto.decrypt(known.secretEnc)), signature)) {
+      await store.rejected(report.installation, 'signature', at)
       return json(401, { error: 'bad signature', code: 'bad_signature' })
     }
     if (!(await store.claimNonce(report.installation, report.nonce, at))) {
@@ -152,6 +166,21 @@ export class Receiver {
     }
     await store.record(report, at)
     return this.accepted(store, report, known === null ? report.key! : this.crypto.decrypt(known.secretEnc))
+  }
+
+  /**
+   * Answers a refused report. If it names an installation, the refusal is noted for the cockpit's
+   * warning, after the hourly limit (so junk cannot write without limit; an unknown id writes nothing).
+   * A nonce seen before is not noted: that is a replay or a retried request, not a broken app.
+   */
+  private async refuse(installation: string | null, code: string, answer: Answer, now: number): Promise<Answer> {
+    if (installation === null) return answer
+    const store = this.installations()
+    if (await store.countInHour(hourBucket(now), hourBucket(now - 86400)) > MAX_PER_HOUR) {
+      return json(429, { error: 'too many reports', code: 'rate_limited' })
+    }
+    await store.rejected(installation, code, utc(0, now * 1000))
+    return answer
   }
 
   /**

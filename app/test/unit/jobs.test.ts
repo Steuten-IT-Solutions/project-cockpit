@@ -326,6 +326,18 @@ describe('alerts', () => {
     expect([...wantedAlerts([m], [], NOW).keys()]).toEqual([])
     expect([...wantedAlerts([{ ...m, lastHeartbeat: at(3 * 3600) }], [], NOW).keys()]).toEqual([`${'f'.repeat(32)}|silent`])
 
+    // A refused report raises "Meldung abgelehnt" at once, until a later report is accepted.
+    const r = installation('9'.repeat(32), 'kompanie-r', 'real', 600, {})
+    const refused = { ...r, lastSeen: at(600), rejectedAt: at(60), rejectedCode: 'invalid:kompanie' }
+    const wantedRefused = wantedAlerts([refused], [], NOW)
+    expect([...wantedRefused.keys()]).toEqual([`${'9'.repeat(32)}|rejected:invalid:kompanie`])
+    expect(wantedRefused.get(`${'9'.repeat(32)}|rejected:invalid:kompanie`)!.detail).toBe('Meldung abgelehnt: Pflichtfeld „kompanie“ fehlt oder ist ungültig')
+    expect([...wantedAlerts([{ ...refused, lastSeen: at(30) }], [], NOW).keys()]).toEqual([])
+
+    // An event without a readable version cannot point to a release.
+    const unknown = events.map(ev => ({ ...ev, version: '?' }))
+    expect([...wantedAlerts([a, b, c, d, { ...e, firstSeen: at(2 * 86400) }], unknown, NOW).keys()].filter(k => k.startsWith('*|'))).toEqual([])
+
     // Two installations known for a day with severe errors on the same version: release alert.
     const wanted = wantedAlerts([a, b, c, d, { ...e, firstSeen: at(2 * 86400) }], events, NOW)
     const release = wanted.get('*|release:1.4.0.3')!

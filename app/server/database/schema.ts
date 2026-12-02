@@ -203,6 +203,8 @@ export const installations = mysqlTable('installations', {
   firstSeen: dt('first_seen').notNull(),
   lastSeen: dt('last_seen').notNull(),
   lastHeartbeat: dt('last_heartbeat'),
+  rejectedAt: dt('rejected_at'),
+  rejectedCode: varchar('rejected_code', { length: 40 }),
 })
 
 export const statusHeartbeats = mysqlTable('status_heartbeats', {

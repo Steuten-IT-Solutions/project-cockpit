@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Alert, Installation } from '#shared/types/cockpit'
 import type { Tone } from '#shared/lib/projects'
-import { alertLabel, causes, checkLabel, codeLabel, companyName, cronLabel, figure, usageAreas, usageBars, variantLabel } from '#shared/lib/status'
+import { alertLabel, causes, checkLabel, codeLabel, companyName, cronLabel, figure, rejectionLabel, usageAreas, usageBars, variantLabel } from '#shared/lib/status'
 
 // One installation of a company app (PHP: templates/installation.php). URL /installation?id=…
 // stays the same, because alert e-mails link to it.
@@ -63,6 +63,13 @@ const sum = (errors: Record<string, number>) => Object.values(errors).reduce((a,
               Letztes Lebenszeichen
             </dt>
             <dd>{{ time(data.installation.lastHeartbeat) }}</dd>
+          </div>
+          <!-- The last report the receiver refused; shown as long as it is the latest word of the app. -->
+          <div v-if="data.installation.rejectedAt && data.installation.rejectedCode && data.installation.rejectedAt > data.installation.lastSeen">
+            <dt class="text-muted">
+              Letzte Meldung abgelehnt
+            </dt>
+            <dd>{{ time(data.installation.rejectedAt) }}: {{ rejectionLabel(data.installation.rejectedCode) }}</dd>
           </div>
           <div>
             <dt class="text-muted">

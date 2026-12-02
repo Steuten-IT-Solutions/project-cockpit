@@ -86,6 +86,9 @@ export interface Installation {
   firstSeen: string
   lastSeen: string
   lastHeartbeat: string | null
+  /** The last refused report (UTC) and why, e.g. "invalid:kompanie"; see migrations/0035. */
+  rejectedAt: string | null
+  rejectedCode: string | null
 }
 
 export interface Alert {

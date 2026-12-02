@@ -1,9 +1,11 @@
 import type { Alert, Installation } from '#shared/types/cockpit'
-import { checkLabel, codeLabel, companyName } from '#shared/lib/status'
+import { checkLabel, codeLabel, companyName, rejectionLabel } from '#shared/lib/status'
 import { utcSeconds } from '#shared/lib/format'
 import { cut } from '../text'
 
 // Which alerts should be open right now (src/Status/AlertRules.php). Pure: no database, no clock.
+// - rejected:<code>: the receiver refused a report of the installation and none was accepted since
+//   (e.g. a newer app version sends a required field differently, or the server clock is wrong)
 // - silent: no heartbeat for 2 h (real cron, WP-Cron) or 24 h (pseudo-cron, tasks only on page views)
 // - check:<key>: a traffic light is red (not in maintenance mode: tasks are paused on purpose)
 // - event:<code>: a severe error was reported in the last 24 h (not CHECK_ERROR: the red light has its own alert)
@@ -30,6 +32,7 @@ export interface Wanted {
 export interface StatusEvent { installationId: string, code: string, detail: string | null, version: string, receivedAt: string }
 
 type InstallationLike = Pick<Installation, 'id' | 'kompanie' | 'variant' | 'cronKind' | 'checks' | 'maintenance' | 'firstSeen' | 'lastHeartbeat'>
+  & Partial<Pick<Installation, 'lastSeen' | 'rejectedAt' | 'rejectedCode'>>
 
 /** Wanted alerts by identity (installation id or kompanie, plus alert key). Insertion order matters for opening. */
 export function wantedAlerts(installations: InstallationLike[], events: StatusEvent[], now: number): Map<string, Wanted> {
@@ -43,6 +46,11 @@ export function wantedAlerts(installations: InstallationLike[], events: StatusEv
     const limit = i.cronKind === 'pseudo' ? SILENT_PSEUDO : SILENT_REAL
     if (last !== null && now - last > limit) {
       add(i, 'silent', `kein Lebenszeichen seit über ${Math.floor(limit / 3600)} Stunden`)
+    }
+    const rejected = utcSeconds(i.rejectedAt ?? null)
+    const seen = utcSeconds(i.lastSeen ?? null)
+    if (rejected !== null && i.rejectedCode && (seen === null || rejected > seen)) {
+      add(i, `rejected:${i.rejectedCode}`, `Meldung abgelehnt: ${rejectionLabel(i.rejectedCode)}`)
     }
     if (!i.maintenance) {
       for (const [key, level] of Object.entries(i.checks)) {

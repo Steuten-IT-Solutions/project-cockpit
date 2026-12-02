@@ -104,6 +104,25 @@ describe('receiver', () => {
     expect(await post('/', heartbeat({ sent: now() + 601 }))).toEqual([409, 'replay'])
   })
 
+  it('notes refused reports of a known installation for the cockpit warning', async () => {
+    const refused = async () => (await sql('SELECT rejected_code AS code, rejected_at >= last_seen AS latest FROM installations WHERE id = ?', [ID]))[0]
+    expect(await post('/', heartbeat({ sent: now() - 601 }))).toEqual([409, 'replay'])
+    expect(await refused()).toEqual({ code: 'clock', latest: 1 })
+    expect(await post('/', heartbeat({ kompanie: 'Fremde/kompanie' }))).toEqual([400, 'invalid'])
+    expect(await refused()).toEqual({ code: 'invalid:kompanie', latest: 1 })
+    expect(await post('/', heartbeat({ key: 'not-hex' }))).toEqual([400, 'invalid'])
+    expect(await refused()).toEqual({ code: 'invalid:key', latest: 1 })
+    expect(await post('/', heartbeat(), 'b'.repeat(64))).toEqual([401, 'bad_signature'])
+    expect(await refused()).toEqual({ code: 'signature', latest: 1 })
+    // An unknown installation writes nothing.
+    expect(await post('/', heartbeat({ installation: 'f'.repeat(32), sent: 'gestern' }))).toEqual([400, 'invalid'])
+    expect(await sql('SELECT COUNT(*) AS n FROM installations WHERE id = ?', ['f'.repeat(32)])).toEqual([{ n: 0 }])
+    // An accepted report is newer again (same second counts as accepted).
+    await new Promise(resolve => setTimeout(resolve, 1100))
+    expect(await post('/', heartbeat())).toEqual([201, ''])
+    expect(await refused()).toEqual({ code: 'signature', latest: 0 })
+  })
+
   it('stores usage figures of format 3 per day', async () => {
     const usage = { users: 42, active: { d1: 12, d7: 30, d30: 38 }, areas: { app: 20, events: 35 } }
     expect(await post('/', heartbeat({ format: 3, usage }))).toEqual([201, ''])
