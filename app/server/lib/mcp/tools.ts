@@ -4,15 +4,21 @@ import type { ContentItem, ToolInfo, ToolOutcome } from './protocol'
 // The tools of the MCP server and what they share: the definition, the check of the arguments
 // and the role check. Each tool names the area of the ERP it reads (shared/lib/access.ts), so
 // a user with the role Verkauf gets only the sales tools, exactly like the pages in the browser.
+// Most tools only read. The few that write (writes: true) only create drafts, and only for a
+// connection the user allowed to do so on the consent page (scope erp:draft).
 
 /** Who calls, and the services a tool may use (the ERP's repositories, given by the route). */
 export interface ToolContext<S> {
   user: { id: number, username: string, firstName: string | null, lastName: string | null, roles: Role[] }
   services: S
+  /** Whether this connection may create drafts (scope erp:draft); missing means no. */
+  drafts?: boolean
 }
 
 export interface ToolDef<S> extends ToolInfo {
   area: Area
+  /** Creates something (always a draft or a new record, never a change of a finished document). */
+  writes?: true
   run: (args: Args, context: ToolContext<S>) => Promise<Record<string, unknown> | WithContent>
 }
 
@@ -24,14 +30,25 @@ export class WithContent {
 /** A wrong argument; the message goes back to Claude, so it can try again. */
 export class ToolInputError extends Error {}
 
-/** The tools the roles open, as tools/list shows them. Every tool here only reads. */
-export function toolList<S>(tools: ToolDef<S>[], roles: Role[]): ToolInfo[] {
-  return tools.filter(t => canAccess(roles, t.area)).map(t => ({
+/** Whether a user with these roles may use the tool on a connection with or without drafts. */
+function usable<S>(tool: ToolDef<S>, roles: Role[], drafts: boolean): boolean {
+  return canAccess(roles, tool.area) && (tool.writes !== true || drafts)
+}
+
+/**
+ * The tools the roles and the connection open, as tools/list shows them. The annotations tell
+ * Claude which tools only read; it then asks the user before a tool that writes.
+ */
+export function toolList<S>(tools: ToolDef<S>[], roles: Role[], drafts = false): ToolInfo[] {
+  return tools.filter(t => usable(t, roles, drafts)).map(t => ({
     name: t.name,
     title: t.title,
     description: t.description,
     inputSchema: t.inputSchema,
-    annotations: { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: t.writes === true
+      // Creating twice makes two drafts, so not idempotent; nothing existing is changed, so not destructive.
+      ? { title: t.title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+      : { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }))
 }
 
@@ -41,7 +58,7 @@ export function toolList<S>(tools: ToolDef<S>[], roles: Role[]): ToolInfo[] {
  */
 export async function runTool<S>(tools: ToolDef<S>[], name: string, raw: Record<string, unknown>, context: ToolContext<S>): Promise<ToolOutcome> {
   const tool = tools.find(t => t.name === name)
-  if (tool === undefined || !canAccess(context.user.roles, tool.area)) return { ok: false, message: `Unbekanntes Tool: ${name}` }
+  if (tool === undefined || !usable(tool, context.user.roles, context.drafts === true)) return { ok: false, message: `Unbekanntes Tool: ${name}` }
   try {
     const result = await tool.run(new Args(raw), context)
     return result instanceof WithContent ? { ok: true, data: result.data, content: result.content } : { ok: true, data: result }
@@ -49,7 +66,7 @@ export async function runTool<S>(tools: ToolDef<S>[], name: string, raw: Record<
   catch (e) {
     if (e instanceof ToolInputError) return { ok: false, message: e.message }
     console.error(`[cockpit mcp] ${name}:`, (e as Error).message)
-    return { ok: false, message: 'Beim Lesen der Daten ist ein Fehler aufgetreten.' }
+    return { ok: false, message: tool.writes === true ? 'Beim Speichern ist ein Fehler aufgetreten.' : 'Beim Lesen der Daten ist ein Fehler aufgetreten.' }
   }
 }
 
@@ -106,6 +123,11 @@ export class Args {
     if (value === null) return null
     if (!(values as readonly string[]).includes(value)) throw new ToolInputError(`${name} muss einer dieser Werte sein: ${values.join(', ')}.`)
     return value as T
+  }
+
+  /** All arguments, for the tools that hand them to the ERP's form checks (server/lib/erp/input.ts). */
+  all(): Record<string, unknown> {
+    return { ...this.raw }
   }
 
   boolean(name: string): boolean | null {

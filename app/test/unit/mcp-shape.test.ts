@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fileContent } from '../../server/lib/mcp/documents'
+import { germanNumber, linesToForm } from '../../server/lib/mcp/drafts'
 import { centsNamed, inRange, matchesText, page, withEuro } from '../../server/lib/mcp/shape'
 import { Args } from '../../server/lib/mcp/tools'
 
@@ -50,5 +51,17 @@ describe('file content', () => {
     expect(xml.items).toEqual([{ type: 'text', text: 'Text von a.xml:\n<Invoice/>' }])
     const photo = await fileContent(Buffer.from('png'), 'image/png', 'a.png', 'u', async () => ({ text: '', source: null, problem: 'nicht eingerichtet' }))
     expect(photo).toEqual({ items: [{ type: 'image', data: Buffer.from('png').toString('base64'), mimeType: 'image/png' }], text: null, problem: 'nicht eingerichtet' })
+  })
+})
+
+describe('draft input', () => {
+  it('writes numbers the German way, so 1.125 stays one and an eighth', () => {
+    expect(germanNumber(1.125)).toBe('1,125')
+    expect(germanNumber(90)).toBe('90')
+    expect(germanNumber('49,90')).toBe('49,90')
+    expect(germanNumber(Number.NaN)).toBeNaN()
+    expect(linesToForm([{ name: 'A', quantity: 1.5, price: 90.5, vatRate: 0 }])).toEqual([{ name: 'A', quantity: '1,5', price: '90,5', discount: '', vatRate: 0 }])
+    expect(linesToForm([{ name: 'B', quantity: 1, price: 1, discount: 12.5 }])).toEqual([{ name: 'B', quantity: '1', price: '1', discount: '12,5' }])
+    expect(linesToForm('x')).toBe('x')
   })
 })

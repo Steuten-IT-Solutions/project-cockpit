@@ -6,13 +6,13 @@ import { BASE, sql } from './setup'
 
 let clients = 0
 
-/** Stores a client, a grant and an access token for the user; returns the token. */
-export async function accessToken(userId: number): Promise<string> {
+/** Stores a client, a grant with the scope and an access token for the user; returns the token. */
+export async function accessToken(userId: number, scope = 'erp:read'): Promise<string> {
   const clientId = createHash('md5').update(`client-${++clients}-${Date.now()}`).digest('hex')
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ')
   const later = new Date(Date.now() + 3600_000).toISOString().slice(0, 19).replace('T', ' ')
   await sql("INSERT INTO oauth_clients (id, name, redirect_uris, auth_method, created_at) VALUES (?, 'Test', '[]', 'none', ?)", [clientId, now])
-  const grant = await sql("INSERT INTO oauth_grants (user_id, client_id, scope, created_at) VALUES (?, ?, 'erp:read', ?)", [userId, clientId, now]) as { insertId: number }
+  const grant = await sql("INSERT INTO oauth_grants (user_id, client_id, scope, created_at) VALUES (?, ?, ?, ?)", [userId, clientId, scope, now]) as { insertId: number }
   const token = `cka_${randomBytes(32).toString('base64url')}`
   await sql("INSERT INTO oauth_tokens (token_hash, grant_id, kind, created_at, expires_at) VALUES (?, ?, 'access', ?, ?)", [createHash('sha256').update(token).digest('hex'), grant.insertId, now, later])
   return token

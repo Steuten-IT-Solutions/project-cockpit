@@ -200,7 +200,7 @@ order of `chain_no`; `GET /api/erp/invoices/verify` and every export recompute t
 
 ## MCP server
 
-Claude (claude.ai, desktop and phone apps, Claude Code) reads the ERP through an MCP server at
+Claude (claude.ai, desktop and phone apps, Claude Code) reads the ERP, and if allowed creates drafts, through an MCP server at
 `https://intern.steuten-it-solutions.de/mcp`, with the rights of the user who connected it. Add it in
 Claude under Settings → Connectors → custom connector with that address; Claude then opens the cockpit's
 login (password and TOTP) and a consent page. Connections are listed and ended under "Mehr" →
@@ -215,7 +215,13 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
   incoming invoice file, as text plus image or embedded PDF) and `registry.ts` (the list). Amounts keep their cents
   and get a euro text next to them (`shape.ts`, `withEuro`); lists are paged (50, at most 200).
   Each tool names its area (`shared/lib/access.ts`); `tools/list` shows only the tools the user's roles
-  open, and `tools/call` checks again. Every tool only reads.
+  open, and `tools/call` checks again.
+- Drafts: `drafts.ts` (`create_invoice_draft`, `create_sales_draft`, `add_time_entry`, `create_customer`, role
+  Verkauf) only create things that stay editable in the browser; finalizing, sending, cancelling and payments
+  have no tool. They appear only on connections whose user ticked "Auch Entwürfe anlegen" on the consent page
+  (scope `erp:draft`; off by default, existing connections stay read-only until reconnected). Their input goes
+  through the same checks as the ERP's forms (`server/lib/erp/input.ts`). Incoming invoices need the receipt file,
+  so they stay an upload in the browser.
 - OAuth: the cockpit is its own authorization server (`server/lib/mcp/oauth.ts`, rows in
   `server/lib/mcp/store.ts`, migration `0036_mcp_oauth.sql`). Endpoints: `/.well-known/oauth-protected-resource[/mcp]`
   (RFC 9728) and `/.well-known/oauth-authorization-server` (RFC 8414), both in `server/mcp` and registered in

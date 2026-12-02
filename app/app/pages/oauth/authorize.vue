@@ -19,6 +19,8 @@ const route = useRoute()
 const { data, error: failed } = useFetch<Check>('/api/oauth/authorize', { query: route.query, server: false })
 const error = ref<string | null>(null)
 const busy = ref(false)
+// Off by default: reading is enough for questions; drafts only when the user wants them.
+const drafts = ref(false)
 
 watch(data, async (check) => {
   if (check?.redirect !== undefined) await navigateTo(check.redirect, { external: true })
@@ -30,7 +32,7 @@ async function answer(allow: boolean) {
   error.value = null
   try {
     const query = new URLSearchParams(Object.entries(route.query).map(([k, v]) => [k, String(v ?? '')])).toString()
-    const result = await cockpitPost<{ redirect: string }>('/api/oauth/consent', { query, allow })
+    const result = await cockpitPost<{ redirect: string }>('/api/oauth/consent', { query, allow, drafts: allow && drafts.value })
     await navigateTo(result.redirect, { external: true })
   }
   catch (e) {
@@ -56,8 +58,14 @@ async function answer(allow: boolean) {
           <strong class="text-highlighted">{{ data.username }}</strong> die Daten des ERP lesen: Rechnungen, Angebote,
           Kunden, Artikel, Zeiten, Eingangsrechnungen, Lieferanten und Auswertung, soweit deine Rollen sie öffnen.
         </p>
+        <UCheckbox
+          v-model="drafts"
+          label="Auch Entwürfe anlegen"
+          description="Rechnungs-, Angebots- und Auftragsentwürfe, Zeiten und Kunden. Fertigstellen, versenden, stornieren und Zahlungen buchen geht weiterhin nur hier im Cockpit."
+        />
         <p class="text-sm text-muted">
-          Ändern kann das Programm nichts. Nach dem Erlauben geht es zurück zu {{ data.client.redirectHost }}.
+          {{ drafts ? 'Bestehende Daten ändern oder löschen kann das Programm nicht.' : 'Ändern kann das Programm nichts.' }}
+          Nach dem Erlauben geht es zurück zu {{ data.client.redirectHost }}.
           Die Verbindung kannst du jederzeit unter „Mehr“ → „Verbundene Apps“ trennen.
         </p>
         <UAlert v-if="error" color="error" variant="subtle" :title="error" />

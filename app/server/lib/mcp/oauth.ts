@@ -9,9 +9,24 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 // code back on its own address, swaps it for tokens (POST /oauth/token) and calls /mcp with
 // "Authorization: Bearer <token>".
 
-/** The only scope for now: read the ERP. */
+/** Read the ERP. Every connection has it. */
 export const SCOPE_READ = 'erp:read'
-export const SCOPES = [SCOPE_READ] as const
+/** Also create drafts (invoices, quotes, orders, time entries, customers). Only if the user ticks it on the consent page. */
+export const SCOPE_DRAFT = 'erp:draft'
+export const SCOPES = [SCOPE_READ, SCOPE_DRAFT] as const
+
+/**
+ * The scope a connection gets. The user decides on the consent page, whatever the program
+ * asked for: drafts only when ticked there.
+ */
+export function grantedScope(drafts: boolean): string {
+  return drafts ? `${SCOPE_READ} ${SCOPE_DRAFT}` : SCOPE_READ
+}
+
+/** Whether a granted scope (space separated) contains a scope. */
+export function hasScope(granted: string, scope: string): boolean {
+  return granted.split(' ').includes(scope)
+}
 
 export const ACCESS_TOKEN_SECONDS = 3600
 /** A refresh token is replaced on every use, so this is "30 days without use". */
