@@ -46,6 +46,11 @@ final class StatusReport
     private const MAX_CAUSES = 60;
     /** Areas (features) an installation may report; the app adds areas over time. */
     private const MAX_FEATURES = 30;
+    /**
+     * Keys of features and usage areas. Underscores are allowed because the apps name some areas that way
+     * (e.g. "work_duties" since Kompanie-App 0.14.0.9); with [a-z] only, such a heartbeat was refused.
+     */
+    private const AREA_KEY = '/^[a-z][a-z0-9_]{0,31}$/D';
     /** Format 3 usage figures (Kompanie-App-Template#175): highest number of accounts and of people per area. */
     private const MAX_USERS = 100000;
 
@@ -195,7 +200,7 @@ final class StatusReport
         foreach ($value['areas'] as $area => $people) {
             // "app" and "login" come on top of the areas of "features".
             $people = self::count($people);
-            if (!is_string($area) || !preg_match('/^[a-z]{1,20}$/D', $area) || $people === null) {
+            if (!is_string($area) || !preg_match(self::AREA_KEY, $area) || $people === null) {
                 return null;
             }
             $areas[$area] = $people;
@@ -284,7 +289,7 @@ final class StatusReport
         }
         $out = [];
         foreach ($value as $feature) {
-            if (!is_string($feature) || !preg_match('/^[a-z]{1,20}$/D', $feature)) {
+            if (!is_string($feature) || !preg_match(self::AREA_KEY, $feature)) {
                 return null;
             }
             $out[] = $feature;

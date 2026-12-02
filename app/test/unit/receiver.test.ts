@@ -44,6 +44,26 @@ describe('status report validation', () => {
   }
 })
 
+describe('feature and area keys', () => {
+  // Kompanie-App 0.14.0.9 added the area "work_duties". Keys allowed only [a-z] then, so every heartbeat of
+  // that app was refused as invalid (HTTP 400) and the cockpit warned "Kein Lebenszeichen".
+  const valid = fixture.find(c => c.name === 'f2 valid')!
+  const base = JSON.parse(valid.json) as Record<string, unknown>
+  const check = (override: Record<string, unknown>) => fromFormat2(phpJsonDecode(JSON.stringify({ ...base, ...override }), 8), 'Steuten-IT-Solutions', NOW)
+
+  it('accepts underscores in features and usage areas', () => {
+    expect(check({ features: ['events', 'work_duties'] })?.features).toEqual(['events', 'work_duties'])
+    const usage = { users: 10, active: { d1: 1, d7: 2, d30: 3 }, areas: { work_duties: 2 } }
+    expect(check({ format: 3, usage })?.usage?.areas).toEqual({ work_duties: 2 })
+  })
+
+  it('still refuses texts, capitals and a leading underscore', () => {
+    expect(check({ features: ['Work_Duties'] })).toBeNull()
+    expect(check({ features: ['_duties'] })).toBeNull()
+    expect(check({ features: ['max@example.org'] })).toBeNull()
+  })
+})
+
 describe('json like PHP', () => {
   it('limits nesting like json_decode with depth 8', () => {
     expect(phpJsonDecode('[[[[[[[1]]]]]]]', 8)).toEqual([[[[[[[1]]]]]]])

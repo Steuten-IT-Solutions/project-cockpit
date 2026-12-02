@@ -18,6 +18,12 @@ const MAX_ERRORS = 30
 const CAUSE = /^[a-z][a-z0-9_]{0,63}$/
 const MAX_CAUSES = 60
 const MAX_FEATURES = 30
+/**
+ * Keys of features and usage areas. Underscores are allowed because the apps name some areas that way
+ * (e.g. "work_duties" since Kompanie-App 0.14.0.9); with [a-z] only, every heartbeat of such an app was
+ * refused as invalid and the cockpit reported "no sign of life".
+ */
+const AREA_KEY = /^[a-z][a-z0-9_]{0,31}$/
 const MAX_USERS = 100000
 /** Earliest timestamp taken from a report (2020-01-01); older values are dropped. */
 const MIN_TIMESTAMP = 1577836800
@@ -179,7 +185,7 @@ function usageFigures(value: unknown): Usage | null {
   const areas: Record<string, number> = {}
   for (const [area, raw] of phpEntries(areasIn)) {
     const people = count(raw)
-    if (typeof area !== 'string' || !/^[a-z]{1,20}$/.test(area) || people === null) return null
+    if (typeof area !== 'string' || !AREA_KEY.test(area) || people === null) return null
     areas[area] = people
   }
   return { users, d1, d7, d30, areas }
@@ -223,7 +229,7 @@ function featureList(value: unknown): string[] | null {
   if (list === null || list.length > MAX_FEATURES) return null
   const out: string[] = []
   for (const feature of list) {
-    if (typeof feature !== 'string' || !/^[a-z]{1,20}$/.test(feature)) return null
+    if (typeof feature !== 'string' || !AREA_KEY.test(feature)) return null
     out.push(feature)
   }
   return out

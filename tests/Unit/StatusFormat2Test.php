@@ -102,6 +102,8 @@ final class StatusFormat2Test extends TestCase
         self::assertSame(0, StatusReport::fromFormat2(self::payload(['maintenance' => 'ja']), self::ORG, self::NOW)['maintenance'] ?? null, 'only true counts');
         $many = array_map(static fn (int $n): string => str_repeat('a', $n), range(1, 14));
         self::assertNotNull(StatusReport::fromFormat2(self::payload(['features' => $many]), self::ORG, self::NOW), 'more than ten areas');
+        // Kompanie-App 0.14.0.9 added the area "work_duties"; its heartbeats were refused until underscores were allowed.
+        self::assertSame(['events', 'work_duties'], StatusReport::fromFormat2(self::payload(['features' => ['events', 'work_duties']]), self::ORG, self::NOW)['features'] ?? null);
 
         $bad = [
             'text in a check' => ['checks' => ['gallery' => 'Ordner von max@example.org fehlt']],
@@ -118,6 +120,8 @@ final class StatusFormat2Test extends TestCase
             'other organisation' => ['kompanie' => 'Fremde/kompanie'],
             'too many errors' => ['errors' => array_fill_keys(array_map(static fn (int $n): string => 'E' . $n, range(1, 31)), 1)],
             'feature with text' => ['features' => ['events', 'max@example.org']],
+            'feature with capitals' => ['features' => ['Work_Duties']],
+            'feature starting with underscore' => ['features' => ['_duties']],
             'too many features' => ['features' => array_map(static fn (int $n): string => str_repeat('a', $n % 19 + 1) . 'x', range(1, 31))],
         ];
         foreach ($bad as $name => $override) {
@@ -550,6 +554,8 @@ final class StatusFormat2Test extends TestCase
         self::assertSame(42, $later['usage']['users'] ?? null);
         $areas = array_fill_keys(array_map(static fn (int $n): string => 'a' . chr(97 + intdiv($n, 26)) . chr(97 + $n % 26), range(1, 32)), 1);
         self::assertNotNull(StatusReport::fromFormat2(self::payload(['format' => 3, 'usage' => ['areas' => $areas] + self::USAGE]), self::ORG, self::NOW), 'all areas plus app and login');
+        $duties = StatusReport::fromFormat2(self::payload(['format' => 3, 'usage' => ['areas' => ['work_duties' => 4]] + self::USAGE]), self::ORG, self::NOW);
+        self::assertSame(['work_duties' => 4], $duties['usage']['areas'] ?? null, 'area with an underscore');
 
         $bad = [
             'format 4' => ['format' => 4, 'usage' => self::USAGE],

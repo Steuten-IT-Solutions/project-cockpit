@@ -91,6 +91,7 @@ final class StatusView
         'attendance' => 'Anwesenheit', 'documents' => 'Dokumente', 'board' => 'Schwarzes Brett', 'polls' => 'Umfragen',
         'birthdays' => 'Geburtstage', 'inventory' => 'Inventar', 'directory' => 'Mitglieder', 'offices' => 'Ämter',
         'lists' => 'Listen', 'mail' => 'E-Mails', 'companies' => 'Kompanien', 'sponsors' => 'Sponsoren', 'pages' => 'Seiten',
+        'work_duties' => 'Arbeitsdienste',
     ];
 
     /** Below this, usage figures are shown as "< 5": in a small company they could point to a single person. */
