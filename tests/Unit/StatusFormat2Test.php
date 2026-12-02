@@ -102,27 +102,50 @@ final class StatusFormat2Test extends TestCase
         self::assertSame(0, StatusReport::fromFormat2(self::payload(['maintenance' => 'ja']), self::ORG, self::NOW)['maintenance'] ?? null, 'only true counts');
         $many = array_map(static fn (int $n): string => str_repeat('a', $n), range(1, 14));
         self::assertNotNull(StatusReport::fromFormat2(self::payload(['features' => $many]), self::ORG, self::NOW), 'more than ten areas');
+        // Kompanie-App 0.14.0.9 added the area "work_duties"; its heartbeats were refused until underscores were allowed.
+        self::assertSame(['events', 'work_duties'], StatusReport::fromFormat2(self::payload(['features' => ['events', 'work_duties']]), self::ORG, self::NOW)['features'] ?? null);
 
-        $bad = [
-            'text in a check' => ['checks' => ['gallery' => 'Ordner von max@example.org fehlt']],
-            'bad check key' => ['checks' => ['Gallery Key' => 'ok']],
-            'error text instead of code' => ['errors' => ['Kalender kaputt' => 1]],
-            'count not an int' => ['errors' => ['DB_ERROR' => '3']],
-            'checks as list' => ['checks' => ['ok', 'error']],
-            'unknown cron kind' => ['cron' => ['kind' => 'systemd']],
+        // Only what identifies or protects a report refuses it.
+        $refused = [
             'event without code' => ['kind' => 'event'],
             'bad event code' => ['kind' => 'event', 'event' => 'kaputt!'],
             'short installation id' => ['installation' => 'abc'],
             'bad nonce' => ['nonce' => 'x'],
             'bad key' => ['key' => 'not-hex'],
             'other organisation' => ['kompanie' => 'Fremde/kompanie'],
-            'too many errors' => ['errors' => array_fill_keys(array_map(static fn (int $n): string => 'E' . $n, range(1, 31)), 1)],
-            'feature with text' => ['features' => ['events', 'max@example.org']],
-            'too many features' => ['features' => array_map(static fn (int $n): string => str_repeat('a', $n % 19 + 1) . 'x', range(1, 31))],
         ];
-        foreach ($bad as $name => $override) {
+        foreach ($refused as $name => $override) {
             self::assertNull(StatusReport::fromFormat2(self::payload($override), self::ORG, self::NOW), $name);
         }
+        // Everything else is optional: unreadable entries are dropped and the report is kept, because a newer
+        // app version may send a field in another shape (a refused heartbeat reads as "Kein Lebenszeichen").
+        $dropped = [
+            'text in a check' => [['checks' => ['gallery' => 'Ordner von max@example.org fehlt']], 'checks', []],
+            'bad check key' => [['checks' => ['Gallery Key' => 'ok', 'updates' => 'ok']], 'checks', ['updates' => 'ok']],
+            'error text instead of code' => [['errors' => ['Kalender kaputt' => 1]], 'errors', []],
+            'count not an int' => [['errors' => ['DB_ERROR' => '3']], 'errors', []],
+            'checks as list' => [['checks' => ['ok', 'error']], 'checks', []],
+            'unknown cron kind' => [['cron' => ['kind' => 'systemd']], 'cron_kind', 'systemd'],
+            'cron kind with text' => [['cron' => ['kind' => 'Cronjob von max@example.org']], 'cron_kind', '?'],
+            'unknown version' => [['version' => '1.4-beta'], 'version', '?'],
+            'unknown variant' => [['variant' => 'docker'], 'variant', 'docker'],
+            'feature with text' => [['features' => ['events', 'max@example.org']], 'features', ['events']],
+            'feature with capitals' => [['features' => ['Work_Duties']], 'features', []],
+            'feature starting with underscore' => [['features' => ['_duties']], 'features', []],
+            'features as object' => [['features' => ['a' => 'events']], 'features', []],
+        ];
+        foreach ($dropped as $name => [$override, $field, $expected]) {
+            self::assertSame($expected, StatusReport::fromFormat2(self::payload($override), self::ORG, self::NOW)[$field] ?? null, $name);
+        }
+        $codes = array_fill_keys(array_map(static fn (int $n): string => 'E' . $n, range(1, 31)), 1);
+        self::assertCount(30, StatusReport::fromFormat2(self::payload(['errors' => $codes]), self::ORG, self::NOW)['errors'] ?? [], 'too many errors');
+        $features = array_map(static fn (int $n): string => 'area_' . $n, range(1, 31));
+        self::assertCount(30, StatusReport::fromFormat2(self::payload(['features' => $features]), self::ORG, self::NOW)['features'] ?? [], 'too many features');
+        // installations.features holds 600 characters (comma-separated): what does not fit is dropped.
+        $long = array_map(static fn (int $n): string => 'a' . str_repeat('b', 29) . chr(97 + $n), range(0, 25));
+        $kept = StatusReport::fromFormat2(self::payload(['features' => $long]), self::ORG, self::NOW)['features'] ?? [];
+        self::assertCount(18, $kept);
+        self::assertLessThanOrEqual(600, strlen(implode(',', $kept)));
         // An empty JSON object decodes to [] and is fine.
         self::assertNotNull(StatusReport::fromFormat2(self::payload(['errors' => []]), self::ORG, self::NOW));
     }
@@ -148,7 +171,8 @@ final class StatusFormat2Test extends TestCase
         $many = array_fill_keys(array_map(static fn (int $n): string => 'cause_' . $n, range(1, 60)), 1);
         self::assertNotNull(StatusReport::fromFormat2(self::payload(['details' => ['SERVER_ERROR' => $many]]), self::ORG, self::NOW));
 
-        $bad = [
+        // Unreadable causes are dropped (a code without causes with them), the report is kept.
+        $dropped = [
             'details as list' => ['details' => ['ics_http_404']],
             'causes as list' => ['details' => ['CALENDAR_FETCH' => ['ics_http_404']]],
             'causes not an object' => ['details' => ['CALENDAR_FETCH' => 'ics_http_404']],
@@ -160,26 +184,31 @@ final class StatusFormat2Test extends TestCase
             'count not an int' => ['details' => ['CALENDAR_FETCH' => ['ics_timeout' => '1']]],
             'count zero' => ['details' => ['CALENDAR_FETCH' => ['ics_timeout' => 0]]],
             'count too high' => ['details' => ['CALENDAR_FETCH' => ['ics_timeout' => 1000001]]],
-            'too many codes' => ['details' => array_fill_keys(array_map(static fn (int $n): string => 'E' . $n, range(1, 31)), ['other' => 1])],
-            'too many causes' => ['details' => ['SERVER_ERROR' => $many + ['cause_61' => 1]]],
             'detail in a heartbeat' => ['detail' => 'download_http_503'],
             'bad event detail' => ['kind' => 'event', 'event' => 'UPDATE_FAILED', 'detail' => 'Download: HTTP 503'],
             'event detail not a string' => ['kind' => 'event', 'event' => 'UPDATE_FAILED', 'detail' => 503],
         ];
-        foreach ($bad as $name => $override) {
-            self::assertNull(StatusReport::fromFormat2(self::payload($override), self::ORG, self::NOW), $name);
+        foreach ($dropped as $name => $override) {
+            $row = StatusReport::fromFormat2(self::payload($override), self::ORG, self::NOW);
+            self::assertNotNull($row, $name);
+            self::assertSame([], $row['details'], $name);
+            self::assertNull($row['detail'], $name);
         }
+        $codes = array_fill_keys(array_map(static fn (int $n): string => 'E' . $n, range(1, 31)), ['other' => 1]);
+        self::assertCount(30, StatusReport::fromFormat2(self::payload(['details' => $codes]), self::ORG, self::NOW)['details'] ?? [], 'too many codes');
+        $causes = StatusReport::fromFormat2(self::payload(['details' => ['SERVER_ERROR' => $many + ['cause_61' => 1]]]), self::ORG, self::NOW)['details'] ?? [];
+        self::assertCount(60, $causes['SERVER_ERROR'] ?? [], 'too many causes');
 
-        // The receiver refuses invalid causes like invalid errors and passes valid ones on.
+        // The receiver keeps the report without unreadable causes and passes valid ones on.
         $store = self::store();
         $receiver = self::receiver($store);
-        self::assertSame([400, 'invalid'], self::send($receiver, self::payload(['key' => self::SECRET, 'details' => ['CALENDAR_FETCH' => ['Fehlertext' => 1]]])));
-        self::assertSame([201, ''], self::send($receiver, self::payload(['key' => self::SECRET, 'details' => $details])));
-        self::assertSame([400, 'invalid'], self::send($receiver, self::payload(['detail' => 'download_http_503'])));
+        self::assertSame([201, ''], self::send($receiver, self::payload(['key' => self::SECRET, 'details' => ['CALENDAR_FETCH' => ['Fehlertext' => 1]]])));
+        self::assertSame([201, ''], self::send($receiver, self::payload(['details' => $details])));
+        self::assertSame([201, ''], self::send($receiver, self::payload(['detail' => 'download_http_503'])));
         self::assertSame([201, ''], self::send($receiver, self::payload(['kind' => 'event', 'event' => 'UPDATE_FAILED', 'detail' => 'download_http_503', 'details' => $details])));
         self::assertSame([201, ''], self::send($receiver, self::payload()), 'a report of an older app version');
-        self::assertSame([$details, $details, []], array_column($store->records, 'details'));
-        self::assertSame([null, 'download_http_503', null], array_column($store->records, 'detail'));
+        self::assertSame([[], $details, [], $details, []], array_column($store->records, 'details'));
+        self::assertSame([null, null, null, 'download_http_503', null], array_column($store->records, 'detail'));
 
         // Many causes no longer fit the 4 KiB of the time before details, but fit MAX_BODY.
         $codes = ['UPDATE_FAILED', 'UPDATE_CHECK', 'CALENDAR_FETCH', 'GALLERY_SYNC', 'TASK_FAILED', 'SERVER_ERROR', 'DB_ERROR', 'PHP_FATAL'];
@@ -550,27 +579,40 @@ final class StatusFormat2Test extends TestCase
         self::assertSame(42, $later['usage']['users'] ?? null);
         $areas = array_fill_keys(array_map(static fn (int $n): string => 'a' . chr(97 + intdiv($n, 26)) . chr(97 + $n % 26), range(1, 32)), 1);
         self::assertNotNull(StatusReport::fromFormat2(self::payload(['format' => 3, 'usage' => ['areas' => $areas] + self::USAGE]), self::ORG, self::NOW), 'all areas plus app and login');
+        $duties = StatusReport::fromFormat2(self::payload(['format' => 3, 'usage' => ['areas' => ['work_duties' => 4]] + self::USAGE]), self::ORG, self::NOW);
+        self::assertSame(['work_duties' => 4], $duties['usage']['areas'] ?? null, 'area with an underscore');
 
-        $bad = [
-            'format 4' => ['format' => 4, 'usage' => self::USAGE],
+        self::assertNull(StatusReport::fromFormat2(self::payload(['format' => 4, 'usage' => self::USAGE]), self::ORG, self::NOW), 'format 4');
+        // Unreadable or contradicting figures count as none; the heartbeat is kept.
+        $none = [
             'usage in an event' => ['kind' => 'event', 'event' => 'DB_ERROR', 'usage' => self::USAGE],
             'usage as list' => ['usage' => [1, 2, 3]],
             'users missing' => ['usage' => ['active' => self::USAGE['active'], 'areas' => []]],
             'active missing' => ['usage' => ['users' => 42, 'areas' => []]],
-            'areas missing' => ['usage' => ['users' => 42, 'active' => self::USAGE['active']]],
             'negative' => ['usage' => ['users' => -1] + self::USAGE],
             'too large' => ['usage' => ['users' => 100001, 'active' => ['d1' => 1, 'd7' => 1, 'd30' => 1], 'areas' => []]],
             'not an int' => ['usage' => ['users' => '42'] + self::USAGE],
             'fraction' => ['usage' => ['users' => 42.5] + self::USAGE],
             'd1 above d7' => ['usage' => ['active' => ['d1' => 31, 'd7' => 30, 'd30' => 38]] + self::USAGE],
             'd30 above users' => ['usage' => ['active' => ['d1' => 1, 'd7' => 2, 'd30' => 43]] + self::USAGE],
+        ];
+        foreach ($none as $name => $override) {
+            $row = StatusReport::fromFormat2(self::payload($override + ['format' => 3]), self::ORG, self::NOW);
+            self::assertNotNull($row, $name);
+            self::assertNull($row['usage'], $name);
+        }
+        // Unreadable areas are dropped, the other figures kept.
+        $noAreas = [
+            'areas missing' => ['usage' => ['users' => 42, 'active' => self::USAGE['active']]],
             'area with text' => ['usage' => ['areas' => ['Max Mustermann' => 1]] + self::USAGE],
             'area count not an int' => ['usage' => ['areas' => ['events' => '3']] + self::USAGE],
-            'too many areas' => ['usage' => ['areas' => $areas + ['zzz' => 1]] + self::USAGE],
         ];
-        foreach ($bad as $name => $override) {
-            self::assertNull(StatusReport::fromFormat2(self::payload($override + ['format' => 3]), self::ORG, self::NOW), $name);
+        foreach ($noAreas as $name => $override) {
+            $row = StatusReport::fromFormat2(self::payload($override + ['format' => 3]), self::ORG, self::NOW);
+            self::assertSame(['users' => 42, 'd1' => 12, 'd7' => 30, 'd30' => 38, 'areas' => []], $row['usage'] ?? null, $name);
         }
+        $row = StatusReport::fromFormat2(self::payload(['format' => 3, 'usage' => ['areas' => $areas + ['zzz' => 1]] + self::USAGE]), self::ORG, self::NOW);
+        self::assertCount(32, $row['usage']['areas'] ?? [], 'too many areas');
     }
 
     public function testReceiverAcceptsFormat3(): void
@@ -581,8 +623,8 @@ final class StatusFormat2Test extends TestCase
         self::assertSame([201, ''], self::send($receiver, self::payload(['format' => 3, 'key' => self::SECRET, 'usage' => self::USAGE])));
         self::assertSame([201, ''], self::send($receiver, self::payload(['format' => 3, 'kind' => 'event', 'event' => 'DB_ERROR'])));
         self::assertSame([201, ''], self::send($receiver, self::payload()), 'format 2 still accepted');
-        self::assertSame([400, 'invalid'], self::send($receiver, self::payload(['format' => 3, 'usage' => ['users' => -1] + self::USAGE])));
-        self::assertSame([42, null, null], array_map(static fn (array $r): ?int => $r['usage']['users'] ?? null, $store->records));
+        self::assertSame([201, ''], self::send($receiver, self::payload(['format' => 3, 'usage' => ['users' => -1] + self::USAGE])), 'unreadable figures count as none');
+        self::assertSame([42, null, null, null], array_map(static fn (array $r): ?int => $r['usage']['users'] ?? null, $store->records));
     }
 
     public function testStoresUsageFiguresPerDay(): void

@@ -39,9 +39,45 @@ describe('status report validation', () => {
       }
       const expected = camel(c.result)
       // PHP names it db_driver like the column; features stay a list.
-      expect(emptyAsObject(result)).toEqual({ ...(emptyAsObject(expected) as object), ...(Array.isArray(expected.features) ? { features: expected.features } : {}) })
+      const features = (r: Record<string, unknown>) => (Array.isArray(r.features) ? { features: r.features } : {})
+      expect({ ...(emptyAsObject(result) as object), ...features(result as unknown as Record<string, unknown>) })
+        .toEqual({ ...(emptyAsObject(expected) as object), ...features(expected) })
     })
   }
+})
+
+describe('feature and area keys', () => {
+  // Kompanie-App 0.14.0.9 added the area "work_duties". Keys allowed only [a-z] then, and one unreadable
+  // key refused the whole heartbeat (HTTP 400), so the cockpit warned "Kein Lebenszeichen".
+  const valid = fixture.find(c => c.name === 'f2 valid')!
+  const base = JSON.parse(valid.json) as Record<string, unknown>
+  const check = (override: Record<string, unknown>) => fromFormat2(phpJsonDecode(JSON.stringify({ ...base, ...override }), 8), 'Steuten-IT-Solutions', NOW)
+
+  it('accepts underscores in features and usage areas', () => {
+    expect(check({ features: ['events', 'work_duties'] })?.features).toEqual(['events', 'work_duties'])
+    const usage = { users: 10, active: { d1: 1, d7: 2, d30: 3 }, areas: { work_duties: 2 } }
+    expect(check({ format: 3, usage })?.usage?.areas).toEqual({ work_duties: 2 })
+  })
+
+  it('keeps a heartbeat whose optional fields a newer app sends in another shape', () => {
+    const report = check({
+      version: '1.0-beta', variant: 'docker', checks: ['ok'], errors: { 'Kalender kaputt': 1 }, details: 'x',
+      cron: { kind: 'systemd' }, features: { a: 'events' }, format: 3, usage: { users: 'viele' },
+    })
+    expect(report).toMatchObject({ version: '?', variant: 'docker', checks: {}, errors: {}, details: {}, cronKind: 'systemd', features: [], usage: null })
+  })
+
+  it('still refuses what identifies or protects a report', () => {
+    expect(check({ installation: 'abc' })).toBeNull()
+    expect(check({ nonce: undefined })).toBeNull()
+    expect(check({ kompanie: 'Fremde/kompanie' })).toBeNull()
+    expect(check({ kind: 'event' })).toBeNull()
+    expect(check({ key: 'not-hex' })).toBeNull()
+  })
+
+  it('drops texts, capitals and a leading underscore but keeps the report', () => {
+    expect(check({ features: ['Work_Duties', '_duties', 'max@example.org', 'events'] })?.features).toEqual(['events'])
+  })
 })
 
 describe('json like PHP', () => {

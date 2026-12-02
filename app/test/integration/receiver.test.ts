@@ -110,7 +110,9 @@ describe('receiver', () => {
     const [row] = await sql('SELECT usage_counts FROM installations WHERE id = ?', [ID]) as { usage_counts: string }[]
     expect(JSON.parse(row!.usage_counts)).toEqual({ users: 42, d1: 12, d7: 30, d30: 38, areas: { app: 20, events: 35 } })
     expect(await sql('SELECT users, d1, d7, d30, areas FROM status_usage')).toEqual([{ users: 42, d1: 12, d7: 30, d30: 38, areas: '{"app":20,"events":35}' }])
-    expect(await post('/', heartbeat({ format: 3, usage: { ...usage, users: -1 } }))).toEqual([400, 'invalid'])
+    // Unreadable figures count as none: the heartbeat is kept, the figures of the day stay as they were.
+    expect(await post('/', heartbeat({ format: 3, usage: { ...usage, users: -1 } }))).toEqual([201, ''])
+    expect(await sql('SELECT users FROM status_usage')).toEqual([{ users: 42 }])
   })
 
   it('lets only companies with a repository register', async () => {

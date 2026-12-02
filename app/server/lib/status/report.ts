@@ -1,10 +1,15 @@
-import { isPhpArray, isPhpInt, isPhpObject, phpEntries, phpList } from '../json'
+import { isPhpArray, isPhpInt, phpEntries, phpList } from '../json'
 import { utc } from '../time'
 
 // Validates one status report of a company app (src/Status/StatusReport.php). Format 1 is
 // unsigned, so anything may arrive: only known fields with expected shapes are kept.
-// Formats 2 and 3 (Kompanie-App-Template docs/STATUSMELDUNGEN.md) are checked strictly
-// against a whitelist; signature, replay window and nonce are checked by the receiver.
+// Formats 2 and 3 (Kompanie-App-Template docs/STATUSMELDUNGEN.md): only the fields that identify
+// and protect a report are required (company, installation, kind, sent, nonce, key, the code of an
+// event). Everything else is optional and taken as far as it can be read: an unreadable field or
+// entry is dropped, never the whole report. App versions differ, and a field a newer version sends
+// in another shape must not silence the installation ("Kein Lebenszeichen"). Only whitelisted
+// shapes are stored, so texts (and with them personal data) still never get in.
+// Signature, replay window and nonce are checked by the receiver.
 
 /** Traffic-light levels of a check. */
 export const LEVELS = ['ok', 'warn', 'error', 'off']
@@ -18,6 +23,15 @@ const MAX_ERRORS = 30
 const CAUSE = /^[a-z][a-z0-9_]{0,63}$/
 const MAX_CAUSES = 60
 const MAX_FEATURES = 30
+/**
+ * Keys of features and usage areas. Underscores are allowed because the apps name some areas that way
+ * (e.g. "work_duties" since Kompanie-App 0.14.0.9); with [a-z] only, every heartbeat of such an app was
+ * refused as invalid and the cockpit reported "no sign of life".
+ */
+const AREA_KEY = /^[a-z][a-z0-9_]{0,31}$/
+/** Size of installations.features (comma-separated keys). */
+const FEATURES_LENGTH = 600
+const VERSION = /^\d{1,4}(\.\d{1,6}){2,3}$/
 const MAX_USERS = 100000
 /** Earliest timestamp taken from a report (2020-01-01); older values are dropped. */
 const MIN_TIMESTAMP = 1577836800
@@ -79,7 +93,7 @@ export function fromPayload(input: unknown, org: string, now: number): StatusRow
   if (!isPhpArray(input) || Array.isArray(input) || input.format !== 1) return null
   const { kompanie, version, variant } = input
   if (typeof kompanie !== 'string' || !companyPattern(org).test(kompanie)
-    || typeof version !== 'string' || !/^\d{1,4}(\.\d{1,6}){2,3}$/.test(version)
+    || typeof version !== 'string' || !VERSION.test(version)
     || (variant !== 'wordpress' && variant !== 'standalone')) {
     return null
   }
@@ -104,55 +118,53 @@ export function fromPayload(input: unknown, org: string, now: number): StatusRow
   }
 }
 
-/** null if the report is not a valid format 2 or 3 report of the organisation. */
+/** null if the report is not a format 2 or 3 report of the organisation that can be attributed and checked. */
 export function fromFormat2(input: unknown, org: string, now: number): Format2 | null {
   if (!isPhpArray(input) || Array.isArray(input) || (input.format !== 2 && input.format !== 3)) return null
-  const base = fromPayload({ ...input, format: 1 }, org, now)
-  const { installation, nonce, kind, sent } = input
-  if (base === null || typeof installation !== 'string' || !/^[0-9a-f]{32}$/.test(installation)
+  const { kompanie, installation, nonce, kind, sent } = input
+  if (typeof kompanie !== 'string' || !companyPattern(org).test(kompanie)
+    || typeof installation !== 'string' || !/^[0-9a-f]{32}$/.test(installation)
     || typeof nonce !== 'string' || !/^[0-9a-f]{16}$/.test(nonce)
     || (kind !== 'heartbeat' && kind !== 'event') || !isPhpInt(sent)) {
     return null
   }
+  // The secret of a new installation: a malformed one could not check any later signature.
+  const key = input.key ?? null
+  if (key !== null && (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key))) return null
+  // An event without a readable code says nothing.
   let event: string | null = null
   if (kind === 'event') {
     if (typeof input.event !== 'string' || !CODE.test(input.event)) return null
     event = input.event
   }
+  // Fields shared with format 1, but unknown values become "?" instead of refusing the report.
+  const { version, variant } = input
+  const base = fromPayload({
+    ...input,
+    format: 1,
+    version: typeof version === 'string' && VERSION.test(version) ? version : '0.0.0',
+    variant: variant === 'wordpress' || variant === 'standalone' ? variant : 'standalone',
+  }, org, now)!
   // Cause of the event, only if the app knows one; a heartbeat has none.
-  const detail = input.detail ?? null
-  if (detail !== null && (kind !== 'event' || typeof detail !== 'string' || !CAUSE.test(detail))) return null
-  const key = input.key ?? null
-  if (key !== null && (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key))) return null
-
-  const checks = checkLevels(input.checks ?? null)
-  const errors = errorCounts(input.errors ?? null)
-  // Older app versions send no causes: missing counts as none (isset: null counts as missing).
-  const details = input.details !== undefined && input.details !== null ? causes(input.details) : {}
-  const features = featureList(input.features ?? null)
-  // Usage figures only in a heartbeat; missing (format 2, older app versions) means none, not zero.
-  let usage: Usage | null = null
-  if (input.usage !== undefined && input.usage !== null) {
-    usage = kind === 'heartbeat' ? usageFigures(input.usage) : null
-    if (usage === null) return null
-  }
-  const cron = isPhpArray(input.cron) ? input.cron : {}
-  const cronKind = field(cron, 'kind')
-  if (checks === null || errors === null || details === null || features === null || typeof cronKind !== 'string' || !CRON_KINDS.includes(cronKind)) {
-    return null
-  }
+  const detail = kind === 'event' && typeof input.detail === 'string' && CAUSE.test(input.detail) ? input.detail : null
+  // Usage figures only in a heartbeat; missing or unreadable means none, not zero.
+  const usage = kind === 'heartbeat' && input.usage !== undefined && input.usage !== null ? usageFigures(input.usage) : null
+  const cronKind = field(isPhpArray(input.cron) ? input.cron : {}, 'kind')
   return {
     ...base,
+    version: typeof version === 'string' && VERSION.test(version) ? version : '?',
+    variant: typeof variant === 'string' && /^[a-z]{1,20}$/.test(variant) ? variant : '?',
     installation,
     kind,
     event,
-    checks,
-    errors,
-    details,
-    detail: detail as string | null,
-    cronKind,
-    cronLast: time(field(cron, 'last'), now),
-    features,
+    checks: checkLevels(input.checks),
+    errors: errorCounts(input.errors),
+    details: causes(input.details),
+    detail,
+    // Unknown kinds of a later app version are kept as they are (shown by their name).
+    cronKind: typeof cronKind === 'string' && /^[a-z]{1,10}$/.test(cronKind) ? cronKind : '?',
+    cronLast: time(field(input.cron, 'last'), now),
+    features: featureList(input.features),
     // Maintenance mode: true only, the reason is never sent.
     maintenance: input.maintenance === true ? 1 : 0,
     sent,
@@ -166,64 +178,63 @@ function count(value: unknown): number | null {
   return isPhpInt(value) && value >= 0 && value <= MAX_USERS ? value : null
 }
 
+/** The entries of a JSON object, at most max of them; anything else has none. */
+function entries(value: unknown, max: number): [string | number, unknown][] {
+  if (!isPhpArray(value) || Array.isArray(value)) return []
+  return phpEntries(value).slice(0, max)
+}
+
+/** null if the figures cannot be read or contradict each other; unreadable areas are dropped. */
 function usageFigures(value: unknown): Usage | null {
-  if (!isPhpObject(value, 10)) return null
   const active = field(value, 'active')
-  const areasIn = field(value, 'areas')
-  if (!isPhpObject(active, 10) || !isPhpObject(areasIn, MAX_FEATURES + 2)) return null
   const users = count(field(value, 'users'))
   const d1 = count(field(active, 'd1'))
   const d7 = count(field(active, 'd7'))
   const d30 = count(field(active, 'd30'))
   if (users === null || d1 === null || d7 === null || d30 === null || d1 > d7 || d7 > d30 || d30 > users) return null
   const areas: Record<string, number> = {}
-  for (const [area, raw] of phpEntries(areasIn)) {
+  for (const [area, raw] of entries(field(value, 'areas'), MAX_FEATURES + 2)) {
     const people = count(raw)
-    if (typeof area !== 'string' || !/^[a-z]{1,20}$/.test(area) || people === null) return null
-    areas[area] = people
+    if (typeof area === 'string' && AREA_KEY.test(area) && people !== null) areas[area] = people
   }
   return { users, d1, d7, d30, areas }
 }
 
-function checkLevels(value: unknown): Record<string, string> | null {
-  if (!isPhpObject(value, MAX_CHECKS)) return null
+function checkLevels(value: unknown): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const [key, level] of phpEntries(value)) {
-    if (typeof key !== 'string' || !/^[a-z][a-z0-9_]{0,31}$/.test(key) || typeof level !== 'string' || !LEVELS.includes(level)) return null
-    out[key] = level
+  for (const [key, level] of entries(value, MAX_CHECKS)) {
+    if (typeof key === 'string' && AREA_KEY.test(key) && typeof level === 'string' && LEVELS.includes(level)) out[key] = level
   }
   return out
 }
 
-function errorCounts(value: unknown): Record<string, number> | null {
-  if (!isPhpObject(value, MAX_ERRORS)) return null
+function errorCounts(value: unknown): Record<string, number> {
   const out: Record<string, number> = {}
-  for (const [code, n] of phpEntries(value)) {
-    if (typeof code !== 'string' || !CODE.test(code) || !isPhpInt(n) || n <= 0 || n > 1000000) return null
-    out[code] = n
+  for (const [code, n] of entries(value, MAX_ERRORS)) {
+    if (typeof code === 'string' && CODE.test(code) && isPhpInt(n) && n > 0 && n <= 1000000) out[code] = n
   }
   return out
 }
 
-function causes(value: unknown): Record<string, Record<string, number>> | null {
-  if (!isPhpObject(value, MAX_ERRORS)) return null
+function causes(value: unknown): Record<string, Record<string, number>> {
   const out: Record<string, Record<string, number>> = {}
-  for (const [code, list] of phpEntries(value)) {
-    if (typeof code !== 'string' || !CODE.test(code) || !isPhpObject(list, MAX_CAUSES)) return null
-    for (const [cause, n] of phpEntries(list)) {
-      if (typeof cause !== 'string' || !CAUSE.test(cause) || !isPhpInt(n) || n <= 0 || n > 1000000) return null
-      ;(out[code] ??= {})[cause] = n
+  for (const [code, list] of entries(value, MAX_ERRORS)) {
+    if (typeof code !== 'string' || !CODE.test(code)) continue
+    for (const [cause, n] of entries(list, MAX_CAUSES)) {
+      if (typeof cause === 'string' && CAUSE.test(cause) && isPhpInt(n) && n > 0 && n <= 1000000) (out[code] ??= {})[cause] = n
     }
   }
   return out
 }
 
-function featureList(value: unknown): string[] | null {
-  const list = phpList(value)
-  if (list === null || list.length > MAX_FEATURES) return null
+/** Readable feature keys, as many as fit into the column (comma-separated, FEATURES_LENGTH). */
+function featureList(value: unknown): string[] {
   const out: string[] = []
-  for (const feature of list) {
-    if (typeof feature !== 'string' || !/^[a-z]{1,20}$/.test(feature)) return null
+  let length = -1
+  for (const feature of (phpList(value) ?? []).slice(0, MAX_FEATURES)) {
+    if (typeof feature !== 'string' || !AREA_KEY.test(feature) || out.includes(feature)) continue
+    if (length + 1 + feature.length > FEATURES_LENGTH) break
+    length += 1 + feature.length
     out.push(feature)
   }
   return out
