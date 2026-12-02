@@ -8,9 +8,13 @@ import type { Area } from '#shared/lib/access'
  * No login needed: the login itself, the first setup and the invitation link, and the icons of
  * Nuxt Icon (public Lucide data, needed by the login page too).
  */
-const PUBLIC = ['/api/session', '/api/login', '/api/logout', '/api/setup', '/api/invite', '/api/_nuxt_icon']
+const PUBLIC = ['/api/session', '/api/login', '/api/logout', '/api/setup', '/api/invite', '/api/_nuxt_icon',
+  // The consent page of the MCP server checks its request before the login (and sends to it).
+  '/api/oauth/authorize']
 /** Anyone logged in; these answer only with what the user's roles allow. */
-const USER = ['/api/badges', '/api/erp/overview', '/api/erp/search']
+const USER = ['/api/badges', '/api/erp/overview', '/api/erp/search',
+  // Allowing an MCP client and the list of the user's own connections ("Verbundene Apps").
+  '/api/oauth/consent', '/api/connections']
 const SALES = ['/api/erp/invoices', '/api/erp/sales', '/api/erp/subscriptions', '/api/erp/customers', '/api/erp/catalog', '/api/erp/time']
 /** The mailbox fetch is the button on the incoming invoices page; its settings stay super. */
 const PURCHASING = ['/api/erp/incoming', '/api/erp/suppliers', '/api/erp/mailbox/fetch', '/api/costs']

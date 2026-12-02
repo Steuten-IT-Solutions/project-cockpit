@@ -140,6 +140,14 @@ export default defineNuxtConfig({
     '/_receiver/**': { security: { requestSizeLimiter: { maxRequestSizeInBytes: 3_100_000, maxUploadFileRequestInBytes: 3_100_000 } } },
   },
 
+  // The metadata documents of the MCP server's OAuth (server/mcp). Nitro does not scan
+  // directories whose name starts with a dot, so these are registered here.
+  serverHandlers: [
+    { route: '/.well-known/oauth-protected-resource', handler: '~~/server/mcp/protectedResource.ts' },
+    { route: '/.well-known/oauth-protected-resource/mcp', handler: '~~/server/mcp/protectedResource.ts' },
+    { route: '/.well-known/oauth-authorization-server', handler: '~~/server/mcp/authorizationServer.ts' },
+  ],
+
   build: {
     // vue-router 5 reads the compile-time flag __VUE_OPTIONS_API__. Externalised in the
     // server bundle, nothing replaces it and every page render fails; bundled, Nitro does.
