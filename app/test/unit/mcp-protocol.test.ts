@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { handleMessage, type McpServer, negotiateVersion } from '../../server/lib/mcp/protocol'
-import { Args, objectSchema, runTool, type ToolDef, toolList, ToolInputError, whoami } from '../../server/lib/mcp/tools'
+import { handleMessage, type McpServer, negotiateVersion, toolResult } from '../../server/lib/mcp/protocol'
+import { Args, objectSchema, runTool, type ToolDef, toolList, ToolInputError, whoami, WithContent } from '../../server/lib/mcp/tools'
 
 const server: McpServer = {
   tools: [{ name: 'whoami', title: 'Wer', description: 'x', inputSchema: objectSchema() }],
@@ -81,5 +81,15 @@ describe('tools', () => {
     expect(args.oneOf('e', ['open', 'paid'])).toBe('open')
     expect(() => args.oneOf('e', ['paid'])).toThrow(ToolInputError)
     expect(args.boolean('b')).toBe(true)
+  })
+})
+
+describe('tool results with files', () => {
+  it('puts files after the data', async () => {
+    const tool: ToolDef<null> = { name: 'doc', title: 'd', description: 'd', area: 'user', inputSchema: objectSchema(), run: async () => new WithContent({ name: 'a.png' }, [{ type: 'image', data: 'AA==', mimeType: 'image/png' }]) }
+    const outcome = await runTool([tool], 'doc', {}, { user: { id: 1, username: 'a', firstName: null, lastName: null, roles: [] }, services: null })
+    expect(toolResult(outcome)).toEqual({
+      content: [{ type: 'text', text: '{"name":"a.png"}' }, { type: 'image', data: 'AA==', mimeType: 'image/png' }], structuredContent: { name: 'a.png' },
+    })
   })
 })
