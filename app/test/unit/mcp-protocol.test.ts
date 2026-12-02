@@ -69,6 +69,17 @@ describe('tools', () => {
     expect(errors).toHaveLength(1)
   })
 
+  it('offers tools that write only on connections allowed to create drafts', async () => {
+    const draft: ToolDef<null> = { name: 'draft', title: 'd', description: 'd', area: 'sales', writes: true, inputSchema: objectSchema(), run: async () => ({ id: 1 }) }
+    const all = [...tools, draft]
+    expect(toolList(all, ['sales']).map(t => t.name)).not.toContain('draft')
+    const listed = toolList(all, ['sales'], true).find(t => t.name === 'draft')
+    expect(listed?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: false })
+    expect(toolList(all, ['purchasing'], true).map(t => t.name)).not.toContain('draft')
+    expect(await runTool(all, 'draft', {}, { user, services: null })).toEqual({ ok: false, message: 'Unbekanntes Tool: draft' })
+    expect(await runTool(all, 'draft', {}, { user, services: null, drafts: true })).toEqual({ ok: true, data: { id: 1 } })
+  })
+
   it('checks arguments', () => {
     const args = new Args({ d: '2026-12-02', bad: '2026-13-45', n: 5, s: ' x ', e: 'open', b: true })
     expect(args.date('d')).toBe('2026-12-02')

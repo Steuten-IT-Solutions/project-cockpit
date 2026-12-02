@@ -1,12 +1,12 @@
 import { parseRoles } from '#shared/lib/access'
-import { bearerToken, SCOPE_READ } from '../lib/mcp/oauth'
+import { bearerToken, hasScope, SCOPE_DRAFT, SCOPE_READ } from '../lib/mcp/oauth'
 import { ERRORS, handleMessage, PROTOCOL_VERSIONS, rpcError } from '../lib/mcp/protocol'
 import { TOOLS } from '../lib/mcp/registry'
 import { runTool, toolList } from '../lib/mcp/tools'
 
 // POST /mcp: the MCP endpoint Claude talks to. Every request carries an OAuth access token
 // (server/routes/oauth); the tools then read the ERP with the rights of the user who allowed
-// the access. No cookie and no CSRF token here (the session middleware skips this path): the
+// the access, and create drafts if the user allowed that too. No cookie and no CSRF token here (the session middleware skips this path): the
 // token is the only proof, and a browser never sends one on its own.
 
 /** Tool calls per user and minute. Claude rarely needs more than a few per question. */
@@ -43,7 +43,7 @@ export default defineEventHandler(async (event) => {
     setResponseHeader(event, 'WWW-Authenticate', `Bearer resource_metadata="${metadata}", scope="${SCOPE_READ}"${token === null ? '' : ', error="invalid_token"'}`)
     return oauthJson(event, 401, { error: token === null ? 'unauthorized' : 'invalid_token' })
   }
-  if (!owner.scope.split(' ').includes(SCOPE_READ)) {
+  if (!hasScope(owner.scope, SCOPE_READ)) {
     setResponseHeader(event, 'WWW-Authenticate', `Bearer error="insufficient_scope", scope="${SCOPE_READ}"`)
     return oauthJson(event, 403, { error: 'insufficient_scope' })
   }
@@ -60,9 +60,11 @@ export default defineEventHandler(async (event) => {
   const context = {
     user: { id: user.id, username: user.username, firstName: user.firstName, lastName: user.lastName, roles: parseRoles(user.roles) },
     services: useErp(event),
+    // Ticked on the consent page: the draft tools appear (server/lib/mcp/drafts.ts).
+    drafts: hasScope(owner.scope, SCOPE_DRAFT),
   }
   const answer = await handleMessage(message, {
-    tools: toolList(TOOLS, context.user.roles),
+    tools: toolList(TOOLS, context.user.roles, context.drafts),
     call: async (name, args) => {
       if (await store.callsLastMinute(user.id) >= CALLS_PER_MINUTE) {
         return { ok: false, message: 'Zu viele Abfragen in kurzer Zeit. Bitte warte eine Minute.' }

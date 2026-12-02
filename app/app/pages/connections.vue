@@ -5,6 +5,11 @@ useHead({ title: 'Verbundene Apps · Cockpit' })
 
 interface Connection { id: number, clientName: string, scope: string, createdAt: string, lastUsedAt: string | null }
 
+/** The rights of a connection in words; erp:draft is ticked on the consent page. */
+function rights(scope: string): string {
+  return scope.split(' ').includes('erp:draft') ? 'lesen, Entwürfe anlegen' : 'lesen'
+}
+
 const { data, refresh } = await useFetch<{ connections: Connection[] }>('/api/connections')
 const { time } = useFormat()
 const busy = ref<number | null>(null)
@@ -32,7 +37,7 @@ async function revoke(id: number) {
       Verbundene Apps
     </h1>
     <p class="text-sm text-muted">
-      Diese Programme dürfen über den MCP-Server die Daten des ERP mit deinen Rechten lesen. Neu verbindest du Claude unter
+      Diese Programme dürfen über den MCP-Server die Daten des ERP mit deinen Rechten lesen und, wenn du es beim Verbinden erlaubt hast, Entwürfe anlegen. Neu verbindest du Claude unter
       Einstellungen → Connectors mit der Adresse <code class="text-highlighted">{{ useRequestURL().origin }}/mcp</code>.
     </p>
     <UAlert v-if="error" color="error" variant="subtle" :title="error" />
@@ -46,7 +51,7 @@ async function revoke(id: number) {
             {{ c.clientName }}
           </p>
           <p class="text-xs text-muted">
-            Verbunden am {{ time(c.createdAt) }} Uhr · zuletzt genutzt {{ c.lastUsedAt ? `${time(c.lastUsedAt)} Uhr` : 'noch nie' }} · Recht: lesen
+            Verbunden am {{ time(c.createdAt) }} Uhr · zuletzt genutzt {{ c.lastUsedAt ? `${time(c.lastUsedAt)} Uhr` : 'noch nie' }} · Recht: {{ rights(c.scope) }}
           </p>
         </div>
         <UButton color="error" variant="outline" size="sm" :loading="busy === c.id" @click="revoke(c.id)">

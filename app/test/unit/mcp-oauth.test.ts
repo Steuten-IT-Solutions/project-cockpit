@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
-  allowedRedirect, AuthorizeRedirectError, authorizationServerMetadata, basicCredentials, bearerToken, OAuthError, parseAuthorize,
+  allowedRedirect, AuthorizeRedirectError, authorizationServerMetadata, basicCredentials, bearerToken, grantedScope, hasScope, OAuthError, parseAuthorize,
   parseRegistration, pkceMatches, protectedResourceMetadata, redirectMatches, resourceMatches, withParams,
 } from '../../server/lib/mcp/oauth'
 
@@ -99,5 +99,15 @@ describe('metadata and headers', () => {
     expect(bearerToken('bearer  cka_x')).toBe('cka_x')
     expect(bearerToken('Basic x')).toBeNull()
     expect(bearerToken(undefined)).toBeNull()
+  })
+})
+
+describe('scopes', () => {
+  it('grants drafts only when ticked', () => {
+    expect(grantedScope(false)).toBe('erp:read')
+    expect(grantedScope(true)).toBe('erp:read erp:draft')
+    expect(hasScope('erp:read erp:draft', 'erp:draft')).toBe(true)
+    expect(hasScope('erp:read', 'erp:draft')).toBe(false)
+    expect(hasScope('erp:readx', 'erp:read')).toBe(false)
   })
 })

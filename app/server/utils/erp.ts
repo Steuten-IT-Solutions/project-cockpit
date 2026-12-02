@@ -1,11 +1,11 @@
 import { resolve } from 'node:path'
 import type { H3Event } from 'h3'
-import { isoDate, linesFromForm, today } from '#shared/lib/erp'
+import { linesFromForm, today } from '#shared/lib/erp'
 import { InvoiceEngine } from '../lib/erp/engine'
-import { headFromBody, subscriptionFromBody, timeFromBody, type TimeInput } from '../lib/erp/forms'
+import { subscriptionFromBody, type TimeInput } from '../lib/erp/forms'
+import { draftInput, salesInput, timeInput } from '../lib/erp/input'
 import { type DraftInput, InvoiceError } from '../lib/erp/invoices'
 import type { SalesInput, SalesKind } from '../lib/erp/sales'
-import { TimeRepository } from '../lib/erp/timeEntries'
 import { sendmailSender } from '../lib/erp/mail'
 import { MicrosoftGraph } from '../lib/graph/microsoft'
 import { switchingSender } from '../lib/graph/send'
@@ -122,18 +122,8 @@ export function sendFile(event: H3Event, content: Buffer, filename: string, type
 
 /** The fields of an invoice draft from the request body; 422 with the German message otherwise. */
 export async function readDraft(event: H3Event): Promise<DraftInput> {
-  const { master } = useErp(event)
-  const body = await readObject(event)
-  const [settings, customers, projects] = await Promise.all([master.settings(), master.customerIds(), master.projects()])
-  const head = headFromBody(body, { customers, projects: projects.map(p => p.id) })
-  if (typeof head === 'string') refuse(head)
-  const deliveryDate = isoDate(body.deliveryDate)
-  if (deliveryDate === null) refuse('Bitte das Leistungsdatum angeben (§ 14 Abs. 4 Nr. 6 UStG).')
-  const paymentDays = Number(body.paymentDays ?? settings?.paymentDays ?? 14)
-  if (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 120) refuse('Das Zahlungsziel muss zwischen 0 und 120 Tagen liegen.')
-  const lines = linesFromForm(body.lines, settings?.smallBusiness ?? true)
-  if (typeof lines === 'string') refuse(lines)
-  return { ...head, deliveryDate, paymentDays, lines }
+  const draft = await draftInput(useErp(event).master, await readObject(event))
+  return typeof draft === 'string' ? refuse(draft) : draft
 }
 
 /** Choices for the document editors: active customers, projects, the catalog, the tax rules. */
@@ -164,29 +154,13 @@ export async function readSubscription(event: H3Event) {
 
 /** A quote or order from the request body; 422 with the German message otherwise. */
 export async function readSales(event: H3Event): Promise<SalesInput & { kind: SalesKind }> {
-  const { master } = useErp(event)
-  const body = await readObject(event)
-  const [settings, customers, projects] = await Promise.all([master.settings(), master.customerIds(), master.projects()])
-  const kind = body.kind === 'order' ? 'order' : 'quote'
-  const head = headFromBody(body, { customers, projects: projects.map(p => p.id) })
-  if (typeof head === 'string') refuse(head)
-  const dateOrNull = (value: unknown, message: string) => {
-    if (value === '' || value === null || value === undefined) return null
-    return isoDate(value) ?? refuse(message)
-  }
-  const validUntil = dateOrNull(body.validUntil, 'Das Datum „gültig bis“ ist ungültig.')
-  const deliveryDate = dateOrNull(body.deliveryDate, 'Das Leistungsdatum ist ungültig.')
-  const lines = linesFromForm(body.lines, settings?.smallBusiness ?? true)
-  if (typeof lines === 'string') refuse(lines)
-  return { kind, ...head, validUntil, deliveryDate, lines }
+  const sales = await salesInput(useErp(event).master, await readObject(event))
+  return typeof sales === 'string' ? refuse(sales) : sales
 }
 
 /** A time entry from the request body; 422 with the German message otherwise. */
 export async function readTimeEntry(event: H3Event): Promise<TimeInput> {
   const { master, pool } = useErp(event)
-  const body = await readObject(event)
-  const [settings, customers, projects, orders] = await Promise.all([master.settings(), master.customerIds(), master.projects(), new TimeRepository(pool).orders()])
-  const entry = timeFromBody(body, { customers, projects: projects.map(p => p.id), orders: orders.map(o => o.id) }, settings?.smallBusiness ?? true)
-  if (typeof entry === 'string') refuse(entry)
-  return entry
+  const entry = await timeInput(master, pool, await readObject(event))
+  return typeof entry === 'string' ? refuse(entry) : entry
 }

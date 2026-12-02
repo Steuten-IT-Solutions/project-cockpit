@@ -1,0 +1,56 @@
+import type { Pool } from 'mysql2/promise'
+import { isoDate, linesFromForm } from '#shared/lib/erp'
+import { customerFromBody, type CustomerInput, headFromBody, timeFromBody, type TimeInput } from './forms'
+import type { DraftInput } from './invoices'
+import type { MasterData } from './masterData'
+import type { SalesInput, SalesKind } from './sales'
+import { TimeRepository } from './timeEntries'
+
+// The documents a user can create, checked against the stored master data (known customers,
+// projects, orders and the tax rule of the settings). Used by the ERP's routes and by the
+// MCP server's draft tools, so both accept exactly the same input. Each function returns the
+// clean values or a German message for the user.
+
+type Body = Record<string, unknown>
+
+/** An invoice draft. */
+export async function draftInput(master: MasterData, body: Body): Promise<DraftInput | string> {
+  const [settings, customers, projects] = await Promise.all([master.settings(), master.customerIds(), master.projects()])
+  const head = headFromBody(body, { customers, projects: projects.map(p => p.id) })
+  if (typeof head === 'string') return head
+  const deliveryDate = isoDate(body.deliveryDate)
+  if (deliveryDate === null) return 'Bitte das Leistungsdatum angeben (§ 14 Abs. 4 Nr. 6 UStG).'
+  const paymentDays = Number(body.paymentDays ?? settings?.paymentDays ?? 14)
+  if (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 120) return 'Das Zahlungsziel muss zwischen 0 und 120 Tagen liegen.'
+  const lines = linesFromForm(body.lines, settings?.smallBusiness ?? true)
+  if (typeof lines === 'string') return lines
+  return { ...head, deliveryDate, paymentDays, lines }
+}
+
+/** A quote or an order (body.kind 'order'; anything else is a quote). */
+export async function salesInput(master: MasterData, body: Body): Promise<(SalesInput & { kind: SalesKind }) | string> {
+  const [settings, customers, projects] = await Promise.all([master.settings(), master.customerIds(), master.projects()])
+  const kind = body.kind === 'order' ? 'order' : 'quote'
+  const head = headFromBody(body, { customers, projects: projects.map(p => p.id) })
+  if (typeof head === 'string') return head
+  // Both dates are optional; a given one must be valid.
+  const empty = (value: unknown) => value === '' || value === null || value === undefined
+  const validUntil = empty(body.validUntil) ? null : isoDate(body.validUntil)
+  if (!empty(body.validUntil) && validUntil === null) return 'Das Datum „gültig bis“ ist ungültig.'
+  const deliveryDate = empty(body.deliveryDate) ? null : isoDate(body.deliveryDate)
+  if (!empty(body.deliveryDate) && deliveryDate === null) return 'Das Leistungsdatum ist ungültig.'
+  const lines = linesFromForm(body.lines, settings?.smallBusiness ?? true)
+  if (typeof lines === 'string') return lines
+  return { kind, ...head, validUntil, deliveryDate, lines }
+}
+
+/** A time entry. */
+export async function timeInput(master: MasterData, pool: Pool, body: Body): Promise<TimeInput | string> {
+  const [settings, customers, projects, orders] = await Promise.all([master.settings(), master.customerIds(), master.projects(), new TimeRepository(pool).orders()])
+  return timeFromBody(body, { customers, projects: projects.map(p => p.id), orders: orders.map(o => o.id) }, settings?.smallBusiness ?? true)
+}
+
+/** A new customer. */
+export async function customerInput(master: MasterData, body: Body): Promise<CustomerInput | string> {
+  return customerFromBody(body, (await master.projects()).map(p => p.id))
+}
