@@ -31,6 +31,7 @@ const MAX_FEATURES = 30
 const AREA_KEY = /^[a-z][a-z0-9_]{0,31}$/
 /** Size of installations.features (comma-separated keys). */
 const FEATURES_LENGTH = 600
+const INSTALLATION = /^[0-9a-f]{32}$/
 const VERSION = /^\d{1,4}(\.\d{1,6}){2,3}$/
 const MAX_USERS = 100000
 /** Earliest timestamp taken from a report (2020-01-01); older values are dropped. */
@@ -118,38 +119,53 @@ export function fromPayload(input: unknown, org: string, now: number): StatusRow
   }
 }
 
-/** null if the report is not a format 2 or 3 report of the organisation that can be attributed and checked. */
-export function fromFormat2(input: unknown, org: string, now: number): Format2 | null {
-  if (!isPhpArray(input) || Array.isArray(input) || (input.format !== 2 && input.format !== 3)) return null
+/**
+ * The first required field of a format 2 or 3 report that cannot be read ("format", "kompanie",
+ * "installation", "nonce", "kind", "sent", "key", "event"), or null if all can. The receiver keeps
+ * it with a refused report, so the cockpit can say what a new app version sends differently.
+ */
+export function missingField(input: unknown, org: string): string | null {
+  if (!isPhpArray(input) || Array.isArray(input) || (input.format !== 2 && input.format !== 3)) return 'format'
   const { kompanie, installation, nonce, kind, sent } = input
-  if (typeof kompanie !== 'string' || !companyPattern(org).test(kompanie)
-    || typeof installation !== 'string' || !/^[0-9a-f]{32}$/.test(installation)
-    || typeof nonce !== 'string' || !/^[0-9a-f]{16}$/.test(nonce)
-    || (kind !== 'heartbeat' && kind !== 'event') || !isPhpInt(sent)) {
-    return null
-  }
+  if (typeof kompanie !== 'string' || !companyPattern(org).test(kompanie)) return 'kompanie'
+  if (typeof installation !== 'string' || !INSTALLATION.test(installation)) return 'installation'
+  if (typeof nonce !== 'string' || !/^[0-9a-f]{16}$/.test(nonce)) return 'nonce'
+  if (kind !== 'heartbeat' && kind !== 'event') return 'kind'
+  if (!isPhpInt(sent)) return 'sent'
   // The secret of a new installation: a malformed one could not check any later signature.
   const key = input.key ?? null
-  if (key !== null && (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key))) return null
+  if (key !== null && (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key))) return 'key'
   // An event without a readable code says nothing.
-  let event: string | null = null
-  if (kind === 'event') {
-    if (typeof input.event !== 'string' || !CODE.test(input.event)) return null
-    event = input.event
-  }
+  if (kind === 'event' && (typeof input.event !== 'string' || !CODE.test(input.event))) return 'event'
+  return null
+}
+
+/** The installation a decoded report claims to come from, if it names one in the right shape. */
+export function claimedInstallation(input: unknown): string | null {
+  const id = field(input, 'installation')
+  return typeof id === 'string' && INSTALLATION.test(id) ? id : null
+}
+
+/** null if the report is not a format 2 or 3 report of the organisation that can be attributed and checked. */
+export function fromFormat2(input: unknown, org: string, now: number): Format2 | null {
+  if (missingField(input, org) !== null) return null
+  const report = input as Record<string, unknown>
+  const { installation, nonce, kind, sent } = report as { installation: string, nonce: string, kind: 'heartbeat' | 'event', sent: number }
+  const key = (report.key ?? null) as string | null
+  const event = kind === 'event' ? report.event as string : null
   // Fields shared with format 1, but unknown values become "?" instead of refusing the report.
-  const { version, variant } = input
+  const { version, variant } = report
   const base = fromPayload({
-    ...input,
+    ...report,
     format: 1,
     version: typeof version === 'string' && VERSION.test(version) ? version : '0.0.0',
     variant: variant === 'wordpress' || variant === 'standalone' ? variant : 'standalone',
   }, org, now)!
   // Cause of the event, only if the app knows one; a heartbeat has none.
-  const detail = kind === 'event' && typeof input.detail === 'string' && CAUSE.test(input.detail) ? input.detail : null
+  const detail = kind === 'event' && typeof report.detail === 'string' && CAUSE.test(report.detail) ? report.detail : null
   // Usage figures only in a heartbeat; missing or unreadable means none, not zero.
-  const usage = kind === 'heartbeat' && input.usage !== undefined && input.usage !== null ? usageFigures(input.usage) : null
-  const cronKind = field(isPhpArray(input.cron) ? input.cron : {}, 'kind')
+  const usage = kind === 'heartbeat' && report.usage !== undefined && report.usage !== null ? usageFigures(report.usage) : null
+  const cronKind = field(isPhpArray(report.cron) ? report.cron : {}, 'kind')
   return {
     ...base,
     version: typeof version === 'string' && VERSION.test(version) ? version : '?',
@@ -157,19 +173,19 @@ export function fromFormat2(input: unknown, org: string, now: number): Format2 |
     installation,
     kind,
     event,
-    checks: checkLevels(input.checks),
-    errors: errorCounts(input.errors),
-    details: causes(input.details),
+    checks: checkLevels(report.checks),
+    errors: errorCounts(report.errors),
+    details: causes(report.details),
     detail,
     // Unknown kinds of a later app version are kept as they are (shown by their name).
     cronKind: typeof cronKind === 'string' && /^[a-z]{1,10}$/.test(cronKind) ? cronKind : '?',
-    cronLast: time(field(input.cron, 'last'), now),
-    features: featureList(input.features),
+    cronLast: time(field(report.cron, 'last'), now),
+    features: featureList(report.features),
     // Maintenance mode: true only, the reason is never sent.
-    maintenance: input.maintenance === true ? 1 : 0,
+    maintenance: report.maintenance === true ? 1 : 0,
     sent,
     nonce,
-    key: key as string | null,
+    key,
     usage,
   }
 }

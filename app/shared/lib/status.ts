@@ -129,8 +129,20 @@ export function alertLabel(key: string): string {
     case 'check': return `Ampel rot: ${checkLabel(value)}`
     case 'event': return codeLabel(value)
     case 'release': return `Fehlerhäufung nach Release ${value}`
+    case 'rejected': return 'Meldung abgelehnt'
     default: return key
   }
+}
+
+/**
+ * Why the status receiver refused a report (installations.rejected_code): "invalid:<field>" for a
+ * required field it could not read, "clock" for a send time outside the window, "signature".
+ */
+export function rejectionLabel(code: string): string {
+  if (code === 'clock') return 'Uhrzeit des App-Servers weicht über 10 Minuten ab'
+  if (code === 'signature') return 'Signatur passt nicht zum Schlüssel der Installation'
+  if (code.startsWith('invalid:')) return `Pflichtfeld „${code.slice(8)}“ fehlt oder ist ungültig`
+  return code
 }
 
 /** Name of the company without the organisation, e.g. "kompanie-musterstadt". */

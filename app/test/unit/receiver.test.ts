@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { JsonError, phpJsonDecode } from '../../server/lib/json'
 import { MAX_BODY, Receiver, sign } from '../../server/lib/status/receiver'
-import { fromFormat2, fromPayload } from '../../server/lib/status/report'
+import { claimedInstallation, fromFormat2, fromPayload, missingField } from '../../server/lib/status/report'
 import { Crypto } from '../../server/lib/crypto'
 
 // The status report validation compared with the PHP cockpit: fixtures/status-report.json
@@ -73,6 +73,17 @@ describe('feature and area keys', () => {
     expect(check({ kompanie: 'Fremde/kompanie' })).toBeNull()
     expect(check({ kind: 'event' })).toBeNull()
     expect(check({ key: 'not-hex' })).toBeNull()
+  })
+
+  it('names the first required field it cannot read', () => {
+    const name = (override: Record<string, unknown>) => missingField(phpJsonDecode(JSON.stringify({ ...base, ...override }), 8), 'Steuten-IT-Solutions')
+    expect(name({})).toBeNull()
+    expect(name({ format: 4 })).toBe('format')
+    expect(name({ kompanie: 'Fremde/kompanie' })).toBe('kompanie')
+    expect(name({ sent: 'gestern' })).toBe('sent')
+    expect(name({ kind: 'event' })).toBe('event')
+    expect(claimedInstallation({ installation: 'f'.repeat(32) })).toBe('f'.repeat(32))
+    expect(claimedInstallation({ installation: 'abc' })).toBeNull()
   })
 
   it('drops texts, capitals and a leading underscore but keeps the report', () => {

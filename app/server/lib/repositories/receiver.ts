@@ -102,6 +102,10 @@ export class InstallationWriter implements InstallationStore {
     return claimNonce(this.pool, installation, nonce, now)
   }
 
+  async rejected(installation: string, code: string, now: string) {
+    await run(this.pool, 'UPDATE installations SET rejected_at = ?, rejected_code = ? WHERE id = ?', [now, code, installation])
+  }
+
   contract(kompanie: string) {
     return new SubscriptionRepository(this.pool).contractOf(kompanie)
   }

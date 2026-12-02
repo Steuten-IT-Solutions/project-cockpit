@@ -1,0 +1,45 @@
+name: Contract
+
+# Checks that the status receiver takes over the example heartbeat of the company app completely
+# (app/test/contract/template.test.ts). The example lives in Steuten-IT-Solutions/Kompanie-App-Template
+# (docs/status-heartbeat.example.json, branch develop = next release, main = released). Runs daily, so a
+# change in the app is noticed before an installation updates, and on changes to the receiver.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  pull_request:
+    paths:
+      - 'app/server/lib/status/**'
+      - 'app/server/lib/json.ts'
+      - 'app/test/contract/**'
+      - '.github/workflows/contract.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  template:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - run: npm ci
+      # A branch without the example yet (main before the first release with it) is skipped; develop must have it.
+      - name: Download the example heartbeats
+        run: |
+          mkdir -p test/contract/fixtures
+          base=https://raw.githubusercontent.com/Steuten-IT-Solutions/Kompanie-App-Template
+          curl -fsSL "$base/develop/docs/status-heartbeat.example.json" -o test/contract/fixtures/develop.json
+          curl -fsSL "$base/main/docs/status-heartbeat.example.json" -o test/contract/fixtures/main.json || rm -f test/contract/fixtures/main.json
+      - name: Contract test
+        run: npx vitest run --project contract

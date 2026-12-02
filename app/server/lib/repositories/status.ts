@@ -70,6 +70,8 @@ export function hydrateInstallation(row: typeof installations.$inferSelect): Ins
     firstSeen: row.firstSeen,
     lastSeen: row.lastSeen,
     lastHeartbeat: row.lastHeartbeat,
+    rejectedAt: row.rejectedAt,
+    rejectedCode: row.rejectedCode,
   }
 }
 
