@@ -67,7 +67,8 @@ final class AlertRules
             $cause = $event['detail'] ?? null;
             self::add($wanted, $i, 'event:' . $event['code'], StatusView::codeLabel($event['code']) . ($cause !== null ? ' (' . $cause . ')' : ''));
             $since = self::ts($i['first_seen']);
-            if (in_array($event['code'], self::RELEASE_CODES, true) && $since !== null && $now - $since >= self::RELEASE_MIN_AGE) {
+            // "?": the app sent no readable version, so it cannot point to a release.
+            if (in_array($event['code'], self::RELEASE_CODES, true) && $event['version'] !== '?' && $since !== null && $now - $since >= self::RELEASE_MIN_AGE) {
                 $red[$event['version']][$i['id']] = true;
             }
         }

@@ -51,6 +51,9 @@ final class StatusReport
      * (e.g. "work_duties" since Kompanie-App 0.14.0.9); with [a-z] only, such a heartbeat was refused.
      */
     private const AREA_KEY = '/^[a-z][a-z0-9_]{0,31}$/D';
+    /** Size of installations.features (comma-separated keys). */
+    private const FEATURES_LENGTH = 600;
+    private const VERSION = '/^\d{1,4}(\.\d{1,6}){2,3}$/D';
     /** Format 3 usage figures (Kompanie-App-Template#175): highest number of accounts and of people per area. */
     private const MAX_USERS = 100000;
 
@@ -71,7 +74,7 @@ final class StatusReport
         $version = $in['version'] ?? null;
         $variant = $in['variant'] ?? null;
         if (!is_string($kompanie) || !preg_match('~^' . preg_quote($org, '~') . '/[A-Za-z0-9_.-]{1,100}$~D', $kompanie)
-            || !is_string($version) || !preg_match('/^\d{1,4}(\.\d{1,6}){2,3}$/D', $version)
+            || !is_string($version) || !preg_match(self::VERSION, $version)
             || !in_array($variant, ['wordpress', 'standalone'], true)) {
             return null;
         }
@@ -99,27 +102,37 @@ final class StatusReport
     }
 
     /**
-     * Validates a format 2 or 3 report (Kompanie-App-Template docs/STATUSMELDUNGEN.md) strictly against a
-     * whitelist. Format 3 is format 2 with the usage figures "usage" in a heartbeat. Signature, replay window
-     * and nonce are checked by the Receiver.
+     * Reads a format 2 or 3 report (Kompanie-App-Template docs/STATUSMELDUNGEN.md). Format 3 is format 2 with
+     * the usage figures "usage" in a heartbeat. Only the fields that identify and protect a report are required
+     * (company, installation, kind, sent, nonce, key, the code of an event). Everything else is optional and
+     * taken as far as it can be read: an unreadable field or entry is dropped, never the whole report, because
+     * app versions differ and a new shape must not silence an installation. Only whitelisted shapes are kept,
+     * so texts still never get in. Signature, replay window and nonce are checked by the Receiver.
      *
-     * @return Format2|null null if the report is not a valid format 2 or 3 report of the organisation
+     * @return Format2|null null if the report cannot be attributed to an installation of the organisation
      */
     public static function fromFormat2(mixed $in, string $org, int $now): ?array
     {
         if (!is_array($in) || !in_array($in['format'] ?? null, [2, 3], true)) {
             return null;
         }
-        $base = self::fromPayload(['format' => 1] + $in, $org, $now);
+        $kompanie = $in['kompanie'] ?? null;
         $installation = $in['installation'] ?? null;
         $nonce = $in['nonce'] ?? null;
         $kind = $in['kind'] ?? null;
         $sent = $in['sent'] ?? null;
-        if ($base === null || !is_string($installation) || !preg_match('/^[0-9a-f]{32}$/D', $installation)
+        if (!is_string($kompanie) || !preg_match('~^' . preg_quote($org, '~') . '/[A-Za-z0-9_.-]{1,100}$~D', $kompanie)
+            || !is_string($installation) || !preg_match('/^[0-9a-f]{32}$/D', $installation)
             || !is_string($nonce) || !preg_match('/^[0-9a-f]{16}$/D', $nonce)
             || !in_array($kind, ['heartbeat', 'event'], true) || !is_int($sent)) {
             return null;
         }
+        // The secret of a new installation: a malformed one could not check any later signature.
+        $key = $in['key'] ?? null;
+        if ($key !== null && (!is_string($key) || !preg_match('/^[0-9a-f]{64}$/D', $key))) {
+            return null;
+        }
+        // An event without a readable code says nothing.
         $event = null;
         if ($kind === 'event') {
             $event = $in['event'] ?? null;
@@ -127,46 +140,40 @@ final class StatusReport
                 return null;
             }
         }
+        // Fields shared with format 1, but unknown values become "?" instead of refusing the report.
+        $version = $in['version'] ?? null;
+        $variant = $in['variant'] ?? null;
+        $versionOk = is_string($version) && preg_match(self::VERSION, $version) === 1;
+        $base = self::fromPayload([
+            'format' => 1,
+            'version' => $versionOk ? $version : '0.0.0',
+            'variant' => in_array($variant, ['wordpress', 'standalone'], true) ? $variant : 'standalone',
+        ] + $in, $org, $now);
+        if ($base === null) {
+            return null;
+        }
+        $base['version'] = $versionOk ? $version : '?';
+        $base['variant'] = is_string($variant) && preg_match('/^[a-z]{1,20}$/D', $variant) ? $variant : '?';
         // Cause of the event, only if the app knows one; a heartbeat has none.
         $detail = $in['detail'] ?? null;
-        if ($detail !== null && ($kind !== 'event' || !is_string($detail) || !preg_match(self::CAUSE, $detail))) {
-            return null;
-        }
-        $key = $in['key'] ?? null;
-        if ($key !== null && (!is_string($key) || !preg_match('/^[0-9a-f]{64}$/D', $key))) {
-            return null;
-        }
-
-        $checks = self::checks($in['checks'] ?? null);
-        $errors = self::errors($in['errors'] ?? null);
-        // Older app versions send no causes: missing counts as none, invalid ones refuse the report like invalid errors.
-        $details = isset($in['details']) ? self::details($in['details']) : [];
-        $features = self::features($in['features'] ?? null);
-        // Usage figures only in a heartbeat; missing (format 2, older app versions) means none, not zero.
-        $usage = null;
-        if (isset($in['usage'])) {
-            $usage = $kind === 'heartbeat' ? self::usage($in['usage']) : null;
-            if ($usage === null) {
-                return null;
-            }
-        }
+        $detail = $kind === 'event' && is_string($detail) && preg_match(self::CAUSE, $detail) ? $detail : null;
+        // Usage figures only in a heartbeat; missing or unreadable means none, not zero.
+        $usage = $kind === 'heartbeat' && isset($in['usage']) ? self::usage($in['usage']) : null;
         $cron = is_array($in['cron'] ?? null) ? $in['cron'] : [];
         $cronKind = $cron['kind'] ?? null;
-        if ($checks === null || $errors === null || $details === null || $features === null || !is_string($cronKind) || !in_array($cronKind, self::CRON_KINDS, true)) {
-            return null;
-        }
 
         return $base + [
             'installation' => $installation,
             'kind' => $kind,
             'event' => $event,
-            'checks' => $checks,
-            'errors' => $errors,
-            'details' => $details,
+            'checks' => self::checks($in['checks'] ?? null),
+            'errors' => self::errors($in['errors'] ?? null),
+            'details' => self::details($in['details'] ?? null),
             'detail' => $detail,
-            'cron_kind' => $cronKind,
+            // Unknown kinds of a later app version are kept as they are (shown by their name).
+            'cron_kind' => is_string($cronKind) && preg_match('/^[a-z]{1,10}$/D', $cronKind) ? $cronKind : '?',
             'cron_last' => self::time($cron['last'] ?? null, $now),
-            'features' => $features,
+            'features' => self::features($in['features'] ?? null),
             // Maintenance mode (Kompanie-App-Template#42): true only, the reason is never sent.
             'maintenance' => (int)(($in['maintenance'] ?? false) === true),
             'sent' => $sent,
@@ -178,32 +185,31 @@ final class StatusReport
 
     /**
      * Usage figures of a heartbeat: accounts, active accounts in the last 1, 7 and 30 days and people per
-     * area in the last 30 days. Unknown keys are dropped, so a new figure of a later app version does not
-     * refuse the report; invalid known figures do.
+     * area in the last 30 days. Unknown keys and unreadable areas are dropped; null if the figures cannot
+     * be read or contradict each other.
      *
      * @return Usage|null
      */
     private static function usage(mixed $value): ?array
     {
-        if (!self::isObject($value, 10) || !self::isObject($value['active'] ?? null, 10)
-            || !self::isObject($value['areas'] ?? null, self::MAX_FEATURES + 2)) {
+        if (!is_array($value)) {
             return null;
         }
+        $active = is_array($value['active'] ?? null) ? $value['active'] : [];
         $users = self::count($value['users'] ?? null);
-        $d1 = self::count($value['active']['d1'] ?? null);
-        $d7 = self::count($value['active']['d7'] ?? null);
-        $d30 = self::count($value['active']['d30'] ?? null);
+        $d1 = self::count($active['d1'] ?? null);
+        $d7 = self::count($active['d7'] ?? null);
+        $d30 = self::count($active['d30'] ?? null);
         if ($users === null || $d1 === null || $d7 === null || $d30 === null || $d1 > $d7 || $d7 > $d30 || $d30 > $users) {
             return null;
         }
         $areas = [];
-        foreach ($value['areas'] as $area => $people) {
-            // "app" and "login" come on top of the areas of "features".
+        // "app" and "login" come on top of the areas of "features".
+        foreach (self::entries($value['areas'] ?? null, self::MAX_FEATURES + 2) as $area => $people) {
             $people = self::count($people);
-            if (!is_string($area) || !preg_match(self::AREA_KEY, $area) || $people === null) {
-                return null;
+            if (is_string($area) && preg_match(self::AREA_KEY, $area) && $people !== null) {
+                $areas[$area] = $people;
             }
-            $areas[$area] = $people;
         }
 
         return ['users' => $users, 'd1' => $d1, 'd7' => $d7, 'd30' => $d30, 'areas' => $areas];
@@ -212,19 +218,15 @@ final class StatusReport
     /**
      * Traffic lights: key → level, only simple keys and known levels.
      *
-     * @return array<string, string>|null
+     * @return array<string, string>
      */
-    private static function checks(mixed $value): ?array
+    private static function checks(mixed $value): array
     {
-        if (!self::isObject($value, self::MAX_CHECKS)) {
-            return null;
-        }
         $out = [];
-        foreach ($value as $key => $level) {
-            if (!is_string($key) || !preg_match('/^[a-z][a-z0-9_]{0,31}$/D', $key) || !is_string($level) || !in_array($level, self::LEVELS, true)) {
-                return null;
+        foreach (self::entries($value, self::MAX_CHECKS) as $key => $level) {
+            if (is_string($key) && preg_match(self::AREA_KEY, $key) && is_string($level) && in_array($level, self::LEVELS, true)) {
+                $out[$key] = $level;
             }
-            $out[$key] = $level;
         }
 
         return $out;
@@ -233,19 +235,15 @@ final class StatusReport
     /**
      * Error codes of the last 24 hours with their counts.
      *
-     * @return array<string, int>|null
+     * @return array<string, int>
      */
-    private static function errors(mixed $value): ?array
+    private static function errors(mixed $value): array
     {
-        if (!self::isObject($value, self::MAX_ERRORS)) {
-            return null;
-        }
         $out = [];
-        foreach ($value as $code => $count) {
-            if (!is_string($code) || !preg_match(self::CODE, $code) || !is_int($count) || $count <= 0 || $count > 1000000) {
-                return null;
+        foreach (self::entries($value, self::MAX_ERRORS) as $code => $count) {
+            if (is_string($code) && preg_match(self::CODE, $code) && is_int($count) && $count > 0 && $count <= 1000000) {
+                $out[$code] = $count;
             }
-            $out[$code] = $count;
         }
 
         return $out;
@@ -254,23 +252,19 @@ final class StatusReport
     /**
      * Causes per error code of the last 24 hours with their counts. A code without causes is dropped.
      *
-     * @return array<string, array<string, int>>|null
+     * @return array<string, array<string, int>>
      */
-    private static function details(mixed $value): ?array
+    private static function details(mixed $value): array
     {
-        if (!self::isObject($value, self::MAX_ERRORS)) {
-            return null;
-        }
         $out = [];
-        foreach ($value as $code => $causes) {
-            if (!is_string($code) || !preg_match(self::CODE, $code) || !self::isObject($causes, self::MAX_CAUSES)) {
-                return null;
+        foreach (self::entries($value, self::MAX_ERRORS) as $code => $causes) {
+            if (!is_string($code) || !preg_match(self::CODE, $code)) {
+                continue;
             }
-            foreach ($causes as $cause => $count) {
-                if (!is_string($cause) || !preg_match(self::CAUSE, $cause) || !is_int($count) || $count <= 0 || $count > 1000000) {
-                    return null;
+            foreach (self::entries($causes, self::MAX_CAUSES) as $cause => $count) {
+                if (is_string($cause) && preg_match(self::CAUSE, $cause) && is_int($count) && $count > 0 && $count <= 1000000) {
+                    $out[$code][$cause] = $count;
                 }
-                $out[$code][$cause] = $count;
             }
         }
 
@@ -278,24 +272,37 @@ final class StatusReport
     }
 
     /**
-     * Enabled areas, keys only.
+     * Readable feature keys, as many as fit into the column (comma-separated, FEATURES_LENGTH).
      *
-     * @return list<string>|null
+     * @return list<string>
      */
-    private static function features(mixed $value): ?array
+    private static function features(mixed $value): array
     {
-        if (!is_array($value) || !array_is_list($value) || count($value) > self::MAX_FEATURES) {
-            return null;
-        }
         $out = [];
-        foreach ($value as $feature) {
-            if (!is_string($feature) || !preg_match(self::AREA_KEY, $feature)) {
-                return null;
+        $length = -1;
+        $list = is_array($value) && array_is_list($value) ? array_slice($value, 0, self::MAX_FEATURES) : [];
+        foreach ($list as $feature) {
+            if (!is_string($feature) || !preg_match(self::AREA_KEY, $feature) || in_array($feature, $out, true)) {
+                continue;
             }
+            if ($length + 1 + strlen($feature) > self::FEATURES_LENGTH) {
+                break;
+            }
+            $length += 1 + strlen($feature);
             $out[] = $feature;
         }
 
         return $out;
+    }
+
+    /**
+     * The entries of a JSON object, at most $max of them; anything else has none.
+     *
+     * @return array<mixed>
+     */
+    private static function entries(mixed $value, int $max): array
+    {
+        return is_array($value) && ($value === [] || !array_is_list($value)) ? array_slice($value, 0, $max, true) : [];
     }
 
     /**
@@ -304,16 +311,6 @@ final class StatusReport
     private static function count(mixed $value): ?int
     {
         return is_int($value) && $value >= 0 && $value <= self::MAX_USERS ? $value : null;
-    }
-
-    /**
-     * A JSON object with at most $max entries (an empty object decodes to an empty array).
-     *
-     * @phpstan-assert-if-true array<mixed> $value
-     */
-    private static function isObject(mixed $value, int $max): bool
-    {
-        return is_array($value) && count($value) <= $max && ($value === [] || !array_is_list($value));
     }
 
     /**

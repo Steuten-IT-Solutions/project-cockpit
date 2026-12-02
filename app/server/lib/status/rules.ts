@@ -57,7 +57,8 @@ export function wantedAlerts(installations: InstallationLike[], events: StatusEv
     if (i === undefined || at === null || now - at > EVENT_HOLD || event.code === 'CHECK_ERROR') continue
     add(i, `event:${event.code}`, codeLabel(event.code) + (event.detail !== null ? ` (${event.detail})` : ''))
     const since = utcSeconds(i.firstSeen)
-    if (RELEASE_CODES.includes(event.code) && since !== null && now - since >= RELEASE_MIN_AGE) {
+    // "?": the app sent no readable version, so it cannot point to a release.
+    if (RELEASE_CODES.includes(event.code) && event.version !== '?' && since !== null && now - since >= RELEASE_MIN_AGE) {
       if (!red.has(event.version)) red.set(event.version, new Set())
       red.get(event.version)!.add(i.id)
     }
