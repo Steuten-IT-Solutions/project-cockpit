@@ -150,6 +150,7 @@ export const SEARCH_PAGES: SearchEntry[] = [
   { kind: 'page', title: 'Lieferanten', detail: 'ERP', to: '/erp/suppliers', text: 'lieferant kreditoren anbieter adressen' },
   { kind: 'page', title: 'Auswertung', detail: 'ERP', to: '/erp/reports', text: 'bericht euer einnahmen überschuss umsatzsteuer export steuerberater datev csv' },
   { kind: 'page', title: 'Einstellungen', detail: 'ERP', to: '/erp/settings', text: 'einstellungen konfiguration' },
+  { kind: 'page', title: 'Verbundene Apps', detail: 'Konto', to: '/connections', text: 'claude mcp ki connector verbindung trennen zugriff oauth' },
 
   // Settings (ERP → Einstellungen): the tab in ?tab=, the card as #anchor.
   { kind: 'setting', title: 'Benutzer und Rollen', detail: 'Einstellungen · Benutzer', to: '/erp/settings?tab=benutzer#benutzer', text: 'benutzer anlegen einladen rollen rechte super einkauf verkauf zugang vorname mitarbeiter deaktivieren zurücksetzen' },

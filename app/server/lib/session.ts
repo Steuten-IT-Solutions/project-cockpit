@@ -12,6 +12,8 @@ export interface SessionData {
   pendingAt?: number
   /** "Stay logged in on this device" was ticked with the password; applies once the code is right. */
   pendingRemember?: boolean
+  /** Page to open after the login, e.g. the consent page of an MCP client (server/api/oauth). */
+  returnTo?: string
   /** One-time message for the next page. */
   flash?: string
   /** First account being set up: name, password hash and the encrypted TOTP secret. */

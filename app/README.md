@@ -131,7 +131,7 @@ Known, accepted differences from the PHP cockpit:
   refused them where a whole number is required. The company apps never send `5.0`.
 - The cron status shows `node 24.x` instead of the PHP version.
 - The MCP probe (`/mcp`, `/.well-known/oauth-protected-resource`) is not carried over: it only
-  tested the old webspace. The MCP server itself will be built in this app.
+  tested the old webspace. The MCP server is built in this app (see "MCP server" below).
 
 ## ERP
 
@@ -197,6 +197,35 @@ so the SVG itself never reaches a browser. Text in an SVG uses the fonts install
 of finalized invoices, their lines and files, received files and issued quotes. Each
 finalized invoice carries `hash = SHA-256(prev_hash | number | sha256(xml) | sha256(pdf))` in the
 order of `chain_no`; `GET /api/erp/invoices/verify` and every export recompute the chain.
+
+## MCP server
+
+Claude (claude.ai, desktop and phone apps, Claude Code) reads the ERP through an MCP server at
+`https://intern.steuten-it-solutions.de/mcp`, with the rights of the user who connected it. Add it in
+Claude under Settings → Connectors → custom connector with that address; Claude then opens the cockpit's
+login (password and TOTP) and a consent page. Connections are listed and ended under "Mehr" →
+"Verbundene Apps" (`/connections`).
+
+- Protocol: JSON-RPC over HTTP POST (Streamable HTTP without streams, stateless, no session id), versions
+  2025-11-25, 2025-06-18 and 2025-03-26. Methods: `initialize`, `ping`, `tools/list`, `tools/call`.
+  Logic in `server/lib/mcp/protocol.ts`, route `server/routes/mcp.ts`.
+- Tools: `server/lib/mcp/tools.ts` (shared checks, `whoami`) and `server/lib/mcp/registry.ts` (the list).
+  Each tool names its area (`shared/lib/access.ts`); `tools/list` shows only the tools the user's roles
+  open, and `tools/call` checks again. Every tool only reads.
+- OAuth: the cockpit is its own authorization server (`server/lib/mcp/oauth.ts`, rows in
+  `server/lib/mcp/store.ts`, migration `0036_mcp_oauth.sql`). Endpoints: `/.well-known/oauth-protected-resource[/mcp]`
+  (RFC 9728) and `/.well-known/oauth-authorization-server` (RFC 8414), both in `server/mcp` and registered in
+  `nuxt.config.ts`; `POST /oauth/register` (RFC 7591), the consent page `/oauth/authorize`
+  (`app/pages/oauth/authorize.vue`, API `server/api/oauth`), `POST /oauth/token`.
+- Rules: authorization code with PKCE S256 only; only Claude's redirect addresses
+  (`https://claude.ai/api/mcp/auth_callback` and `http://localhost:<port>/callback`); codes 10 minutes and once;
+  access tokens 1 hour; refresh tokens 30 days and replaced on every use (a reused one revokes the connection);
+  only SHA-256 hashes are stored. A disabled user's tokens stop working at once.
+- `/mcp`, `/oauth/token`, `/oauth/register` and `/.well-known/…` have no session and no CSRF check
+  (`server/middleware/session.ts`): an OAuth token or the client's credentials are the proof.
+- Every tool call is logged in `mcp_calls` (user, tool, success; not the data) and limited to 120 per user and
+  minute. Old rows, expired tokens and unused clients are removed when a client registers.
+- Claude's servers call from `160.79.104.0/21`; the server must stay reachable from there.
 
 ## Deployment
 

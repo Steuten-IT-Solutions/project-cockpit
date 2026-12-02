@@ -13,8 +13,13 @@ export default defineEventHandler(async (event) => {
   // The receiver of the status subdomain (server/routes/_receiver) has no sessions: the
   // company apps sign their reports instead. Neither has the contact form of the company
   // website (server/routes/_website): it is a public form on another host name.
+  // The MCP server (server/routes/mcp.ts) and the OAuth endpoints its clients call
+  // (server/routes/oauth, server/mcp) have no sessions either: an OAuth token or client
+  // credentials prove who calls. The consent page /oauth/authorize is a normal page with a session.
+  const bare = path.split('?')[0]!
   if (path.startsWith('/_nuxt/') || path === '/favicon.ico' || path === '/_receiver' || path.startsWith('/_receiver/')
-    || path.startsWith('/_website/')) {
+    || path.startsWith('/_website/') || bare === '/mcp' || bare === '/oauth/token' || bare === '/oauth/register'
+    || bare.startsWith('/.well-known/')) {
     return
   }
 

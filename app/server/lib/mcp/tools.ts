@@ -1,0 +1,126 @@
+import { type Area, canAccess, type Role, ROLES } from '#shared/lib/access'
+import type { ToolInfo, ToolOutcome } from './protocol'
+
+// The tools of the MCP server and what they share: the definition, the check of the arguments
+// and the role check. Each tool names the area of the ERP it reads (shared/lib/access.ts), so
+// a user with the role Verkauf gets only the sales tools, exactly like the pages in the browser.
+
+/** Who calls, and the services a tool may use (the ERP's repositories, given by the route). */
+export interface ToolContext<S> {
+  user: { id: number, username: string, firstName: string | null, lastName: string | null, roles: Role[] }
+  services: S
+}
+
+export interface ToolDef<S> extends ToolInfo {
+  area: Area
+  run: (args: Args, context: ToolContext<S>) => Promise<Record<string, unknown>>
+}
+
+/** A wrong argument; the message goes back to Claude, so it can try again. */
+export class ToolInputError extends Error {}
+
+/** The tools the roles open, as tools/list shows them. Every tool here only reads. */
+export function toolList<S>(tools: ToolDef<S>[], roles: Role[]): ToolInfo[] {
+  return tools.filter(t => canAccess(roles, t.area)).map(t => ({
+    name: t.name,
+    title: t.title,
+    description: t.description,
+    inputSchema: t.inputSchema,
+    annotations: { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }))
+}
+
+/**
+ * Runs a tool the user may use. Wrong arguments come back as a readable error; anything else
+ * is logged and answered with a general message (no internals to the client).
+ */
+export async function runTool<S>(tools: ToolDef<S>[], name: string, raw: Record<string, unknown>, context: ToolContext<S>): Promise<ToolOutcome> {
+  const tool = tools.find(t => t.name === name)
+  if (tool === undefined || !canAccess(context.user.roles, tool.area)) return { ok: false, message: `Unbekanntes Tool: ${name}` }
+  try {
+    return { ok: true, data: await tool.run(new Args(raw), context) }
+  }
+  catch (e) {
+    if (e instanceof ToolInputError) return { ok: false, message: e.message }
+    console.error(`[cockpit mcp] ${name}:`, (e as Error).message)
+    return { ok: false, message: 'Beim Lesen der Daten ist ein Fehler aufgetreten.' }
+  }
+}
+
+/** JSON Schema of an object with the given properties (none required unless listed). */
+export function objectSchema(properties: Record<string, unknown> = {}, required: string[] = []): Record<string, unknown> {
+  return { type: 'object', properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false }
+}
+
+/** Reads and checks the arguments of a call. Unknown arguments are ignored. */
+export class Args {
+  constructor(private readonly raw: Record<string, unknown>) {}
+
+  string(name: string): string | null {
+    const value = this.raw[name]
+    if (value === undefined || value === null || value === '') return null
+    if (typeof value !== 'string') throw new ToolInputError(`${name} muss ein Text sein.`)
+    return value.trim().slice(0, 200)
+  }
+
+  requiredString(name: string): string {
+    const value = this.string(name)
+    if (value === null) throw new ToolInputError(`${name} fehlt.`)
+    return value
+  }
+
+  int(name: string, options: { min?: number, max?: number } = {}): number | null {
+    const value = this.raw[name]
+    if (value === undefined || value === null || value === '') return null
+    const n = typeof value === 'string' && /^-?\d+$/.test(value.trim()) ? Number(value) : value
+    if (typeof n !== 'number' || !Number.isInteger(n)) throw new ToolInputError(`${name} muss eine ganze Zahl sein.`)
+    if (options.min !== undefined && n < options.min) throw new ToolInputError(`${name} muss mindestens ${options.min} sein.`)
+    if (options.max !== undefined && n > options.max) throw new ToolInputError(`${name} darf höchstens ${options.max} sein.`)
+    return n
+  }
+
+  id(name: string): number {
+    const value = this.int(name, { min: 1 })
+    if (value === null) throw new ToolInputError(`${name} fehlt.`)
+    return value
+  }
+
+  /** A calendar day YYYY-MM-DD. */
+  date(name: string): string | null {
+    const value = this.string(name)
+    if (value === null) return null
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
+      throw new ToolInputError(`${name} muss ein Datum im Format JJJJ-MM-TT sein.`)
+    }
+    return value
+  }
+
+  oneOf<T extends string>(name: string, values: readonly T[]): T | null {
+    const value = this.string(name)
+    if (value === null) return null
+    if (!(values as readonly string[]).includes(value)) throw new ToolInputError(`${name} muss einer dieser Werte sein: ${values.join(', ')}.`)
+    return value as T
+  }
+
+  boolean(name: string): boolean | null {
+    const value = this.raw[name]
+    if (value === undefined || value === null) return null
+    if (typeof value !== 'boolean') throw new ToolInputError(`${name} muss true oder false sein.`)
+    return value
+  }
+}
+
+/** The tool every user has: who is connected, with which roles. Also the first test of a connection. */
+export const whoami: ToolDef<unknown> = {
+  name: 'whoami',
+  title: 'Angemeldeter Benutzer',
+  description: 'Zeigt, als welcher Cockpit-Benutzer Claude verbunden ist und welche Rollen (Rechte) er hat.',
+  area: 'user',
+  inputSchema: objectSchema(),
+  run: async (_args, { user }) => ({
+    username: user.username,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    roles: user.roles.map(r => ({ role: r, label: ROLES[r].label, description: ROLES[r].description })),
+  }),
+}

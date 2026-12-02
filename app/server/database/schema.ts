@@ -319,3 +319,56 @@ export const schemaMigrations = mysqlTable('schema_migrations', {
   version: varchar('version', { length: 64 }).primaryKey(),
   appliedAt: dt('applied_at').notNull(),
 })
+
+// MCP server with OAuth (migration 0036, server/lib/mcp).
+
+export const oauthClients = mysqlTable('oauth_clients', {
+  id: char('id', { length: 32 }).primaryKey(),
+  secretHash: char('secret_hash', { length: 64 }),
+  name: varchar('name', { length: 255 }).notNull(),
+  /** JSON array of the registered redirect URIs. */
+  redirectUris: text('redirect_uris').notNull(),
+  authMethod: varchar('auth_method', { length: 32 }).notNull(),
+  createdAt: dt('created_at').notNull(),
+})
+
+export const oauthGrants = mysqlTable('oauth_grants', {
+  id: int('id', { unsigned: true }).primaryKey().autoincrement(),
+  userId: int('user_id', { unsigned: true }).notNull(),
+  clientId: char('client_id', { length: 32 }).notNull(),
+  scope: varchar('scope', { length: 255 }).notNull(),
+  createdAt: dt('created_at').notNull(),
+  lastUsedAt: dt('last_used_at'),
+  revokedAt: dt('revoked_at'),
+})
+
+export const oauthCodes = mysqlTable('oauth_codes', {
+  codeHash: char('code_hash', { length: 64 }).primaryKey(),
+  clientId: char('client_id', { length: 32 }).notNull(),
+  userId: int('user_id', { unsigned: true }).notNull(),
+  redirectUri: varchar('redirect_uri', { length: 512 }).notNull(),
+  challenge: varchar('challenge', { length: 128 }).notNull(),
+  scope: varchar('scope', { length: 255 }).notNull(),
+  createdAt: dt('created_at').notNull(),
+  expiresAt: dt('expires_at').notNull(),
+  usedAt: dt('used_at'),
+})
+
+export const oauthTokens = mysqlTable('oauth_tokens', {
+  tokenHash: char('token_hash', { length: 64 }).primaryKey(),
+  grantId: int('grant_id', { unsigned: true }).notNull(),
+  /** 'access' or 'refresh'. */
+  kind: varchar('kind', { length: 8 }).notNull(),
+  createdAt: dt('created_at').notNull(),
+  expiresAt: dt('expires_at').notNull(),
+  usedAt: dt('used_at'),
+})
+
+export const mcpCalls = mysqlTable('mcp_calls', {
+  id: bigint('id', { mode: 'number', unsigned: true }).primaryKey().autoincrement(),
+  userId: int('user_id', { unsigned: true }).notNull(),
+  grantId: int('grant_id', { unsigned: true }).notNull(),
+  tool: varchar('tool', { length: 64 }).notNull(),
+  ok: boolean('ok').notNull(),
+  createdAt: dt('created_at').notNull(),
+})

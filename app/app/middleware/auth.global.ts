@@ -7,7 +7,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const state = useCockpitSession()
   const session = state.value ?? await refreshCockpitSession()
 
-  if (to.path === '/setup' || to.path === '/invite') {
+  // The consent page of the MCP server sends to the login itself, so it can come back afterwards.
+  if (to.path === '/setup' || to.path === '/invite' || to.path === '/oauth/authorize') {
     return
   }
   if (to.path === '/login') {

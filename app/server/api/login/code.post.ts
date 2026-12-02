@@ -45,10 +45,13 @@ export default defineEventHandler(async (event) => {
 
   await throttle.clearAccount(user.username)
   const remember = session.data.pendingRemember === true
+  // Back to where the login was needed (only the OAuth consent page sets this, server/api/oauth).
+  const returnTo = session.data.returnTo
   session.update((data) => {
     delete data.pendingUser
     delete data.pendingAt
     delete data.pendingRemember
+    delete data.returnTo
   })
   session.setUser(user.id)
   session.setRemember(remember)
@@ -62,5 +65,5 @@ export default defineEventHandler(async (event) => {
     session.update(data => (data.flash = `Du hast einen Wiederherstellungscode verwendet. Es sind noch ${left} übrig.`))
   }
   await commitSession(event)
-  return { next: '/' }
+  return { next: returnTo !== undefined && returnTo.startsWith('/oauth/authorize?') ? returnTo : '/' }
 })

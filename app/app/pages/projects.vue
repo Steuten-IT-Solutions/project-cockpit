@@ -47,6 +47,8 @@ const EVENT_LABELS: Record<string, string> = {
   code_failed: 'Falscher Code',
   login_throttled: 'Gesperrt wegen Fehlversuchen',
   logout: 'Abmeldung',
+  mcp_connected: 'Claude (MCP) verbunden',
+  mcp_revoked: 'Verbindung von Claude (MCP) getrennt',
   setup: 'Konto eingerichtet',
   invite_accepted: 'Zugang über Einladung eingerichtet',
   user_created: 'Benutzer angelegt',

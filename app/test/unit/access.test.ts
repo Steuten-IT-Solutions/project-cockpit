@@ -46,6 +46,8 @@ describe('pages', () => {
     expect(pageArea('/')).toBe('user')
     expect(pageArea('/more')).toBe('user')
     expect(pageArea('/invite?token=x')).toBe('public')
+    expect(pageArea('/oauth/authorize?client_id=x')).toBe('public')
+    expect(pageArea('/connections')).toBe('user')
     // Not a prefix match on letters: /erp/invoicesX is unknown, so super.
     expect(pageArea('/erp/invoicesx')).toBe('super')
     expect(pageArea('/something-new')).toBe('super')
@@ -113,9 +115,9 @@ describe('apiArea', () => {
     }
     expect(byArea.public).toEqual([
       'invite/confirm.post.ts', 'invite/index.get.ts', 'invite/start.post.ts', 'login.post.ts', 'login/code.post.ts', 'logout.post.ts',
-      'session.get.ts', 'setup/confirm.post.ts', 'setup/index.get.ts', 'setup/start.post.ts',
+      'oauth/authorize.get.ts', 'session.get.ts', 'setup/confirm.post.ts', 'setup/index.get.ts', 'setup/start.post.ts',
     ])
-    expect(byArea.user).toEqual(['badges.get.ts', 'erp/overview.get.ts', 'erp/search.get.ts'])
+    expect(byArea.user).toEqual(['badges.get.ts', 'connections/[id]/revoke.post.ts', 'connections/index.get.ts', 'erp/overview.get.ts', 'erp/search.get.ts', 'oauth/consent.post.ts'])
     expect(byArea.purchasing).toEqual(expect.arrayContaining(['costs/index.get.ts', 'erp/incoming/[id]/file.get.ts', 'erp/mailbox/fetch.post.ts', 'erp/suppliers/index.post.ts']))
     expect(byArea.purchasing!.every(f => /^(costs|erp\/incoming|erp\/suppliers|erp\/mailbox\/fetch)/.test(f))).toBe(true)
     expect(byArea.sales!.every(f => /^erp\/(invoices|sales|subscriptions|customers|catalog|time)\//.test(f))).toBe(true)
