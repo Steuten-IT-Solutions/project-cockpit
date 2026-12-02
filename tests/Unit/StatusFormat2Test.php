@@ -190,8 +190,9 @@ final class StatusFormat2Test extends TestCase
         ];
         foreach ($dropped as $name => $override) {
             $row = StatusReport::fromFormat2(self::payload($override), self::ORG, self::NOW);
-            self::assertSame([], $row['details'] ?? null, $name);
-            self::assertNull($row['detail'] ?? 'missing', $name);
+            self::assertNotNull($row, $name);
+            self::assertSame([], $row['details'], $name);
+            self::assertNull($row['detail'], $name);
         }
         $codes = array_fill_keys(array_map(static fn (int $n): string => 'E' . $n, range(1, 31)), ['other' => 1]);
         self::assertCount(30, StatusReport::fromFormat2(self::payload(['details' => $codes]), self::ORG, self::NOW)['details'] ?? [], 'too many codes');
