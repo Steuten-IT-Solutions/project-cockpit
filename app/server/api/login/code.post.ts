@@ -54,7 +54,8 @@ export default defineEventHandler(async (event) => {
   session.setRemember(remember)
   await session.regenerate()
   await users.touchLogin(user.id)
-  await log.record(usedRecovery ? 'login_recovery' : 'login', user.id, ip)
+  // The kind of login is logged, so the list of logins shows whether "angemeldet bleiben" was on.
+  await log.record(usedRecovery ? 'login_recovery' : remember ? 'login_remember' : 'login', user.id, ip)
 
   if (usedRecovery) {
     const left = await users.remainingRecoveryCodes(user.id)

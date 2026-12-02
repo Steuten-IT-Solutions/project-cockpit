@@ -6,12 +6,41 @@ const session = useCockpitSession()
 const username = ref('')
 const password = ref('')
 // "Stay logged in on this device" (14 days without use, at most 30 days; see nuxt.config.ts).
-// Ticked by default in the installed app, which is usually on the user's own phone; in a
-// browser tab it stays off, since that may be a shared computer.
+// The device keeps the last choice (only this yes/no, nothing about the login). Without one,
+// it is ticked in the installed app, which is usually on the user's own phone, and off in a
+// browser tab, which may be a shared computer.
+const REMEMBER_KEY = 'cockpit-remember'
 const remember = ref(false)
 onMounted(() => {
-  remember.value = window.matchMedia('(display-mode: standalone)').matches
+  const stored = readChoice()
+  remember.value = stored ?? isInstalledApp()
 })
+
+function isInstalledApp(): boolean {
+  // An installed app runs in one of these modes (Android, desktop); iPhones set navigator.standalone.
+  const modes = ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay']
+  return modes.some(mode => window.matchMedia(`(display-mode: ${mode})`).matches)
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true
+}
+
+function readChoice(): boolean | null {
+  try {
+    const value = localStorage.getItem(REMEMBER_KEY)
+    return value === null ? null : value === '1'
+  }
+  catch {
+    return null // storage blocked, e.g. a private window
+  }
+}
+
+function keepChoice(value: boolean) {
+  try {
+    localStorage.setItem(REMEMBER_KEY, value ? '1' : '0')
+  }
+  catch {
+    // Not kept; the default applies next time.
+  }
+}
 const error = ref<string | null>(null)
 // e.g. "Die Anmeldung ist abgelaufen …" from the second step
 const flash = ref(session.value?.flash ?? null)
@@ -23,6 +52,7 @@ async function submit() {
   flash.value = null
   try {
     const result = await cockpitPost<{ next: string }>('/api/login', { username: username.value, password: password.value, remember: remember.value })
+    keepChoice(remember.value)
     await refreshCockpitSession()
     await navigateTo(result.next)
   }

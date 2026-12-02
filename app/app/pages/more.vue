@@ -5,6 +5,10 @@ import { navFor, SETTINGS_ITEM } from '#shared/lib/navigation'
 useHead({ title: 'Alle Bereiche · Cockpit' })
 const { data: badges } = useBadges()
 const busy = ref(false)
+// Shows whether this login was made with "Auf diesem Gerät angemeldet bleiben".
+const session = useCockpitSession()
+const { time } = useFormat()
+const rememberUntil = computed(() => session.value?.rememberUntil ?? null)
 // Only the areas the user's roles open.
 const access = useAccess()
 const groups = computed(() => navFor(access.roles.value).filter(g => g.label !== null))
@@ -60,6 +64,12 @@ async function logout() {
           Abmelden
         </button>
       </div>
+      <p v-if="rememberUntil" class="text-xs text-muted">
+        Du bleibst auf diesem Gerät angemeldet, längstens bis {{ time(rememberUntil) }} Uhr (nach 14 Tagen ohne Nutzung früher).
+      </p>
+      <p v-else class="text-xs text-muted">
+        Diese Anmeldung endet nach 2 Stunden ohne Nutzung. Damit du angemeldet bleibst: abmelden und beim Anmelden „Auf diesem Gerät angemeldet bleiben“ ankreuzen.
+      </p>
     </section>
   </div>
 </template>
