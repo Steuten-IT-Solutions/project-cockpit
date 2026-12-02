@@ -139,7 +139,7 @@ final class StatusFormat2Test extends TestCase
         }
         $codes = array_fill_keys(array_map(static fn (int $n): string => 'E' . $n, range(1, 31)), 1);
         self::assertCount(30, StatusReport::fromFormat2(self::payload(['errors' => $codes]), self::ORG, self::NOW)['errors'] ?? [], 'too many errors');
-        $features = array_map(static fn (int $n): string => str_repeat('a', $n % 19 + 1) . 'x', range(1, 31));
+        $features = array_map(static fn (int $n): string => 'area_' . $n, range(1, 31));
         self::assertCount(30, StatusReport::fromFormat2(self::payload(['features' => $features]), self::ORG, self::NOW)['features'] ?? [], 'too many features');
         // installations.features holds 600 characters (comma-separated): what does not fit is dropped.
         $long = array_map(static fn (int $n): string => 'a' . str_repeat('b', 29) . chr(97 + $n), range(0, 25));
