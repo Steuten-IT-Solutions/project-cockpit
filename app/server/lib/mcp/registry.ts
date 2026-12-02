@@ -1,8 +1,10 @@
+import type { ErpReader } from '../erp/overview'
+import { SALES_TOOLS } from './sales'
 import type { ToolDef } from './tools'
 import { whoami } from './tools'
 
-/** The services the tools read with: the ERP of the request (server/utils/erp.ts). */
-export type ErpServices = ReturnType<typeof useErp>
-
-/** Every tool of the MCP server. Which ones a user gets depends on their roles (tools.ts). */
-export const TOOLS: ToolDef<ErpServices>[] = [whoami as ToolDef<ErpServices>]
+/**
+ * Every tool of the MCP server, in the order tools/list shows them. Which ones a user gets
+ * depends on their roles (tools.ts). They read with the ERP of the request (server/utils/erp.ts).
+ */
+export const TOOLS: ToolDef<ErpReader>[] = [whoami as ToolDef<ErpReader>, ...SALES_TOOLS]
