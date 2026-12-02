@@ -30,8 +30,14 @@ export interface ToolInfo {
   annotations?: Record<string, unknown>
 }
 
-/** What a tool call produced: data for Claude, or an error message it can read. */
-export type ToolOutcome = { ok: true, data: Record<string, unknown> } | { ok: false, message: string }
+/** A part of a tool result besides the data: a file's text, an image or the file itself. */
+export type ContentItem =
+  | { type: 'text', text: string }
+  | { type: 'image', data: string, mimeType: string }
+  | { type: 'resource', resource: { uri: string, mimeType: string, blob?: string, text?: string } }
+
+/** What a tool call produced: data for Claude (and maybe files), or an error message it can read. */
+export type ToolOutcome = { ok: true, data: Record<string, unknown>, content?: ContentItem[] } | { ok: false, message: string }
 
 export interface McpServer {
   /** The tools this user may use. */
@@ -127,5 +133,5 @@ export async function handleMessage(message: unknown, server: McpServer): Promis
  */
 export function toolResult(outcome: ToolOutcome) {
   if (!outcome.ok) return { content: [{ type: 'text', text: outcome.message }], isError: true }
-  return { content: [{ type: 'text', text: JSON.stringify(outcome.data) }], structuredContent: outcome.data }
+  return { content: [{ type: 'text', text: JSON.stringify(outcome.data) }, ...(outcome.content ?? [])], structuredContent: outcome.data }
 }

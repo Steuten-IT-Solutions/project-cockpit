@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { inRange, matchesText, page, withEuro } from '../../server/lib/mcp/shape'
+import { fileContent } from '../../server/lib/mcp/documents'
+import { centsNamed, inRange, matchesText, page, withEuro } from '../../server/lib/mcp/shape'
 import { Args } from '../../server/lib/mcp/tools'
 
 describe('tool output', () => {
@@ -26,5 +27,28 @@ describe('tool output', () => {
     expect(matchesText(['Kunde GmbH', null], 'kunde hamburg')).toBe(false)
     expect(matchesText(['Ärger'], 'ärger')).toBe(true)
     expect(matchesText([], null)).toBe(true)
+  })
+})
+
+describe('cents in other names', () => {
+  it('renames listed keys to …Cents, also nested', () => {
+    expect(centsNamed({ revenue: 5, name: 'x', months: [{ invoiced: 1, month: 1 }], limits: { previousYear: 2 } }, new Set(['revenue', 'invoiced', 'previousYear'])))
+      .toEqual({ revenueCents: 5, name: 'x', months: [{ invoicedCents: 1, month: 1 }], limits: { previousYearCents: 2 } })
+    expect(withEuro({ cents: 100 })).toEqual({ cents: 100, eur: '1,00 €' })
+  })
+})
+
+describe('file content', () => {
+  const text = async () => ({ text: 'Rechnung 42', source: 'pdf' as const, problem: null })
+  it('gives text, images and PDFs', async () => {
+    const pdf = await fileContent(Buffer.from('%PDF-1.4'), 'application/pdf', 'a.pdf', 'cockpit://x/1', text)
+    expect(pdf.items).toEqual([
+      { type: 'text', text: 'Text von a.pdf:\nRechnung 42' },
+      { type: 'resource', resource: { uri: 'cockpit://x/1', mimeType: 'application/pdf', blob: Buffer.from('%PDF-1.4').toString('base64') } },
+    ])
+    const xml = await fileContent(Buffer.from('<Invoice/>'), 'application/xml', 'a.xml', 'u', text)
+    expect(xml.items).toEqual([{ type: 'text', text: 'Text von a.xml:\n<Invoice/>' }])
+    const photo = await fileContent(Buffer.from('png'), 'image/png', 'a.png', 'u', async () => ({ text: '', source: null, problem: 'nicht eingerichtet' }))
+    expect(photo).toEqual({ items: [{ type: 'image', data: Buffer.from('png').toString('base64'), mimeType: 'image/png' }], text: null, problem: 'nicht eingerichtet' })
   })
 })

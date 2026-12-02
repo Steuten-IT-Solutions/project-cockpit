@@ -15,6 +15,21 @@ export function withEuro<T>(value: T): T {
   for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
     out[key] = withEuro(v)
     if (key.endsWith('Cents') && typeof v === 'number') out[`${key.slice(0, -5)}Eur`] = euro(v)
+    else if (key === 'cents' && typeof v === 'number') out.eur = euro(v)
+  }
+  return out as T
+}
+
+/**
+ * Renames amounts in cents that do not say so in their name (e.g. the year report's "revenue")
+ * to "…Cents", also nested, so withEuro adds their euro text and Claude reads them right.
+ */
+export function centsNamed<T>(value: T, keys: ReadonlySet<string>): T {
+  if (Array.isArray(value)) return value.map(v => centsNamed(v, keys)) as T
+  if (typeof value !== 'object' || value === null) return value
+  const out: Record<string, unknown> = {}
+  for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+    out[keys.has(key) && typeof v === 'number' ? `${key}Cents` : key] = centsNamed(v, keys)
   }
   return out as T
 }

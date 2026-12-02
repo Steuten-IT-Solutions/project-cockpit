@@ -209,7 +209,11 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
 - Protocol: JSON-RPC over HTTP POST (Streamable HTTP without streams, stateless, no session id), versions
   2025-11-25, 2025-06-18 and 2025-03-26. Methods: `initialize`, `ping`, `tools/list`, `tools/call`.
   Logic in `server/lib/mcp/protocol.ts`, route `server/routes/mcp.ts`.
-- Tools: `server/lib/mcp/tools.ts` (shared checks, `whoami`) and `server/lib/mcp/registry.ts` (the list).
+- Tools: `server/lib/mcp/tools.ts` (shared checks, `whoami`), `sales.ts` (overview, search, projects, invoices,
+  quotes/orders, recurring invoices, customers, articles, time), `purchasing.ts` (incoming invoices, suppliers,
+  costs; year report and company data for super), `documents.ts` (`get_document`: invoice PDF/XML, quote/order PDF,
+  incoming invoice file, as text plus image or embedded PDF) and `registry.ts` (the list). Amounts keep their cents
+  and get a euro text next to them (`shape.ts`, `withEuro`); lists are paged (50, at most 200).
   Each tool names its area (`shared/lib/access.ts`); `tools/list` shows only the tools the user's roles
   open, and `tools/call` checks again. Every tool only reads.
 - OAuth: the cockpit is its own authorization server (`server/lib/mcp/oauth.ts`, rows in

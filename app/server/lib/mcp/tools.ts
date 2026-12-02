@@ -1,5 +1,5 @@
 import { type Area, canAccess, type Role, ROLES } from '#shared/lib/access'
-import type { ToolInfo, ToolOutcome } from './protocol'
+import type { ContentItem, ToolInfo, ToolOutcome } from './protocol'
 
 // The tools of the MCP server and what they share: the definition, the check of the arguments
 // and the role check. Each tool names the area of the ERP it reads (shared/lib/access.ts), so
@@ -13,7 +13,12 @@ export interface ToolContext<S> {
 
 export interface ToolDef<S> extends ToolInfo {
   area: Area
-  run: (args: Args, context: ToolContext<S>) => Promise<Record<string, unknown>>
+  run: (args: Args, context: ToolContext<S>) => Promise<Record<string, unknown> | WithContent>
+}
+
+/** A tool result that carries more than data, e.g. the text and the file of a PDF. */
+export class WithContent {
+  constructor(readonly data: Record<string, unknown>, readonly content: ContentItem[]) {}
 }
 
 /** A wrong argument; the message goes back to Claude, so it can try again. */
@@ -38,7 +43,8 @@ export async function runTool<S>(tools: ToolDef<S>[], name: string, raw: Record<
   const tool = tools.find(t => t.name === name)
   if (tool === undefined || !canAccess(context.user.roles, tool.area)) return { ok: false, message: `Unbekanntes Tool: ${name}` }
   try {
-    return { ok: true, data: await tool.run(new Args(raw), context) }
+    const result = await tool.run(new Args(raw), context)
+    return result instanceof WithContent ? { ok: true, data: result.data, content: result.content } : { ok: true, data: result }
   }
   catch (e) {
     if (e instanceof ToolInputError) return { ok: false, message: e.message }
