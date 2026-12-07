@@ -22,3 +22,32 @@ export interface CalendarSettings {
   lastError: string | null
   sources: CalendarSourceInfo[]
 }
+
+/** An appointment of the user's own Microsoft 365 calendar, for the calendar view. */
+export interface CalendarEvent {
+  id: string
+  title: string
+  /** UTC, 'YYYY-MM-DD HH:MM:SS'. For all-day appointments midnight of the day (end exclusive). */
+  start: string
+  end: string
+  allDay: boolean
+  /** Graph's "Anzeigen als": free, tentative, busy, oof, workingElsewhere, unknown. */
+  showAs: string
+  location: string | null
+  /** Opens the appointment in Outlook on the web. */
+  link: string | null
+  /** For blockers made by the calendar sync: the name of the calendar they stand for. */
+  blockerOf: string | null
+}
+
+/** One day of the view (local date), with its appointments and their local times. */
+export interface CalendarDay {
+  /** 'YYYY-MM-DD' in the cockpit's time zone. */
+  date: string
+  events: (CalendarEvent & {
+    /** 'HH:MM' on this day, or null when it started on an earlier day / is all-day. */
+    from: string | null
+    /** 'HH:MM' on this day ('24:00' when it ends at midnight), or null when it goes on to a later day / is all-day. */
+    to: string | null
+  })[]
+}

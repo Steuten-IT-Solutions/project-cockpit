@@ -142,7 +142,7 @@ export function fakeMicrosoft(mailbox: string, senders: string[]): FakeMicrosoft
       const all = [...fake.events.keys()]
       const skip = Number(url.searchParams.get('$skip') ?? '0')
       const next = skip + 2 < all.length ? `https://graph.test/v1.0${prefix}/calendarView?$skip=${skip + 2}` : undefined
-      return json(200, { 'value': all.slice(skip, skip + 2).map(id => ({ id })), '@odata.nextLink': next })
+      return json(200, { 'value': all.slice(skip, skip + 2).map(id => fake.events.get(id)!), '@odata.nextLink': next })
     }
     if (rest === '/events' && method === 'POST') {
       const event = { ...(JSON.parse(body) as Omit<CalendarEvent, 'id'>), id: randomUUID() }
