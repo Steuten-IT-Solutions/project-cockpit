@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createPool, type Pool } from 'mysql2/promise'
 import { CalendarSync } from '../../server/lib/calendar/sync'
+import { readCalendar, toEvents } from '../../server/lib/calendar/view'
 import { Crypto, deriveAppKey } from '../../server/lib/crypto'
 import { MicrosoftGraph } from '../../server/lib/graph/microsoft'
 import { CLIENT, type FakeMicrosoft, fakeMicrosoft, OBJECT, TENANT } from '../fakes/microsoft'
@@ -92,6 +93,17 @@ describe('Calendar sync', () => {
     ics.body = calendar(['UID:a', 'DTSTART:20261208T140000Z', 'DTEND:20261208T150000Z'], ['UID:d', 'DTSTART:20261211T080000Z', 'DTEND:20261211T100000Z'])
     await sync.run()
     expect(blockers()).toEqual(['Blocker: Privat 2026-12-08T14:00:00-15:00:00 busy private', 'Blocker: Privat 2026-12-11T08:00:00-10:00:00 busy private'])
+  })
+
+  it('shows the calendar with the blockers marked', async () => {
+    const { mailbox, blockers } = await sync.viewContext(me)
+    expect(mailbox).toBe(MAILBOX)
+    const client = (await sync.client())!
+    const events = toEvents(await readCalendar(client, mailbox!, '2026-12-07T00:00:00Z', '2026-12-14T00:00:00Z'), blockers)
+    expect(events.map(e => [e.start, e.title, e.blockerOf])).toEqual([
+      ['2026-12-08 14:00:00', 'Blocker: Privat', 'Privat'],
+      ['2026-12-11 08:00:00', 'Blocker: Privat', 'Privat'],
+    ])
   })
 
   it('keeps the blockers when the address stops working', async () => {

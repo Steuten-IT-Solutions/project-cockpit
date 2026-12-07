@@ -165,6 +165,20 @@ export class CalendarSync {
     }
   }
 
+  /** The user's own address and which of its events are blockers (event id → calendar name), for the calendar view. */
+  async viewContext(userId: number): Promise<{ mailbox: string | null, blockers: Map<string, string> }> {
+    const user = await one<{ email: string | null }>(this.pool, 'SELECT email FROM users WHERE id = ?', [userId])
+    const list = await rows<{ eventId: string, name: string }>(this.pool,
+      `SELECT b.event_id AS eventId, s.name FROM calendar_blockers b JOIN calendar_sources s ON s.id = b.source_id
+       WHERE s.user_id = ? AND b.mailbox = ?`, [userId, user?.email ?? ''])
+    return { mailbox: user?.email || null, blockers: new Map(list.map(b => [b.eventId, b.name])) }
+  }
+
+  /** A Graph client of the cockpit's app, or null while Microsoft 365 is not set up. */
+  client(): Promise<GraphClient | null> {
+    return this.graph.client()
+  }
+
   async setEnabled(userId: number, enabled: boolean, now: string): Promise<void> {
     await exec(this.pool, `INSERT INTO calendar_users (user_id, enabled, updated_at) VALUES (?, ?, ?)
       ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), last_error = IF(VALUES(enabled) = 1, last_error, NULL), updated_at = VALUES(updated_at)`,

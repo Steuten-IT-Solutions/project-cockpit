@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { busyTimes, IcsError, localToUtc, MAX_BUSY } from '../../server/lib/calendar/ics'
 import { type Blocker, normalizeUrl, plan, syncSummary } from '../../server/lib/calendar/sync'
+import { type GraphEvent, midnightUtc, toDays, toEvents } from '../../server/lib/calendar/view'
+import { addDays, dayLabel, mondayOf, weekLabel, weekNumber } from '../../shared/lib/calendar'
 
 const ZONE = 'Europe/Berlin'
 const FROM = Date.parse('2026-12-07T00:00:00Z')
@@ -133,5 +135,55 @@ describe('syncSummary', () => {
   it('says what changed', () => {
     expect(syncSummary({ created: 0, moved: 0, removed: 0, failed: [], more: false })).toBe('Kalender: alles aktuell')
     expect(syncSummary({ created: 3, moved: 1, removed: 2, failed: [], more: true })).toBe('Kalender: 3 Blocker neu, 1 verschoben, 2 entfernt, Rest folgt beim nächsten Lauf')
+  })
+})
+
+describe('calendar view', () => {
+  const g = (id: string, start: string, end: string, more: Partial<GraphEvent> = {}): GraphEvent =>
+    ({ id, subject: id, start: { dateTime: `${start}.0000000`, timeZone: 'UTC' }, end: { dateTime: `${end}.0000000`, timeZone: 'UTC' }, ...more })
+
+  it('maps Graph events, leaves out cancelled ones and marks blockers', () => {
+    const events = toEvents([
+      g('b', '2026-12-08T10:00:00', '2026-12-08T11:00:00', { webLink: 'https://evil.example/x', location: { displayName: ' Büro ' } }),
+      g('a', '2026-12-08T08:00:00', '2026-12-08T09:00:00', { webLink: 'https://outlook.office365.com/owa/?itemid=1', subject: '  ' }),
+      g('c', '2026-12-08T08:00:00', '2026-12-08T09:00:00', { isCancelled: true }),
+    ], new Map([['b', 'Privat']]))
+    expect(events).toEqual([
+      { id: 'a', title: '(ohne Titel)', start: '2026-12-08 08:00:00', end: '2026-12-08 09:00:00', allDay: false, showAs: 'busy', location: null, link: 'https://outlook.office365.com/owa/?itemid=1', blockerOf: null },
+      { id: 'b', title: 'b', start: '2026-12-08 10:00:00', end: '2026-12-08 11:00:00', allDay: false, showAs: 'busy', location: 'Büro', link: null, blockerOf: 'Privat' },
+    ])
+  })
+
+  it('puts events on the local days they touch', () => {
+    const events = toEvents([
+      g('morning', '2026-12-08T07:00:00', '2026-12-08T08:30:00'),
+      g('late', '2026-12-07T22:30:00', '2026-12-07T23:30:00'), // 23:30–00:30 Berlin: two days
+      g('night', '2026-12-08T22:00:00', '2026-12-08T23:00:00'), // 23:00–00:00 Berlin: one day
+      g('holiday', '2026-12-09T00:00:00', '2026-12-11T00:00:00', { isAllDay: true }),
+      g('outside', '2026-12-20T07:00:00', '2026-12-20T08:00:00'),
+    ], new Map())
+    const days = toDays(events, '2026-12-07', 4, 'Europe/Berlin')
+    expect(days.map(d => [d.date, d.events.map(e => `${e.id} ${e.from}-${e.to}`)])).toEqual([
+      ['2026-12-07', ['late 23:30-null']],
+      ['2026-12-08', ['late null-00:30', 'morning 08:00-09:30', 'night 23:00-24:00']],
+      ['2026-12-09', ['holiday null-null']],
+      ['2026-12-10', ['holiday null-null']],
+    ])
+    expect(toDays(events, '2026-12-08', 1, 'Europe/Berlin')[0]!.events.map(e => e.id)).toEqual(['late', 'morning', 'night'])
+    expect(midnightUtc('2026-12-07', 'Europe/Berlin')).toBe('2026-12-06T23:00:00Z')
+    expect(midnightUtc('2027-07-01', 'Europe/Berlin')).toBe('2027-06-30T22:00:00Z')
+  })
+
+  it('counts weeks from Monday', () => {
+    expect(mondayOf('2026-12-07')).toBe('2026-12-07')
+    expect(mondayOf('2026-12-13')).toBe('2026-12-07')
+    expect(mondayOf('2027-01-01')).toBe('2026-12-28')
+    expect(dayLabel('2026-12-07')).toBe('Mo 07.12.')
+    expect(weekLabel('2026-12-07')).toBe('7.–13. Dezember 2026')
+    expect(weekLabel('2026-12-28')).toBe('28. Dezember 2026 – 3. Januar 2027')
+    expect(weekNumber('2026-12-07')).toBe(50)
+    expect(weekNumber('2027-01-01')).toBe(53)
+    expect(weekNumber('2027-01-04')).toBe(1)
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01')
   })
 })

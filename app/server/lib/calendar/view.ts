@@ -1,0 +1,124 @@
+import type { CalendarDay, CalendarEvent } from '#shared/types/calendar'
+import type { GraphClient } from '../graph/client'
+import { localToUtc } from './ics'
+
+// "Mein Kalender" → Ansicht: reads the appointments of the user's own Microsoft 365 calendar for
+// a period through Graph (calendarView, which expands repeating appointments). The app may
+// only read the calendars allowed in Exchange (RBAC scope "Cockpit Kalender"), and the route
+// only ever asks for the logged-in user's own address.
+
+/** Longest period one request may ask for (a month view with the days around it). */
+export const MAX_DAYS = 42
+const PAGE_LIMIT = 20
+
+/** An appointment as Graph returns it (only the fields asked for with $select). */
+export interface GraphEvent {
+  id: string
+  subject?: string | null
+  start: { dateTime: string, timeZone: string }
+  end: { dateTime: string, timeZone: string }
+  isAllDay?: boolean
+  isCancelled?: boolean
+  showAs?: string | null
+  location?: { displayName?: string | null } | null
+  webLink?: string | null
+}
+
+/** Graph's time without zone ("2026-12-08T08:00:00.0000000", asked for in UTC) as 'YYYY-MM-DD HH:MM:SS'. */
+function sqlTime(value: string): string {
+  return value.slice(0, 19).replace('T', ' ')
+}
+
+/**
+ * The appointments for the page, sorted by start. Cancelled ones are left out. Blockers the
+ * cockpit made itself are marked with the name of the calendar they stand for.
+ * @param blockers event id → name of the calendar the blocker stands for
+ */
+export function toEvents(list: GraphEvent[], blockers: Map<string, string>): CalendarEvent[] {
+  return list
+    .filter(e => e.isCancelled !== true)
+    .map(e => ({
+      id: e.id,
+      title: e.subject?.trim() || '(ohne Titel)',
+      start: sqlTime(e.start.dateTime),
+      end: sqlTime(e.end.dateTime),
+      allDay: e.isAllDay === true,
+      showAs: e.showAs ?? 'busy',
+      location: e.location?.displayName?.trim() || null,
+      // Only links to Outlook on the web are passed on, nothing else Graph might put there.
+      link: typeof e.webLink === 'string' && e.webLink.startsWith('https://outlook.office365.com/') ? e.webLink : null,
+      blockerOf: blockers.get(e.id) ?? null,
+    }))
+    .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))
+}
+
+/**
+ * Reads the calendar of one mailbox between two UTC times ('YYYY-MM-DDTHH:MM:SSZ').
+ * Without a "Prefer: outlook.timezone" header Graph answers in UTC.
+ */
+export async function readCalendar(client: GraphClient, mailbox: string, from: string, to: string): Promise<GraphEvent[]> {
+  const events: GraphEvent[] = []
+  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink'
+  let path: string | null = `/users/${encodeURIComponent(mailbox)}/calendarView?startDateTime=${from}&endDateTime=${to}&$select=${select}&$orderby=start/dateTime&$top=200`
+  for (let page = 0; path !== null && page < PAGE_LIMIT; page++) {
+    const data: { 'value': GraphEvent[], '@odata.nextLink'?: string } = await client.json('GET', path)
+    events.push(...data.value)
+    const next = data['@odata.nextLink']
+    path = next === undefined ? null : next.slice(next.indexOf('/v1.0/') + 5)
+  }
+  return events
+}
+
+/** Local date and time of a UTC time in a zone: ['YYYY-MM-DD', 'HH:MM']. */
+function local(utc: string, zone: string): [string, string] {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).formatToParts(new Date(`${utc.replace(' ', 'T')}Z`)).map(p => [p.type, p.value]))
+  return [`${parts.year}-${parts.month}-${parts.day}`, `${parts.hour}:${parts.minute}`]
+}
+
+/** The next calendar day of 'YYYY-MM-DD'. */
+export function nextDay(date: string): string {
+  return new Date(Date.parse(`${date}T12:00:00Z`) + 86400_000).toISOString().slice(0, 10)
+}
+
+function previousDay(date: string): string {
+  return new Date(Date.parse(`${date}T12:00:00Z`) - 86400_000).toISOString().slice(0, 10)
+}
+
+/** UTC 'YYYY-MM-DDTHH:MM:SSZ' of local midnight of a day, for asking Graph. */
+export function midnightUtc(date: string, zone: string): string {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number]
+  return new Date(localToUtc(y, m, d, 0, 0, 0, zone)).toISOString().slice(0, 19) + 'Z'
+}
+
+/**
+ * The days from `first` (local 'YYYY-MM-DD') for `count` days, each with the appointments that
+ * touch it. An appointment over several days appears on each of them; all-day appointments
+ * count by their date (Graph gives them as midnight to midnight, end exclusive).
+ */
+export function toDays(events: CalendarEvent[], first: string, count: number, zone: string): CalendarDay[] {
+  const days: CalendarDay[] = []
+  let date = first
+  for (let i = 0; i < count; i++, date = nextDay(date)) days.push({ date, events: [] })
+  const byDate = new Map(days.map(d => [d.date, d]))
+  for (const event of events) {
+    if (event.allDay) {
+      // Graph gives all-day appointments in UTC at midnight of the date itself.
+      for (let d = event.start.slice(0, 10); d < event.end.slice(0, 10); d = nextDay(d)) {
+        byDate.get(d)?.events.push({ ...event, from: null, to: null })
+      }
+      continue
+    }
+    const [startDay, startTime] = local(event.start, zone)
+    const [endDay, endTime] = local(event.end, zone)
+    // Ends exactly at midnight: belongs to the day before only.
+    const lastDay = endTime === '00:00' && endDay > startDay ? previousDay(endDay) : endDay
+    for (let d = startDay; d <= lastDay; d = nextDay(d)) {
+      byDate.get(d)?.events.push({ ...event, from: d === startDay ? startTime : null, to: d === endDay ? endTime : d === lastDay && lastDay !== endDay ? '24:00' : null })
+    }
+  }
+  // All-day and running-over first, then by time.
+  for (const day of days) day.events.sort((a, b) => (a.from ?? '').localeCompare(b.from ?? ''))
+  return days
+}
