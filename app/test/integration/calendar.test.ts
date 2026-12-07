@@ -152,6 +152,10 @@ describe('Calendar sync', () => {
     const ics = toIcs(await readFeed(client, mailbox!, '2026-12-01T00:00:00Z', '2027-01-01T00:00:00Z'), new Set(blockers.keys()), 'Firma', NOW)
     expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1)
     expect(ics).toContain('SUMMARY:Kundentermin')
+    // Blockers the cockpit no longer lists (over ones are forgotten, but stay in Outlook) are recognised by their marker.
+    const unlisted = toIcs(await readFeed(client, mailbox!, '2026-12-01T00:00:00Z', '2027-01-01T00:00:00Z'), new Set(), 'Firma', NOW)
+    expect(unlisted.match(/BEGIN:VEVENT/g)).toHaveLength(1)
+    expect(unlisted).not.toContain('Blocker')
     await client.call('DELETE', `/users/${encodeURIComponent(mailbox!)}/events/${own.id}`)
     // A new address replaces the old one; switched off, none works.
     const second = await sync.newFeed(me, NOW_SQL)
