@@ -26,6 +26,7 @@ import type { InvoiceEngine } from '../erp/engine'
 import { InvoiceRepository } from '../erp/invoices'
 import { fetchIncomingMail, fetchSummary } from '../erp/mailbox'
 import { MicrosoftGraph } from '../graph/microsoft'
+import { CalendarSync, syncSummary } from '../calendar/sync'
 import { switchingMailer } from '../graph/send'
 import { SubscriptionRepository } from '../erp/subscriptions'
 import { MaintenanceVariableSync, VARIABLE, VariableRepository } from '../github/maintenanceVariable'
@@ -241,6 +242,21 @@ async function execute(ctx: JobContext, trigger: string | null): Promise<JobResu
     }
     catch (e) {
       fail(`Microsoft-Zertifikat: ${(e as Error).message}`)
+    }
+  }
+
+  // Calendar sync (server/lib/calendar): blockers in Microsoft 365 for the other calendars.
+  // After the certificate renewal, so it signs in with the newest certificate.
+  if (ctx.erp !== undefined) {
+    try {
+      const result = await new CalendarSync(pool, ctx.erp.crypto, graphOf(ctx)!, config.timezone, ctx.erp.fetch).run()
+      if (result !== null && result !== 'off') {
+        if (result.created + result.moved + result.removed > 0 || result.more) messages.push(syncSummary(result))
+        if (result.failed.length > 0) fail(`Kalender nicht lesbar: ${result.failed.join('; ')}`)
+      }
+    }
+    catch (e) {
+      fail(`Kalender: ${(e as Error).message}`)
     }
   }
 

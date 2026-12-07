@@ -165,6 +165,7 @@ export const SEARCH_PAGES: SearchEntry[] = [
   { kind: 'setting', title: 'Postfach für Eingangsrechnungen', detail: 'Einstellungen · Postfach', to: '/erp/settings?tab=postfach#postfach', text: 'imap mailserver abruf benutzer passwort eingangsrechnung@ belege jetzt abrufen' },
   { kind: 'setting', title: 'Microsoft 365', detail: 'Einstellungen · Microsoft 365', to: '/erp/settings?tab=microsoft#microsoft365', text: 'graph entra azure m365 outlook exchange mandant tenant client-id anwendungs-id app-registrierung senden abrufen verbindung testen' },
   { kind: 'setting', title: 'Zertifikat für Microsoft 365', detail: 'Einstellungen · Microsoft 365', to: '/erp/settings?tab=microsoft#microsoft365', text: 'zertifikat certificate entra erneuern ablauf herunterladen' },
+  { kind: 'setting', title: 'Kalender abgleichen', detail: 'Einstellungen · Kalender', to: '/erp/settings?tab=kalender#kalender', text: 'kalender calendar blocker termine google outlook acadon ical ics bookings terminbuchung verfügbarkeit beschäftigt synchronisieren abgleich' },
 ]
 
 /** The pages and settings the roles open. */

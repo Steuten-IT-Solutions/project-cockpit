@@ -178,6 +178,20 @@ Exchange Online with RBAC for Applications: "Application Mail.ReadWrite" for the
 invoices mailbox (messages are moved) and "Application Mail.Send" for the sender mailboxes.
 `NUXT_MAIL_GRAPH_LOGIN` and `NUXT_MAIL_GRAPH_API` change Microsoft's addresses for tests only.
 
+**Calendar sync.** Under ERP → Einstellungen → Kalender the cockpit reads other calendars by
+their secret iCal address (Google: "Geheime Adresse im iCal-Format"; Outlook: a calendar
+published with "Kann anzeigen, wann ich beschäftigt bin") and keeps one private "busy" event
+("Blocker: <name>", no details) per appointment in one Microsoft 365 calendar, for the next 180
+days (`server/lib/calendar`, migration 0037). Microsoft Bookings counts busy times in its staff's
+calendars, so those times are no longer offered. Repeating appointments are expanded with
+ical.js; cancelled appointments and ones shown as free do not block. The cockpit remembers each
+event it made (`calendar_blockers`), moves or removes it when the appointment changes, makes it
+again when it was deleted by hand, and never touches other events. When a calendar cannot be
+read, its blockers stay. The addresses are stored encrypted and never shown again. It runs with
+the background jobs and from "Jetzt abgleichen", at most 200 changes per run. Access is limited
+like the mail: "Application Calendars.ReadWrite" in RBAC for Applications, scoped to the one
+mailbox (no Calendars permission in Entra).
+
 **Invoices without e-invoice data.** When such a file is entered, the form is filled with
 suggestions (`POST /api/erp/incoming/extract`). The text comes from the PDF itself (pdftotext)
 or, for scans and photos, from Tesseract OCR with the German model (`server/lib/erp/ocr.ts`);

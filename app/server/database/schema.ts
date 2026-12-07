@@ -6,6 +6,7 @@ import { bigint, boolean, char, customType, date, datetime, decimal, int, medium
 // TINYINT(1) columns are declared as boolean: the driver's 0/1 becomes false/true.
 // The ERP's tables (migrations 0013 to 0018) are not declared here: server/lib/erp reads
 // and writes them with plain SQL, because finalizing needs row locks in one transaction.
+// The calendar sync's tables (migration 0037) are read the same way by server/lib/calendar.
 
 /** MEDIUMBLOB (screenshots of bug reports), read and written as a Buffer. */
 const mediumblob = customType<{ data: Buffer, driverData: Buffer }>({
