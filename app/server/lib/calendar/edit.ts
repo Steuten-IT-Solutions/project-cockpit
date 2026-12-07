@@ -1,4 +1,5 @@
 import { localToUtc } from './ics'
+import { FEED_EXCLUDED } from './view'
 
 // "Mein Kalender": creating and changing appointments in the user's own Microsoft 365 calendar.
 // This file turns the form into what Graph expects and checks it; the routes make sure only the
@@ -26,6 +27,8 @@ export interface EventInput {
   teams: boolean
   /** Repetition (only when creating); null for a single appointment. */
   repeat: Repeat | null
+  /** Leave it out of the calendar address (for an appointment of a series: the whole series); null: leave as it is. */
+  feedExcluded: boolean | null
 }
 
 export const REPEAT_TYPES = ['daily', 'weekly', 'monthly', 'yearly'] as const
@@ -90,7 +93,8 @@ export function parseEventInput(body: Record<string, unknown>): EventInput {
   if ((Date.parse(`${endDate}T12:00:00Z`) - Date.parse(`${startDate}T12:00:00Z`)) / 86400_000 > MAX_DAYS) {
     throw new EventInputError('Ein Termin darf höchstens ein Jahr dauern.')
   }
-  return { title, allDay, startDate, startTime, endDate, endTime, location, notes, showAs, attendees: parseAttendees(body.attendees), teams: body.teams === true, repeat: parseRepeat(body, startDate) }
+  return { title, allDay, startDate, startTime, endDate, endTime, location, notes, showAs, attendees: parseAttendees(body.attendees), teams: body.teams === true, repeat: parseRepeat(body, startDate),
+    feedExcluded: typeof body.feedExcluded === 'boolean' ? body.feedExcluded : null }
 }
 
 /** Addresses separated by commas, semicolons, spaces or lines; null when not sent. */
@@ -199,5 +203,12 @@ export function createFields(input: EventInput, zone: string): Record<string, un
   const fields = toGraph(input, zone)
   if (input.repeat !== null) fields.recurrence = recurrence(input.repeat, input.startDate, zone)
   if (input.teams) Object.assign(fields, { isOnlineMeeting: true, onlineMeetingProvider: 'teamsForBusiness' })
+  if (input.feedExcluded === true) fields.categories = [FEED_EXCLUDED]
   return fields
+}
+
+/** The appointment's categories with FEED_EXCLUDED added or taken away; the user's other categories stay. */
+export function withFeedExcluded(categories: string[], excluded: boolean): string[] {
+  const others = categories.filter(c => c !== FEED_EXCLUDED)
+  return excluded ? [...others, FEED_EXCLUDED] : others
 }

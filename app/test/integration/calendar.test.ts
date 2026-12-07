@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createPool, type Pool } from 'mysql2/promise'
 import { parseEventInput, toGraph } from '../../server/lib/calendar/edit'
-import { readFeed, toIcs } from '../../server/lib/calendar/feed'
+import { readFeed, setFeedExcluded, toIcs } from '../../server/lib/calendar/feed'
 import { CalendarSync } from '../../server/lib/calendar/sync'
 import { readCalendar, readEvent, toDetail, toEvents } from '../../server/lib/calendar/view'
 import { Crypto, deriveAppKey } from '../../server/lib/crypto'
@@ -163,6 +163,24 @@ describe('Calendar sync', () => {
     await sync.removeFeed(me, NOW_SQL)
     expect(await sync.feedOwner(second)).toBeNull()
     expect((await sync.settings(me)).feedUrl).toBeNull()
+  })
+
+  it('marks a whole series "Nicht im Kalender-Link", its changed appointments too', async () => {
+    const client = (await sync.client())!
+    const at = (dateTime: string) => ({ dateTime, timeZone: 'UTC' })
+    const add = (id: string, more: Record<string, unknown>) => fake.events.set(id, { id, subject: 'Nicht buchbar', start: at('2026-12-08T08:00:00'), end: at('2026-12-08T17:00:00'), showAs: 'busy', sensitivity: 'normal', ...more })
+    add('master', { type: 'seriesMaster', categories: ['Rot'] })
+    add('changed', { type: 'exception', seriesMasterId: 'master' })
+    add('plain', { type: 'occurrence', seriesMasterId: 'master' })
+    await setFeedExcluded(client, MAILBOX, 'master', true, true, NOW)
+    expect(fake.events.get('master')!.categories).toEqual(['Rot', 'Nicht im Kalender-Link'])
+    expect(fake.events.get('changed')!.categories).toEqual(['Nicht im Kalender-Link'])
+    // Plain occurrences take it from the series in Outlook; the fake does not, so they stay as they are.
+    expect(fake.events.get('plain')!.categories).toBeUndefined()
+    await setFeedExcluded(client, MAILBOX, 'master', true, false, NOW)
+    expect(fake.events.get('master')!.categories).toEqual(['Rot'])
+    expect(fake.events.get('changed')!.categories).toEqual([])
+    for (const id of ['master', 'changed', 'plain']) fake.events.delete(id)
   })
 
   it('keeps the blockers when the address stops working', async () => {

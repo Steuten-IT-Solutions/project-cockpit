@@ -76,8 +76,10 @@ const card = computed<CalendarEvent | null>(() => detail.value ?? selected.value
 const { busy, run } = useAction()
 const formOpen = ref(false)
 const editId = ref<string | null>(null)
+/** The appointment being changed belongs to a series ("Nicht im Kalender-Link" then applies to the whole series). */
+const editInSeries = ref(false)
 const EMPTY = {
-  title: '', allDay: false, startDate: '', startTime: '09:00', endDate: '', endTime: '10:00', location: '', notes: '', showAs: 'busy', attendees: '', teams: false,
+  title: '', allDay: false, startDate: '', startTime: '09:00', endDate: '', endTime: '10:00', location: '', notes: '', showAs: 'busy', attendees: '', teams: false, feedExcluded: false,
   repeat: 'none', repeatInterval: 1, repeatDays: [] as string[], repeatEnd: 'never', repeatUntil: '', repeatCount: 10,
 }
 const form = reactive({ ...EMPTY, repeatDays: [] as string[] })
@@ -105,6 +107,7 @@ function openNew() {
   // Today when it is in the shown week, otherwise the Monday of the week.
   const date = todayDate.value >= monday.value && todayDate.value <= addDays(monday.value, 6) ? todayDate.value : monday.value
   editId.value = null
+  editInSeries.value = false
   loadedNotes = ''
   loadedAttendees = ''
   Object.assign(form, { ...EMPTY, startDate: date, endDate: date, repeatDays: [weekdayOf(date)], repeatUntil: addDays(date, 90) })
@@ -116,9 +119,10 @@ function openEdit() {
   const [startDate, startTime] = e.allDay ? [e.start.slice(0, 10), '09:00'] : localParts(e.start, timezone.value)
   const [endDate, endTime] = e.allDay ? [addDays(e.end.slice(0, 10), -1), '10:00'] : localParts(e.end, timezone.value)
   editId.value = e.id
+  editInSeries.value = e.seriesId !== null
   loadedNotes = e.notes ?? ''
   loadedAttendees = e.attendees.flatMap(a => a.address ? [a.address] : []).join(', ')
-  Object.assign(form, { ...EMPTY, title: e.title === '(ohne Titel)' ? '' : e.title, allDay: e.allDay, startDate, startTime, endDate, endTime, location: e.location ?? '', notes: loadedNotes, showAs: e.showAs, attendees: loadedAttendees, repeatDays: [] })
+  Object.assign(form, { ...EMPTY, title: e.title === '(ohne Titel)' ? '' : e.title, allDay: e.allDay, startDate, startTime, endDate, endTime, location: e.location ?? '', notes: loadedNotes, showAs: e.showAs, attendees: loadedAttendees, feedExcluded: e.feedExcluded, repeatDays: [] })
   cardOpen.value = false
   formOpen.value = true
 }
@@ -278,6 +282,9 @@ function times(e: CalendarDay['events'][number]): string {
             <UBadge color="neutral" variant="outline">
               {{ SHOW_AS[card.showAs] ?? card.showAs }}
             </UBadge>
+            <UBadge v-if="detail?.feedExcluded" color="neutral" variant="subtle" icon="i-lucide-eye-off">
+              Nicht im Kalender-Link
+            </UBadge>
           </div>
           <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
             <template v-if="card.location">
@@ -427,6 +434,13 @@ function times(e: CalendarDay['events'][number]): string {
           <UFormField label="Anzeigen als">
             <USelect v-model="form.showAs" :items="showAsItems" class="w-full" />
           </UFormField>
+          <UCheckbox
+            v-model="form.feedExcluded"
+            label="Nicht im Kalender-Link"
+            :description="editInSeries || form.repeat !== 'none'
+              ? 'Die ganze Serie erscheint nicht in Kalendern, die deinen Kalender-Link abonniert haben (z. B. Google). Für Bookings blockt sie weiter.'
+              : 'Der Termin erscheint nicht in Kalendern, die deinen Kalender-Link abonniert haben (z. B. Google). Für Bookings blockt er weiter.'"
+          />
           <UFormField label="Notiz">
             <UTextarea v-model="form.notes" :rows="4" autoresize class="w-full" />
           </UFormField>

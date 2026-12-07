@@ -1,4 +1,5 @@
-import { EventInputError, parseEventInput, toGraph } from '../../lib/calendar/edit'
+import { type EventInput, EventInputError, parseEventInput, toGraph } from '../../lib/calendar/edit'
+import { setFeedExcluded } from '../../lib/calendar/feed'
 import { graphProblem } from '../../lib/graph/microsoft'
 
 // Changes one of the user's own appointments: PUT /api/calendar/event?id=…. Blockers and other
@@ -8,17 +9,21 @@ export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
   const body = await readObject(event)
   const { config } = useCockpit(event)
-  let fields: Record<string, unknown>
+  let input: EventInput
   try {
-    fields = toGraph(parseEventInput(body), config.timezone)
+    input = parseEventInput(body)
   }
   catch (e) {
     if (e instanceof EventInputError) refuse(e.message)
     throw e
   }
-  const { mailbox, client, id } = await ownEditableEvent(event, user.id)
+  const { mailbox, client, id, detail } = await ownEditableEvent(event, user.id)
+  const events = `/users/${encodeURIComponent(mailbox)}/events`
   try {
-    await client.call('PATCH', `/users/${encodeURIComponent(mailbox)}/events/${encodeURIComponent(id)}`, { json: fields })
+    await client.call('PATCH', `${events}/${encodeURIComponent(id)}`, { json: toGraph(input, config.timezone) })
+    if (input.feedExcluded !== null && input.feedExcluded !== detail.feedExcluded) {
+      await setFeedExcluded(client, mailbox, detail.seriesId ?? id, detail.seriesId !== null, input.feedExcluded)
+    }
     return { message: 'Termin gespeichert.' }
   }
   catch (e) {

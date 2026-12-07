@@ -6,7 +6,7 @@ import { createHash, randomUUID, verify, X509Certificate } from 'node:crypto'
 
 interface Message { id: string, folder: string, mime: Buffer, isRead?: boolean }
 /** A calendar event as the cockpit sends it (start/end in UTC). */
-export interface CalendarEvent { id: string, subject: string, body?: { contentType: string, content: string }, start: { dateTime: string, timeZone: string }, end: { dateTime: string, timeZone: string }, showAs: string, sensitivity: string }
+export interface CalendarEvent { id: string, subject: string, body?: { contentType: string, content: string }, start: { dateTime: string, timeZone: string }, end: { dateTime: string, timeZone: string }, showAs: string, sensitivity: string, categories?: string[], type?: string, seriesMasterId?: string }
 
 export interface FakeMicrosoft {
   fetch: typeof fetch
@@ -148,6 +148,11 @@ export function fakeMicrosoft(mailbox: string, senders: string[]): FakeMicrosoft
       const event = { ...(JSON.parse(body) as Omit<CalendarEvent, 'id'>), id: randomUUID() }
       fake.events.set(event.id, event)
       return json(201, event)
+    }
+    // The appointments of a series (the fake keeps them as events with seriesMasterId).
+    const instances = /^\/events\/([^/]+)\/instances$/.exec(rest)
+    if (instances !== null && method === 'GET') {
+      return json(200, { value: [...fake.events.values()].filter(e => e.seriesMasterId === instances[1]) })
     }
     const calendarEvent = /^\/events\/([^/]+)$/.exec(rest)
     if (calendarEvent !== null && method === 'GET') {

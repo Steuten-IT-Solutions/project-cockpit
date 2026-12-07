@@ -58,6 +58,8 @@ export interface CalendarEventDetail extends CalendarEvent {
   occurrence: boolean
   /** The series it belongs to (to delete the whole series), or null. */
   seriesId: string | null
+  /** Left out of the user's calendar address (Outlook category „Nicht im Kalender-Link“). */
+  feedExcluded: boolean
   /** A blocker for an appointment of a series: it can be removed with the whole series. */
   blockerSeries: boolean
 }
