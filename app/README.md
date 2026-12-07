@@ -207,7 +207,10 @@ repeat daily, weekly on chosen days, monthly or yearly; from the card an appoint
 can be deleted alone or with its whole series (`?series=1`). A blocker can be removed by hand ("Blocker entfernen",
 alone or for its whole series; `DELETE /api/calendar/blocker?id=`), e.g. for a meeting at work
 the user does not attend: `calendar_hidden` (migration 0040) remembers it and the sync makes no
-blocker for it again; "Wieder anzeigen" on the Abgleich tab forgets them. Times go to Graph with the Windows zone name (W. Europe
+blocker for it again; "Wieder anzeigen" on the Abgleich tab forgets them. Each user can also make a secret
+calendar address of their own calendar without the blockers (`/api/calendar-feed/<token>.ics`,
+public route outside the session middleware; 256-bit token, stored hashed and encrypted, migration
+0041), e.g. to subscribe to it in a private Google calendar without duplicates. Times go to Graph with the Windows zone name (W. Europe
 Standard Time), and an unchanged text is not sent, so its formatting stays.
 
 **Invoices without e-invoice data.** When such a file is entered, the form is filled with

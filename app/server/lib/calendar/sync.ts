@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import type { Pool } from 'mysql2/promise'
 import type { CalendarSettings, CalendarSourceInfo } from '#shared/types/calendar'
 import type { Crypto } from '../crypto'
@@ -9,6 +9,7 @@ import { isActive } from '../auth'
 import { withLock } from '../lock'
 import { cut } from '../text'
 import { type BusyTime, busyTimes, IcsError } from './ics'
+import { tokenHash } from './feed'
 
 // Calendar sync: reads the other calendars (private Google calendar, the employer's Outlook
 // calendar) by their secret iCal address and keeps one "busy" blocker per appointment in a
@@ -110,6 +111,11 @@ export function contentHash(name: string, busy: BusyTime): string {
   return createHash('sha256').update(`${subject}\n${body}`).digest('hex')
 }
 
+/** The calendar address of a feed token. */
+export function feedUrl(origin: string, token: string): string {
+  return `${origin}/api/calendar-feed/${token}.ics`
+}
+
 /** The secret address as typed, made usable: webcal:// (Google, Apple) is the same as https://. Null if it is not an https address. */
 export function normalizeUrl(raw: string): string | null {
   const value = raw.trim().replace(/^webcals?:\/\//i, 'https://')
@@ -157,7 +163,8 @@ export class CalendarSync {
   ) {}
 
   /** The user's own sync as shown on "Mein Kalender". */
-  async settings(userId: number): Promise<CalendarSettings> {
+  /** @param origin the cockpit's public address, e.g. https://intern.steuten-it-solutions.de, for the calendar address */
+  async settings(userId: number, origin = ''): Promise<CalendarSettings> {
     const row = await one<{ email: string | null, enabled: number | null, lastError: string | null }>(this.pool,
       `SELECT u.email, c.enabled, c.last_error AS lastError FROM users u LEFT JOIN calendar_users c ON c.user_id = u.id WHERE u.id = ?`, [userId])
     const now = sqlTime(this.clock())
@@ -166,7 +173,9 @@ export class CalendarSync {
         (SELECT COUNT(*) FROM calendar_blockers b WHERE b.source_id = s.id AND b.end_at > ?) AS blockers,
         (SELECT COUNT(*) FROM calendar_hidden h WHERE h.source_id = s.id) AS hidden
        FROM calendar_sources s WHERE s.user_id = ? ORDER BY s.name, s.id`, [now, userId])
+    const token = await this.feedToken(userId)
     return {
+      feedUrl: token === null ? null : feedUrl(origin, token),
       mailbox: row?.email ?? null,
       enabled: Boolean(row?.enabled),
       lastError: row?.lastError ?? null,
@@ -385,6 +394,39 @@ export class CalendarSync {
     }
     await exec(this.pool, 'DELETE FROM calendar_blockers WHERE id = ?', [blocker.id])
     return 'hidden'
+  }
+
+  /** The token of the user's calendar address (feed), or null when there is none. */
+  async feedToken(userId: number): Promise<string | null> {
+    const row = await one<{ enc: string | null }>(this.pool, 'SELECT feed_token_enc AS enc FROM calendar_users WHERE user_id = ?', [userId])
+    if (row?.enc == null) return null
+    try {
+      return this.crypto.decrypt(row.enc)
+    }
+    catch {
+      return null
+    }
+  }
+
+  /** Makes a new calendar address for the user; an old one stops working at once. */
+  async newFeed(userId: number, now: string): Promise<string> {
+    const token = randomBytes(32).toString('base64url')
+    await exec(this.pool, `INSERT INTO calendar_users (user_id, enabled, feed_token_hash, feed_token_enc, updated_at) VALUES (?, 0, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE feed_token_hash = VALUES(feed_token_hash), feed_token_enc = VALUES(feed_token_enc), updated_at = VALUES(updated_at)`,
+    [userId, tokenHash(token), this.crypto.encrypt(token), now])
+    return token
+  }
+
+  async removeFeed(userId: number, now: string): Promise<void> {
+    await exec(this.pool, 'UPDATE calendar_users SET feed_token_hash = NULL, feed_token_enc = NULL, updated_at = ? WHERE user_id = ?', [now, userId])
+  }
+
+  /** The active user a calendar address belongs to, or null (unknown token, disabled user). */
+  async feedOwner(token: string): Promise<number | null> {
+    const row = await one<{ id: number, passwordHash: string, disabledAt: string | null }>(this.pool,
+      `SELECT u.id, u.password_hash AS passwordHash, u.disabled_at AS disabledAt FROM calendar_users c JOIN users u ON u.id = c.user_id
+       WHERE c.feed_token_hash = ?`, [tokenHash(token)])
+    return row !== null && isActive(row) ? row.id : null
   }
 
   /** Shows all hidden appointments of one of the user's calendars again (from the next sync on). */

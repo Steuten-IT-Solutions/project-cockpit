@@ -23,6 +23,8 @@ export interface CalendarSettings {
   /** The last problem with the user's Microsoft 365 calendar, e.g. missing rights. */
   lastError: string | null
   sources: CalendarSourceInfo[]
+  /** The user's secret calendar address (own calendar without blockers), or null. */
+  feedUrl: string | null
 }
 
 /** An appointment of the user's own Microsoft 365 calendar, for the calendar view. */
