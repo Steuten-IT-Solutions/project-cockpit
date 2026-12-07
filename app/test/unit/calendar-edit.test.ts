@@ -93,6 +93,10 @@ describe('who may change an appointment', () => {
     expect(toDetail({ ...base, isOrganizer: true, type: 'occurrence', seriesMasterId: 'm' }, new Map())).toMatchObject({ editable: true, occurrence: true, seriesId: 'm' })
     expect(toDetail({ ...base, type: 'singleInstance', seriesMasterId: 'm' }, new Map()).seriesId).toBeNull()
     expect(toDetail({ ...base, isOrganizer: false }, new Map()).editable).toBe(false)
+    // The card shows „Nicht im Kalender-Link“ by the category, whatever other categories it has.
+    expect(toDetail({ ...base, categories: ['Rot', 'Nicht im Kalender-Link'] }, new Map()).feedExcluded).toBe(true)
+    expect(toDetail({ ...base, categories: ['Rot'] }, new Map()).feedExcluded).toBe(false)
+    expect(toDetail(base, new Map()).feedExcluded).toBe(false)
     expect(toDetail({ ...base, isOrganizer: true }, new Map([['x', 'Privat']])).editable).toBe(false)
   })
 
