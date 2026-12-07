@@ -181,9 +181,11 @@ invoices mailbox (messages are moved) and "Application Mail.Send" for the sender
 **Calendar sync.** On "Mein Kalender" (`/calendar`, every user) each user adds their other
 calendars by secret iCal address (Google: "Geheime Adresse im iCal-Format"; Outlook: a calendar
 published with "Kann anzeigen, wann ich beschäftigt bin"). The cockpit keeps one private "busy"
-event ("Blocker: <name>", no details) per appointment in the Microsoft 365 calendar of the user's
-own e-mail address from the user administration, for the next 180 days (`server/lib/calendar`,
-migrations 0037 and 0038). Users cannot choose another mailbox, so nobody writes into someone
+event ("Blocker: <name>"; its text holds the title and description of the appointment, which only
+the owner sees because the event is private) per appointment in the Microsoft 365 calendar of the
+user's own e-mail address from the user administration, for the next 180 days
+(`server/lib/calendar`, migrations 0037 to 0039; a changed title, description or calendar name
+updates the blocker through `content_hash`). Users cannot choose another mailbox, so nobody writes into someone
 else's calendar. Microsoft Bookings counts busy times in its staff's calendars, so those times
 are no longer offered. Repeating appointments are expanded with ical.js; cancelled appointments
 and ones shown as free do not block. The cockpit remembers each event it made
@@ -194,7 +196,9 @@ at the next run. The addresses are stored encrypted and never shown again. It ru
 background jobs and from "Jetzt abgleichen", at most 200 changes per run. Access is limited like
 the mail: "Application Calendars.ReadWrite" in RBAC for Applications with the scope "Cockpit
 Kalender" (mailboxes with `CustomAttribute3 = CockpitCalendar`); for a new user run
-`Set-Mailbox <address> -CustomAttribute3 CockpitCalendar` once.
+`Set-Mailbox <address> -CustomAttribute3 CockpitCalendar` once. The tab "Kalender" shows the
+user's week; a click on an appointment opens its card (`GET /api/calendar/event?id=`, the
+appointment's text, people and Teams link, with "In Outlook öffnen").
 
 **Invoices without e-invoice data.** When such a file is entered, the form is filled with
 suggestions (`POST /api/erp/incoming/extract`). The text comes from the PDF itself (pdftotext)

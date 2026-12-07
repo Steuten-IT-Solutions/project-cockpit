@@ -118,7 +118,7 @@ describe('apiArea', () => {
       'invite/confirm.post.ts', 'invite/index.get.ts', 'invite/start.post.ts', 'login.post.ts', 'login/code.post.ts', 'logout.post.ts',
       'oauth/authorize.get.ts', 'session.get.ts', 'setup/confirm.post.ts', 'setup/index.get.ts', 'setup/start.post.ts',
     ])
-    expect(byArea.user).toEqual(['badges.get.ts', 'calendar/events.get.ts', 'calendar/index.get.ts', 'calendar/index.put.ts', 'calendar/sources/[id].delete.ts', 'calendar/sources/[id].put.ts', 'calendar/sources/index.post.ts', 'calendar/sync.post.ts', 'connections/[id]/revoke.post.ts', 'connections/index.get.ts', 'erp/overview.get.ts', 'erp/search.get.ts', 'oauth/consent.post.ts'])
+    expect(byArea.user).toEqual(['badges.get.ts', 'calendar/event.get.ts', 'calendar/events.get.ts', 'calendar/index.get.ts', 'calendar/index.put.ts', 'calendar/sources/[id].delete.ts', 'calendar/sources/[id].put.ts', 'calendar/sources/index.post.ts', 'calendar/sync.post.ts', 'connections/[id]/revoke.post.ts', 'connections/index.get.ts', 'erp/overview.get.ts', 'erp/search.get.ts', 'oauth/consent.post.ts'])
     expect(byArea.purchasing).toEqual(expect.arrayContaining(['costs/index.get.ts', 'erp/incoming/[id]/file.get.ts', 'erp/mailbox/fetch.post.ts', 'erp/suppliers/index.post.ts']))
     expect(byArea.purchasing!.every(f => /^(costs|erp\/incoming|erp\/suppliers|erp\/mailbox\/fetch)/.test(f))).toBe(true)
     expect(byArea.sales!.every(f => /^erp\/(invoices|sales|subscriptions|customers|catalog|time)\//.test(f))).toBe(true)

@@ -1,4 +1,4 @@
-import type { CalendarDay, CalendarEvent } from '#shared/types/calendar'
+import type { CalendarDay, CalendarEvent, CalendarEventDetail } from '#shared/types/calendar'
 import type { GraphClient } from '../graph/client'
 import { localToUtc } from './ics'
 
@@ -24,6 +24,18 @@ export interface GraphEvent {
   webLink?: string | null
 }
 
+/** One appointment with the fields of the card. */
+export interface GraphEventDetail extends GraphEvent {
+  body?: { contentType?: string, content?: string | null } | null
+  organizer?: { emailAddress?: { name?: string | null, address?: string | null } } | null
+  attendees?: { emailAddress?: { name?: string | null, address?: string | null }, status?: { response?: string | null } | null }[] | null
+  onlineMeeting?: { joinUrl?: string | null } | null
+}
+
+/** Longest text shown on the card. */
+const MAX_NOTES = 20_000
+const MAX_ATTENDEES = 100
+
 /** Graph's time without zone ("2026-12-08T08:00:00.0000000", asked for in UTC) as 'YYYY-MM-DD HH:MM:SS'. */
 function sqlTime(value: string): string {
   return value.slice(0, 19).replace('T', ' ')
@@ -37,19 +49,74 @@ function sqlTime(value: string): string {
 export function toEvents(list: GraphEvent[], blockers: Map<string, string>): CalendarEvent[] {
   return list
     .filter(e => e.isCancelled !== true)
-    .map(e => ({
-      id: e.id,
-      title: e.subject?.trim() || '(ohne Titel)',
-      start: sqlTime(e.start.dateTime),
-      end: sqlTime(e.end.dateTime),
-      allDay: e.isAllDay === true,
-      showAs: e.showAs ?? 'busy',
-      location: e.location?.displayName?.trim() || null,
-      // Only links to Outlook on the web are passed on, nothing else Graph might put there.
-      link: typeof e.webLink === 'string' && e.webLink.startsWith('https://outlook.office365.com/') ? e.webLink : null,
-      blockerOf: blockers.get(e.id) ?? null,
-    }))
+    .map(e => toEvent(e, blockers))
     .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))
+}
+
+function toEvent(e: GraphEvent, blockers: Map<string, string>): CalendarEvent {
+  return {
+    id: e.id,
+    title: e.subject?.trim() || '(ohne Titel)',
+    start: sqlTime(e.start.dateTime),
+    end: sqlTime(e.end.dateTime),
+    allDay: e.isAllDay === true,
+    showAs: e.showAs ?? 'busy',
+    location: e.location?.displayName?.trim() || null,
+    // Only links to Outlook on the web are passed on, nothing else Graph might put there.
+    link: typeof e.webLink === 'string' && e.webLink.startsWith('https://outlook.office365.com/') ? e.webLink : null,
+    blockerOf: blockers.get(e.id) ?? null,
+  }
+}
+
+/** Plain text of an appointment's body. Graph is asked for text; HTML (should it still come) is reduced to its text. */
+export function bodyText(body: GraphEventDetail['body']): string | null {
+  let text = body?.content ?? ''
+  if (body?.contentType?.toLowerCase() === 'html') {
+    text = text.replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, '')
+      .replace(/<br\s*\/?>|<\/(p|div|li|tr)>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+  }
+  text = text.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+  if (text === '') return null
+  return text.length > MAX_NOTES ? `${text.slice(0, MAX_NOTES - 1)}…` : text
+}
+
+/** Only real https addresses of Microsoft's meeting services are offered as "join" button. */
+function joinUrl(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') return null
+  try {
+    const url = new URL(value)
+    const host = url.hostname.toLowerCase()
+    return url.protocol === 'https:' && (host === 'teams.microsoft.com' || host === 'teams.live.com' || host.endsWith('.teams.microsoft.com')) ? url.toString() : null
+  }
+  catch {
+    return null
+  }
+}
+
+const RESPONSES: Record<string, string> = { accepted: 'zugesagt', declined: 'abgesagt', tentativelyAccepted: 'mit Vorbehalt', organizer: 'Organisator', none: 'keine Antwort', notResponded: 'keine Antwort' }
+
+/** The appointment for the card. */
+export function toDetail(e: GraphEventDetail, blockers: Map<string, string>): CalendarEventDetail {
+  const person = (p: { name?: string | null, address?: string | null } | undefined) => p?.name?.trim() || p?.address?.trim() || null
+  return {
+    ...toEvent(e, blockers),
+    notes: bodyText(e.body),
+    organizer: person(e.organizer?.emailAddress),
+    attendees: (e.attendees ?? []).slice(0, MAX_ATTENDEES).flatMap((a) => {
+      const name = person(a.emailAddress)
+      return name === null ? [] : [{ name, response: RESPONSES[a.status?.response ?? 'none'] ?? 'keine Antwort' }]
+    }),
+    joinUrl: joinUrl(e.onlineMeeting?.joinUrl),
+  }
+}
+
+/** One appointment of a mailbox's calendar, with its text as plain text. Times in UTC. */
+export async function readEvent(client: GraphClient, mailbox: string, id: string): Promise<GraphEventDetail> {
+  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink,body,organizer,attendees,onlineMeeting'
+  return await client.json<GraphEventDetail>('GET', `/users/${encodeURIComponent(mailbox)}/events/${encodeURIComponent(id)}?$select=${select}`, undefined,
+    { Prefer: 'outlook.body-content-type="text", outlook.timezone="UTC"' })
 }
 
 /**

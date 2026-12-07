@@ -72,8 +72,8 @@ export class GraphClient {
   }
 
   /** One Graph call; throws GraphError unless the answer is 2xx. */
-  async call(method: string, path: string, body?: { json: unknown } | { text: string }): Promise<Response> {
-    const headers: Record<string, string> = { Authorization: `Bearer ${await this.accessToken()}` }
+  async call(method: string, path: string, body?: { json: unknown } | { text: string }, extra: Record<string, string> = {}): Promise<Response> {
+    const headers: Record<string, string> = { ...extra, Authorization: `Bearer ${await this.accessToken()}` }
     let payload: string | undefined
     if (body !== undefined && 'json' in body) {
       headers['Content-Type'] = 'application/json'
@@ -91,8 +91,9 @@ export class GraphClient {
     return response
   }
 
-  async json<T>(method: string, path: string, body?: { json: unknown }): Promise<T> {
-    return await (await this.call(method, path, body)).json() as T
+  /** @param extra further request headers, e.g. Prefer */
+  async json<T>(method: string, path: string, body?: { json: unknown }, extra: Record<string, string> = {}): Promise<T> {
+    return await (await this.call(method, path, body, extra)).json() as T
   }
 
   /** The bytes of an answer, e.g. a message's MIME source; at most `limit` bytes, else null. */

@@ -36,3 +36,29 @@ export function weekNumber(date: string): number {
   const firstThursday = addDays(mondayOf(`${thursday.slice(0, 4)}-01-04`), 3)
   return Math.round((noon(thursday) - noon(firstThursday)) / (7 * 86400_000)) + 1
 }
+
+/** Local date and time of a UTC time 'YYYY-MM-DD HH:MM:SS' in a zone: ['YYYY-MM-DD', 'HH:MM']. */
+function localParts(utc: string, zone: string): [string, string] {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).formatToParts(new Date(`${utc.replace(' ', 'T')}Z`)).map(x => [x.type, x.value]))
+  return [`${p.year}-${p.month}-${p.day}`, `${p.hour}:${p.minute}`]
+}
+
+/**
+ * When an appointment is, for the appointment card: "Di 08.12., 09:00–10:00",
+ * "Di 08.12. 22:00 – Mi 09.12. 02:00", "Di 08.12., ganztägig".
+ * @param start UTC 'YYYY-MM-DD HH:MM:SS'; for all-day appointments midnight of the date (end exclusive)
+ */
+export function periodLabel(start: string, end: string, allDay: boolean, zone: string): string {
+  if (allDay) {
+    const first = start.slice(0, 10)
+    const last = addDays(end.slice(0, 10), -1)
+    return last <= first ? `${dayLabel(first)}, ganztägig` : `${dayLabel(first)} – ${dayLabel(last)}, ganztägig`
+  }
+  const [startDay, startTime] = localParts(start, zone)
+  const [endDay, endTime] = localParts(end, zone)
+  if (endDay === startDay) return `${dayLabel(startDay)}, ${startTime}–${endTime}`
+  if (endTime === '00:00' && endDay === addDays(startDay, 1)) return `${dayLabel(startDay)}, ${startTime}–24:00`
+  return `${dayLabel(startDay)} ${startTime} – ${dayLabel(endDay)} ${endTime}`
+}

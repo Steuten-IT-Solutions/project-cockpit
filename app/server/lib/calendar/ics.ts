@@ -16,7 +16,15 @@ export interface BusyTime {
   /** Milliseconds since the epoch (UTC). */
   start: number
   end: number
+  /** Title of the appointment ('' if it has none; a calendar published as "busy only" gives e.g. "Busy"). */
+  title: string
+  /** Description of the appointment as plain text ('' if none), cut to MAX_DESCRIPTION characters. */
+  description: string
 }
+
+/** Longer descriptions are cut (a blocker is a hint, not a copy; protects Microsoft and the database). */
+export const MAX_DESCRIPTION = 4_000
+const MAX_TITLE = 255
 
 /** More occurrences of one appointment are not followed (a daily one since years is still well below). */
 const MAX_ITERATIONS = 20_000
@@ -67,7 +75,7 @@ export function busyTimes(text: string, from: number, to: number, zone: string):
     const end = toMillis(endDate, tzid(item.component, item.component.hasProperty('dtend') ? 'dtend' : 'dtstart'), zone)
     if (!(end > start) || end <= from || start >= to) return
     const key = createHash('sha256').update(occurrence === null ? uid : `${uid}\n${occurrence}`).digest('hex')
-    if (!found.has(key)) found.set(key, { key, start, end })
+    if (!found.has(key)) found.set(key, { key, start, end, title: clean(item.summary, MAX_TITLE), description: clean(item.description, MAX_DESCRIPTION) })
   }
 
   for (const [uid, event] of masters) {
@@ -92,6 +100,13 @@ export function busyTimes(text: string, from: number, to: number, zone: string):
     add(event.uid ?? 'no-uid', event.recurrenceId?.toString() ?? null, event, event.startDate, event.endDate)
   }
   return [...found.values()].sort((a, b) => a.start - b.start || a.end - b.end)
+}
+
+/** A text property, trimmed and cut; line breaks are kept (descriptions have paragraphs). */
+function clean(value: unknown, max: number): string {
+  if (typeof value !== 'string') return ''
+  const result = value.replace(/\r\n?/g, '\n').trim()
+  return result.length > max ? `${result.slice(0, max - 1).trimEnd()}…` : result
 }
 
 /** Cancelled appointments and ones marked "free"/"available" do not block. */

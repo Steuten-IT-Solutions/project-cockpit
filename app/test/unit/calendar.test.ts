@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { busyTimes, IcsError, localToUtc, MAX_BUSY } from '../../server/lib/calendar/ics'
-import { type Blocker, normalizeUrl, plan, syncSummary } from '../../server/lib/calendar/sync'
-import { type GraphEvent, midnightUtc, toDays, toEvents } from '../../server/lib/calendar/view'
-import { addDays, dayLabel, mondayOf, weekLabel, weekNumber } from '../../shared/lib/calendar'
+import { type Blocker, blockerText, contentHash, normalizeUrl, plan, syncSummary } from '../../server/lib/calendar/sync'
+import { bodyText, type GraphEvent, midnightUtc, toDays, toDetail, toEvents } from '../../server/lib/calendar/view'
+import { addDays, dayLabel, mondayOf, periodLabel, weekLabel, weekNumber } from '../../shared/lib/calendar'
 
 const ZONE = 'Europe/Berlin'
 const FROM = Date.parse('2026-12-07T00:00:00Z')
@@ -84,6 +84,20 @@ describe('busyTimes', () => {
     expect(() => busyTimes('BEGIN:VCARD\r\nEND:VCARD', FROM, TO, ZONE)).toThrow(IcsError)
   })
 
+  it('takes title and description along, also those of a changed occurrence', () => {
+    const text = calendar(
+      event('UID:series', 'DTSTART:20261208T080000Z', 'DTEND:20261208T090000Z', 'RRULE:FREQ=DAILY;COUNT=2', 'SUMMARY:Training',
+        'DESCRIPTION:Halle 2\\nTrikot mitbringen'),
+      event('UID:series', 'RECURRENCE-ID:20261209T080000Z', 'DTSTART:20261209T100000Z', 'DTEND:20261209T110000Z', 'SUMMARY:Training (verlegt)'),
+      event('UID:bare', 'DTSTART:20261210T080000Z', 'DTEND:20261210T090000Z'),
+    )
+    expect(busyTimes(text, FROM, TO, ZONE).map(b => [b.title, b.description])).toEqual([
+      ['Training', 'Halle 2\nTrikot mitbringen'],
+      ['Training (verlegt)', ''],
+      ['', ''],
+    ])
+  })
+
   it('converts wall-clock times, also around the change to summer time', () => {
     expect(iso(localToUtc(2026, 12, 24, 0, 0, 0, ZONE))).toBe('2026-12-23T23:00')
     expect(iso(localToUtc(2027, 7, 1, 12, 0, 0, ZONE))).toBe('2027-07-01T10:00')
@@ -94,11 +108,12 @@ describe('busyTimes', () => {
 describe('plan', () => {
   const NOW = Date.parse('2026-12-07T12:00:00Z')
   const H = 3600_000
-  const blocker = (id: number, key: string, start: number, end: number, mailbox = 'me@x'): Blocker => ({ id, sourceId: 1, key, mailbox, eventId: `e${id}`, start, end })
+  const blocker = (id: number, key: string, start: number, end: number, mailbox = 'me@x', hash: string | null = 'h'): Blocker => ({ id, sourceId: 1, key, mailbox, eventId: `e${id}`, start, end, hash })
+  const want = (key: string, start: number, end: number, hash = 'h') => ({ key, start, end, title: '', description: '', hash })
 
   it('creates, moves, removes and forgets', () => {
     const p = plan(
-      [{ key: 'same', start: NOW + H, end: NOW + 2 * H }, { key: 'moved', start: NOW + 5 * H, end: NOW + 6 * H }, { key: 'new', start: NOW + 9 * H, end: NOW + 10 * H }],
+      [want('same', NOW + H, NOW + 2 * H), want('moved', NOW + 5 * H, NOW + 6 * H), want('new', NOW + 9 * H, NOW + 10 * H)],
       [blocker(1, 'same', NOW + H, NOW + 2 * H), blocker(2, 'moved', NOW + 3 * H, NOW + 4 * H), blocker(3, 'gone', NOW + H, NOW + 2 * H), blocker(4, 'over', NOW - 2 * H, NOW - H)],
       'me@x', NOW)
     expect(p.create.map(b => b.key)).toEqual(['new'])
@@ -108,16 +123,41 @@ describe('plan', () => {
   })
 
   it('makes blockers deleted by hand again', () => {
-    const busy = { key: 'a', start: NOW + H, end: NOW + 2 * H }
+    const busy = want('a', NOW + H, NOW + 2 * H)
     const p = plan([busy], [blocker(1, 'a', busy.start, busy.end), blocker(2, 'b', busy.start, busy.end)], 'me@x', NOW, new Set(['e2']))
     expect([p.forget.map(b => b.id), p.create.map(b => b.key), p.remove.map(b => b.id)]).toEqual([[1], ['a'], [2]])
   })
 
   it('moves blockers to a new mailbox and removes all for an empty calendar', () => {
-    const busy = { key: 'a', start: NOW + H, end: NOW + 2 * H }
+    const busy = want('a', NOW + H, NOW + 2 * H)
     const p = plan([busy], [blocker(1, 'a', busy.start, busy.end, 'old@x')], 'me@x', NOW)
     expect([p.remove.map(b => b.id), p.create.map(b => b.key)]).toEqual([[1], ['a']])
     expect(plan([], [blocker(1, 'a', busy.start, busy.end)], 'me@x', NOW).remove).toHaveLength(1)
+  })
+
+  it('updates blockers whose text changed, and those from before the text existed', () => {
+    const p = plan([want('a', NOW + H, NOW + 2 * H, 'new'), want('b', NOW + H, NOW + 2 * H)],
+      [blocker(1, 'a', NOW + H, NOW + 2 * H), blocker(2, 'b', NOW + H, NOW + 2 * H, 'me@x', null)], 'me@x', NOW)
+    expect(p.move.map(m => m.blocker.id)).toEqual([1, 2])
+    expect(p.create).toEqual([])
+  })
+})
+
+describe('blocker text', () => {
+  const busy = { key: 'k', start: 0, end: 1, title: 'Zahnarzt', description: 'Dr. Müller\nKarte mitnehmen' }
+
+  it('carries title and description of the appointment', () => {
+    expect(blockerText('Privat', busy)).toEqual({
+      subject: 'Blocker: Privat',
+      body: 'Termin: Zahnarzt\n\nDr. Müller\nKarte mitnehmen\n\n—\nVom Cockpit eingetragen, weil im Kalender „Privat“ ein Termin steht. Änderungen hier werden beim nächsten Abgleich überschrieben.',
+    })
+    expect(blockerText('Privat', { ...busy, title: '', description: '' }).body).toMatch(/^Vom Cockpit eingetragen/)
+  })
+
+  it('changes its fingerprint with title, description and calendar name only', () => {
+    const base = contentHash('Privat', busy)
+    expect(contentHash('Privat', { ...busy, start: 5, end: 9 })).toBe(base)
+    expect(new Set([base, contentHash('Privat', { ...busy, title: 'Arzt' }), contentHash('Privat', { ...busy, description: '' }), contentHash('Familie', busy)]).size).toBe(4)
   })
 })
 
@@ -135,6 +175,38 @@ describe('syncSummary', () => {
   it('says what changed', () => {
     expect(syncSummary({ created: 0, moved: 0, removed: 0, failed: [], more: false })).toBe('Kalender: alles aktuell')
     expect(syncSummary({ created: 3, moved: 1, removed: 2, failed: [], more: true })).toBe('Kalender: 3 Blocker neu, 1 verschoben, 2 entfernt, Rest folgt beim nächsten Lauf')
+  })
+})
+
+describe('appointment card', () => {
+  const base: GraphEvent = { id: 'x', subject: 'Abstimmung', start: { dateTime: '2026-12-08T08:00:00.0000000', timeZone: 'UTC' }, end: { dateTime: '2026-12-08T09:00:00.0000000', timeZone: 'UTC' } }
+
+  it('gives text, people and only real meeting links', () => {
+    const detail = toDetail({
+      ...base,
+      body: { contentType: 'text', content: 'Agenda\r\n\r\n\r\n\r\n1. Punkt  \r\n' },
+      organizer: { emailAddress: { name: 'Anna', address: 'anna@x' } },
+      attendees: [{ emailAddress: { address: 'bob@x' }, status: { response: 'accepted' } }, { emailAddress: {}, status: null }],
+      onlineMeeting: { joinUrl: 'https://teams.microsoft.com/l/meetup-join/abc' },
+    }, new Map([['x', 'Privat']]))
+    expect(detail).toMatchObject({ notes: 'Agenda\n\n1. Punkt', organizer: 'Anna', attendees: [{ name: 'bob@x', response: 'zugesagt' }], joinUrl: 'https://teams.microsoft.com/l/meetup-join/abc', blockerOf: 'Privat' })
+    expect(toDetail({ ...base, onlineMeeting: { joinUrl: 'https://evil.example/teams.microsoft.com' } }, new Map()).joinUrl).toBeNull()
+    expect(toDetail({ ...base, onlineMeeting: { joinUrl: 'javascript:alert(1)' } }, new Map()).joinUrl).toBeNull()
+    expect(toDetail(base, new Map())).toMatchObject({ notes: null, organizer: null, attendees: [], joinUrl: null })
+  })
+
+  it('reduces HTML to its text should Graph still send it', () => {
+    expect(bodyText({ contentType: 'html', content: '<html><style>p{}</style><body><p>Hallo &amp; willkommen</p><p>Zeile&nbsp;2<br>3</p></body></html>' }))
+      .toBe('Hallo & willkommen\nZeile 2\n3')
+    expect(bodyText({ contentType: 'text', content: '  ' })).toBeNull()
+  })
+
+  it('names the time of an appointment', () => {
+    expect(periodLabel('2026-12-08 08:00:00', '2026-12-08 09:30:00', false, ZONE)).toBe('Di 08.12., 09:00–10:30')
+    expect(periodLabel('2026-12-08 21:00:00', '2026-12-08 23:00:00', false, ZONE)).toBe('Di 08.12., 22:00–24:00')
+    expect(periodLabel('2026-12-08 21:00:00', '2026-12-09 01:00:00', false, ZONE)).toBe('Di 08.12. 22:00 – Mi 09.12. 02:00')
+    expect(periodLabel('2026-12-08 00:00:00', '2026-12-09 00:00:00', true, ZONE)).toBe('Di 08.12., ganztägig')
+    expect(periodLabel('2026-12-08 00:00:00', '2026-12-11 00:00:00', true, ZONE)).toBe('Di 08.12. – Do 10.12., ganztägig')
   })
 })
 

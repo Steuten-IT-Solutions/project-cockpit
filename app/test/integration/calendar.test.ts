@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createPool, type Pool } from 'mysql2/promise'
 import { CalendarSync } from '../../server/lib/calendar/sync'
-import { readCalendar, toEvents } from '../../server/lib/calendar/view'
+import { readCalendar, readEvent, toDetail, toEvents } from '../../server/lib/calendar/view'
 import { Crypto, deriveAppKey } from '../../server/lib/crypto'
 import { MicrosoftGraph } from '../../server/lib/graph/microsoft'
 import { CLIENT, type FakeMicrosoft, fakeMicrosoft, OBJECT, TENANT } from '../fakes/microsoft'
@@ -59,14 +59,14 @@ describe('Calendar sync', () => {
     await sync.setEnabled(me, true, NOW_SQL)
     await sync.addSource(me, 'Privat', ICS_URL, NOW_SQL)
     ics.body = calendar(
-      ['UID:a', 'DTSTART:20261208T080000Z', 'DTEND:20261208T090000Z', 'SUMMARY:Zahnarzt'],
+      ['UID:a', 'DTSTART:20261208T080000Z', 'DTEND:20261208T090000Z', 'SUMMARY:Zahnarzt', 'DESCRIPTION:Karte mitnehmen'],
       ['UID:b', 'DTSTART:20261209T080000Z', 'DTEND:20261209T090000Z', 'SUMMARY:Sport'],
       ['UID:c', 'DTSTART:20261210T080000Z', 'DTEND:20261210T090000Z', 'TRANSP:TRANSPARENT'],
     )
     expect(await sync.run()).toEqual({ created: 2, moved: 0, removed: 0, failed: [], more: false })
     expect(blockers()).toEqual(['Blocker: Privat 2026-12-08T08:00:00-09:00:00 busy private', 'Blocker: Privat 2026-12-09T08:00:00-09:00:00 busy private'])
-    // No title of the private calendar reaches Microsoft.
-    expect(JSON.stringify([...fake.events.values()])).not.toMatch(/Zahnarzt|Sport/)
+    // Title and description stand in the blocker's text only; the subject stays neutral.
+    expect([...fake.events.values()].map(e => e.body!.content.split('\n\n—')[0]).sort()).toEqual(['Termin: Sport', 'Termin: Zahnarzt\n\nKarte mitnehmen'])
     const [stored] = await pool.query('SELECT url FROM calendar_sources') as unknown as [{ url: string }[]]
     expect(stored[0]!.url).not.toContain('calendar.example')
     const settings = await sync.settings(me)
@@ -83,6 +83,17 @@ describe('Calendar sync', () => {
     expect(await sync.run()).toEqual({ created: 1, moved: 1, removed: 1, failed: [], more: false })
     expect(blockers()).toEqual(['Blocker: Privat 2026-12-08T12:00:00-13:00:00 busy private', 'Blocker: Privat 2026-12-11T08:00:00-10:00:00 busy private'])
     expect(await sync.run()).toEqual({ created: 0, moved: 0, removed: 0, failed: [], more: false })
+  })
+
+  it('updates the blocker text when only the title changes', async () => {
+    ics.body = calendar(
+      ['UID:a', 'DTSTART:20261208T120000Z', 'DTEND:20261208T130000Z', 'SUMMARY:Zahnarzt'],
+      ['UID:d', 'DTSTART:20261211T080000Z', 'DTEND:20261211T100000Z'],
+    )
+    expect(await sync.run()).toMatchObject({ created: 0, moved: 1, removed: 0 })
+    expect([...fake.events.values()].map(e => e.body!.content.split('\n')[0]).sort()).toEqual(['Termin: Zahnarzt', 'Vom Cockpit eingetragen, weil im Kalender „Privat“ ein Termin steht. Änderungen hier werden beim nächsten Abgleich überschrieben.'])
+    ics.body = calendar(['UID:a', 'DTSTART:20261208T120000Z', 'DTEND:20261208T130000Z'], ['UID:d', 'DTSTART:20261211T080000Z', 'DTEND:20261211T100000Z'])
+    await sync.run()
   })
 
   it('makes a blocker deleted by hand again', async () => {
@@ -104,6 +115,9 @@ describe('Calendar sync', () => {
       ['2026-12-08 14:00:00', 'Blocker: Privat', 'Privat'],
       ['2026-12-11 08:00:00', 'Blocker: Privat', 'Privat'],
     ])
+    const card = toDetail(await readEvent(client, mailbox!, events[0]!.id), blockers)
+    expect(card).toMatchObject({ title: 'Blocker: Privat', blockerOf: 'Privat', start: '2026-12-08 14:00:00' })
+    expect(card.notes).toMatch(/^Vom Cockpit eingetragen/)
   })
 
   it('keeps the blockers when the address stops working', async () => {
