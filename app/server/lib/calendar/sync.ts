@@ -111,6 +111,25 @@ export function contentHash(name: string, busy: BusyTime): string {
   return createHash('sha256').update(`${subject}\n${body}`).digest('hex')
 }
 
+/**
+ * Second key of a hidden single appointment: its time. Some calendars (e.g. ones published by
+ * Exchange with "busy" only) can give an appointment a new UID on every download, so its key
+ * changes and the hidden appointment would come back; the time stays the same.
+ */
+export function slotKey(start: number, end: number): string {
+  return createHash('sha256').update(`slot\n${start}\n${end}`).digest('hex')
+}
+
+/** Kinds of rows in calendar_hidden (column whole_series). */
+const HIDDEN_ONE = 0
+const HIDDEN_SERIES = 1
+const HIDDEN_SLOT = 2
+
+/** Whether an appointment was removed by hand (by its key, its series or its time). */
+export function isHidden(skip: Set<string>, b: BusyTime): boolean {
+  return skip.has(b.key) || (b.series !== null && skip.has(b.series)) || (b.series === null && skip.has(slotKey(b.start, b.end)))
+}
+
 /** The calendar address of a feed token. */
 export function feedUrl(origin: string, token: string): string {
   return `${origin}/api/calendar-feed/${token}.ics`
@@ -171,7 +190,7 @@ export class CalendarSync {
     const sources = await rows<{ id: number, name: string, url: string, enabled: number, lastSyncAt: string | null, lastError: string | null, lastCount: number | null, blockers: number, hidden: number }>(this.pool,
       `SELECT s.id, s.name, s.url, s.enabled, s.last_sync_at AS lastSyncAt, s.last_error AS lastError, s.last_count AS lastCount,
         (SELECT COUNT(*) FROM calendar_blockers b WHERE b.source_id = s.id AND b.end_at > ?) AS blockers,
-        (SELECT COUNT(*) FROM calendar_hidden h WHERE h.source_id = s.id) AS hidden
+        (SELECT COUNT(*) FROM calendar_hidden h WHERE h.source_id = s.id AND h.whole_series <> ${HIDDEN_SLOT}) AS hidden
        FROM calendar_sources s WHERE s.user_id = ? ORDER BY s.name, s.id`, [now, userId])
     const token = await this.feedToken(userId)
     return {
@@ -269,7 +288,6 @@ export class CalendarSync {
       'SELECT id, user_id AS userId, name, url, enabled FROM calendar_sources ORDER BY id')
     // Hidden single appointments that are over are no longer needed.
     await exec(this.pool, 'DELETE FROM calendar_hidden WHERE end_at IS NOT NULL AND end_at <= ?', [sqlTime(now)])
-    const hidden = await this.hidden()
     const blockers = await this.blockers()
     const bySource = new Map<number, Blocker[]>()
     for (const b of blockers) bySource.set(b.sourceId, [...(bySource.get(b.sourceId) ?? []), b])
@@ -299,10 +317,11 @@ export class CalendarSync {
             let desired: Wanted[] = []
             if (on && source.enabled) {
               try {
+                const busy = await this.read(this.crypto.decrypt(source.url), now)
                 // Appointments the user removed by hand (alone or with their series) get no blocker.
-                const skip = hidden.get(source.id) ?? new Set<string>()
-                desired = (await this.read(this.crypto.decrypt(source.url), now))
-                  .filter(b => !skip.has(b.key) && (b.series === null || !skip.has(b.series)))
+                // Read again after the download, so one removed while this sync runs stays away too.
+                const skip = await this.hidden(source.id)
+                desired = busy.filter(b => !isHidden(skip, b))
                   .map(b => ({ ...b, hash: contentHash(source.name, b) }))
               }
               catch (e) {
@@ -354,12 +373,10 @@ export class CalendarSync {
     return ids
   }
 
-  /** Hidden keys per calendar. */
-  private async hidden(): Promise<Map<number, Set<string>>> {
-    const list = await rows<{ sourceId: number, key: string }>(this.pool, 'SELECT source_id AS sourceId, ignore_key AS `key` FROM calendar_hidden')
-    const map = new Map<number, Set<string>>()
-    for (const h of list) map.set(h.sourceId, (map.get(h.sourceId) ?? new Set()).add(h.key))
-    return map
+  /** Keys of the appointments removed by hand in one calendar. */
+  private async hidden(sourceId: number): Promise<Set<string>> {
+    const list = await rows<{ key: string }>(this.pool, 'SELECT ignore_key AS `key` FROM calendar_hidden WHERE source_id = ?', [sourceId])
+    return new Set(list.map(h => h.key))
   }
 
   /** Blockers made before the series key was stored learn it (database only, nothing at Microsoft). */
@@ -381,13 +398,21 @@ export class CalendarSync {
    * @returns 'unknown' if it is not one of the user's blockers, 'no-series' if it stands for a single appointment
    */
   async hide(userId: number, eventId: string, wholeSeries: boolean): Promise<'hidden' | 'unknown' | 'no-series'> {
-    const blocker = await one<{ id: number, sourceId: number, key: string, series: string | null, mailbox: string, endAt: string }>(this.pool,
-      `SELECT b.id, b.source_id AS sourceId, b.uid_key AS \`key\`, b.series_key AS series, b.mailbox, b.end_at AS endAt
+    const blocker = await one<{ id: number, sourceId: number, key: string, series: string | null, mailbox: string, startAt: string, endAt: string }>(this.pool,
+      `SELECT b.id, b.source_id AS sourceId, b.uid_key AS \`key\`, b.series_key AS series, b.mailbox, b.start_at AS startAt, b.end_at AS endAt
        FROM calendar_blockers b JOIN calendar_sources s ON s.id = b.source_id WHERE s.user_id = ? AND b.event_id = ?`, [userId, eventId])
     if (blocker === null) return 'unknown'
     if (wholeSeries && blocker.series === null) return 'no-series'
-    await exec(this.pool, 'INSERT IGNORE INTO calendar_hidden (source_id, ignore_key, whole_series, end_at, created_at) VALUES (?, ?, ?, ?, ?)',
-      [blocker.sourceId, wholeSeries ? blocker.series : blocker.key, wholeSeries ? 1 : 0, wholeSeries ? null : blocker.endAt, sqlTime(this.clock())])
+    const created = sqlTime(this.clock())
+    const insert = 'INSERT IGNORE INTO calendar_hidden (source_id, ignore_key, whole_series, end_at, created_at) VALUES (?, ?, ?, ?, ?)'
+    if (wholeSeries) await exec(this.pool, insert, [blocker.sourceId, blocker.series, HIDDEN_SERIES, null, created])
+    else {
+      await exec(this.pool, insert, [blocker.sourceId, blocker.key, HIDDEN_ONE, blocker.endAt, created])
+      // A single appointment is also remembered by its time (see slotKey).
+      if (blocker.series === null) {
+        await exec(this.pool, insert, [blocker.sourceId, slotKey(fromSql(blocker.startAt), fromSql(blocker.endAt)), HIDDEN_SLOT, blocker.endAt, created])
+      }
+    }
     const client = await this.graph.client()
     if (client !== null) {
       await this.ignoreMissing(client.call('DELETE', `/users/${encodeURIComponent(blocker.mailbox)}/events/${encodeURIComponent(eventId)}`))
@@ -431,9 +456,13 @@ export class CalendarSync {
 
   /** Shows all hidden appointments of one of the user's calendars again (from the next sync on). */
   async unhide(userId: number, sourceId: number): Promise<number> {
+    // The time rows belong to a hidden appointment and are not counted on their own.
+    const counted = await one<{ n: number }>(this.pool,
+      `SELECT COUNT(*) AS n FROM calendar_hidden h JOIN calendar_sources s ON s.id = h.source_id WHERE s.user_id = ? AND h.source_id = ? AND h.whole_series = ${HIDDEN_SLOT}`, [userId, sourceId])
+    const slots = Number(counted?.n ?? 0)
     const result = await exec(this.pool,
       'DELETE h FROM calendar_hidden h JOIN calendar_sources s ON s.id = h.source_id WHERE s.user_id = ? AND h.source_id = ?', [userId, sourceId])
-    return result.affectedRows
+    return result.affectedRows - slots
   }
 
   private async blockers(): Promise<Blocker[]> {

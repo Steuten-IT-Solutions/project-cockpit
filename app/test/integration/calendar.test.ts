@@ -203,6 +203,21 @@ describe('Calendar sync', () => {
     expect((await sync.settings(me)).sources[0]!.hidden).toBe(0)
   })
 
+  it('keeps a removed blocker away when the calendar gives its appointment a new UID', async () => {
+    // Exchange calendars published with "busy" only can do this on every download.
+    ics.body = calendar(['UID:first', 'DTSTART:20261208T140000Z', 'DTEND:20261208T150000Z'])
+    await sync.run()
+    const [id] = [...(await sync.viewContext(me)).blockers.keys()]
+    expect(await sync.hide(me, id!, false)).toBe('hidden')
+    ics.body = calendar(['UID:second', 'DTSTART:20261208T140000Z', 'DTEND:20261208T150000Z'], ['UID:other', 'DTSTART:20261208T160000Z', 'DTEND:20261208T170000Z'])
+    expect(await sync.run()).toMatchObject({ created: 1, removed: 0 })
+    expect(blockers()).toEqual(['Blocker: Privat 2026-12-08T16:00:00-17:00:00 busy private'])
+    const source = (await sync.settings(me)).sources[0]!
+    expect(source.hidden).toBe(1)
+    expect(await sync.unhide(me, source.id)).toBe(1)
+    expect(await sync.run()).toMatchObject({ created: 1 })
+  })
+
   it('removes the blockers of a deleted calendar and when switched off', async () => {
     ics.body = calendar(['UID:a', 'DTSTART:20261208T140000Z', 'DTEND:20261208T150000Z'])
     const second = await sync.addSource(me, 'Zweiter', ICS_URL, NOW_SQL)
