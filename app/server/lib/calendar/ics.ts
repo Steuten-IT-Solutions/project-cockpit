@@ -13,6 +13,8 @@ import ICAL from 'ical.js'
 export interface BusyTime {
   /** Stable for the same appointment (and occurrence) across reads, so a blocker can be moved instead of replaced. */
   key: string
+  /** Same for all appointments of one series (null for a single appointment), so a whole series can be hidden. */
+  series: string | null
   /** Milliseconds since the epoch (UTC). */
   start: number
   end: number
@@ -75,7 +77,8 @@ export function busyTimes(text: string, from: number, to: number, zone: string):
     const end = toMillis(endDate, tzid(item.component, item.component.hasProperty('dtend') ? 'dtend' : 'dtstart'), zone)
     if (!(end > start) || end <= from || start >= to) return
     const key = createHash('sha256').update(occurrence === null ? uid : `${uid}\n${occurrence}`).digest('hex')
-    if (!found.has(key)) found.set(key, { key, start, end, title: clean(item.summary, MAX_TITLE), description: clean(item.description, MAX_DESCRIPTION) })
+    const series = occurrence === null ? null : createHash('sha256').update(`series\n${uid}`).digest('hex')
+    if (!found.has(key)) found.set(key, { key, series, start, end, title: clean(item.summary, MAX_TITLE), description: clean(item.description, MAX_DESCRIPTION) })
   }
 
   for (const [uid, event] of masters) {

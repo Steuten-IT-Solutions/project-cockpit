@@ -46,6 +46,10 @@ async function saveSource() {
     await refresh()
   }
 }
+/** Forgets the blockers removed by hand for one calendar; the next sync makes them again. */
+async function unhide(source: CalendarSourceInfo) {
+  if (await run(`unhide-${source.id}`, () => cockpitSend('POST', `/api/calendar/sources/${source.id}/unhide`)) !== null) await refresh()
+}
 async function removeSource() {
   if (editId.value === null) return
   if (await run('source-delete', () => cockpitSend('DELETE', `/api/calendar/sources/${editId.value}`)) !== null) {
@@ -112,6 +116,12 @@ async function removeSource() {
               <template v-else>
                 noch nicht abgeglichen
               </template>
+            </p>
+            <p v-if="s.hidden > 0" class="flex flex-wrap items-center gap-2 text-xs text-muted">
+              {{ s.hidden === 1 ? '1 Termin bzw. Serie von dir entfernt' : `${s.hidden} Termine bzw. Serien von dir entfernt` }}
+              <UButton size="xs" color="neutral" variant="link" class="p-0" :loading="busy === `unhide-${s.id}`" @click="unhide(s)">
+                Wieder anzeigen
+              </UButton>
             </p>
           </div>
           <div class="flex items-center gap-2">

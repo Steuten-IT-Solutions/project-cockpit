@@ -150,6 +150,32 @@ describe('Calendar sync', () => {
     expect(fake.events.size).toBe(2)
   })
 
+  it('does not make blockers again that the user removed by hand, alone or with their series', async () => {
+    const single = ['UID:a', 'DTSTART:20261208T140000Z', 'DTEND:20261208T150000Z']
+    ics.body = calendar(single, ['UID:w', 'DTSTART:20261209T080000Z', 'DTEND:20261209T090000Z', 'RRULE:FREQ=DAILY;COUNT=3'])
+    await sync.run()
+    expect(fake.events.size).toBe(4)
+    const { blockers: own, series } = await sync.viewContext(me)
+    const alone = [...own.keys()].find(id => !series.has(id))!
+    const ofSeries = [...series][0]!
+    expect(series.size).toBe(3)
+    expect(await sync.hide(me, alone, true)).toBe('no-series')
+    expect(await sync.hide(me, 'not-a-blocker', false)).toBe('unknown')
+    expect(await sync.hide(me, alone, false)).toBe('hidden')
+    expect(fake.events.size).toBe(3)
+    expect(await sync.run()).toMatchObject({ created: 0, removed: 0 })
+    // The whole series: the clicked one goes at once, the others with the next sync.
+    expect(await sync.hide(me, ofSeries, true)).toBe('hidden')
+    expect(await sync.run()).toMatchObject({ created: 0, removed: 2 })
+    expect(fake.events.size).toBe(0)
+    const source = (await sync.settings(me)).sources[0]!
+    expect(source.hidden).toBe(2)
+    expect(await sync.unhide(me, source.id)).toBe(2)
+    ics.body = calendar(single)
+    expect(await sync.run()).toMatchObject({ created: 1 })
+    expect((await sync.settings(me)).sources[0]!.hidden).toBe(0)
+  })
+
   it('removes the blockers of a deleted calendar and when switched off', async () => {
     ics.body = calendar(['UID:a', 'DTSTART:20261208T140000Z', 'DTEND:20261208T150000Z'])
     const second = await sync.addSource(me, 'Zweiter', ICS_URL, NOW_SQL)

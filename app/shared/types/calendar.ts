@@ -12,6 +12,8 @@ export interface CalendarSourceInfo {
   lastCount: number | null
   /** Blockers the cockpit currently keeps for this calendar (not yet over). */
   blockers: number
+  /** Appointments (or series) the user removed by hand; the sync makes no blocker for them. */
+  hidden: number
 }
 
 export interface CalendarSettings {
@@ -54,6 +56,8 @@ export interface CalendarEventDetail extends CalendarEvent {
   occurrence: boolean
   /** The series it belongs to (to delete the whole series), or null. */
   seriesId: string | null
+  /** A blocker for an appointment of a series: it can be removed with the whole series. */
+  blockerSeries: boolean
 }
 
 /** One day of the view (local date), with its appointments and their local times. */
