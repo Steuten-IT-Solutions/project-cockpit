@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto'
 import type { GraphClient } from '../graph/client'
 import { MARKER } from './sync'
-import { bodyText, type GraphEventDetail } from './view'
+import { withFeedExcluded } from './edit'
+import { bodyText, FEED_EXCLUDED, type GraphEventDetail } from './view'
 
 // "Mein Kalender" → Kalender-Link: the user's own Microsoft 365 calendar as an iCalendar file
 // (RFC 5545) under a secret address, to subscribe to in another calendar (e.g. the private
 // Google calendar). The sync's blockers are left out (by the cockpit's list and by their marker): they stand for appointments of the other
-// calendars, which would otherwise show up twice there. Cancelled appointments are left out too.
+// calendars, which would otherwise show up twice there. Cancelled appointments are left out too,
+// and so are the ones the user marked with the category „Nicht im Kalender-Link“ (FEED_EXCLUDED).
 
 /** How far back and ahead the file reaches. */
 export const FEED_DAYS_BACK = 30
@@ -26,7 +28,7 @@ type FeedGraphEvent = GraphEventDetail & { sensitivity?: string | null, singleVa
 /** The appointments of a mailbox between two UTC times ('YYYY-MM-DDTHH:MM:SSZ'), text as plain text, times in UTC. */
 export async function readFeed(client: GraphClient, mailbox: string, from: string, to: string): Promise<FeedGraphEvent[]> {
   const events: FeedGraphEvent[] = []
-  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,body,sensitivity'
+  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,body,sensitivity,categories'
   // The marker the sync writes into each blocker comes along, so blockers are recognised even
   // without the cockpit's own list of them: it forgets blockers that are over, but they stay in
   // Outlook, and the file reaches 30 days back.
@@ -82,6 +84,7 @@ export function toIcs(events: FeedGraphEvent[], blockers: Set<string>, name: str
     `X-WR-CALNAME:${escapeText(name)}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H']
   for (const e of events) {
     if (e.isCancelled === true || blockers.has(e.id) || (e.singleValueExtendedProperties ?? []).length > 0) continue
+    if ((e.categories ?? []).includes(FEED_EXCLUDED)) continue
     const uid = `${createHash('sha256').update(e.id).digest('hex').slice(0, 32)}@cockpit.steuten-it-solutions.de`
     lines.push('BEGIN:VEVENT', `UID:${uid}`, `DTSTAMP:${stamp}`)
     if (e.isAllDay === true) lines.push(`DTSTART;VALUE=DATE:${dateStamp(e.start.dateTime)}`, `DTEND;VALUE=DATE:${dateStamp(e.end.dateTime)}`)
@@ -99,4 +102,30 @@ export function toIcs(events: FeedGraphEvent[], blockers: Set<string>, name: str
   }
   lines.push('END:VCALENDAR')
   return `${lines.map(fold).join('\r\n')}\r\n`
+}
+
+/**
+ * Sets or takes away "Nicht im Kalender-Link" (the category FEED_EXCLUDED) on an appointment, for
+ * a series on the series itself: its appointments take the category from it. Changed
+ * appointments of the series (exceptions, e.g. the one just edited) keep their own categories in
+ * Outlook, so they are changed one by one, as far ahead as the calendar address reaches.
+ */
+export async function setFeedExcluded(client: GraphClient, mailbox: string, id: string, isSeries: boolean, excluded: boolean, now: number = Date.now()): Promise<void> {
+  const events = `/users/${encodeURIComponent(mailbox)}/events`
+  const set = async (eventId: string, categories: string[] | null | undefined) => {
+    if ((categories ?? []).includes(FEED_EXCLUDED) === excluded) return
+    await client.call('PATCH', `${events}/${encodeURIComponent(eventId)}`, { json: { categories: withFeedExcluded(categories ?? [], excluded) } })
+  }
+  const current = await client.json<{ categories?: string[] | null }>('GET', `${events}/${encodeURIComponent(id)}?$select=categories`)
+  await set(id, current.categories)
+  if (!isSeries) return
+  const from = new Date(now - FEED_DAYS_BACK * 86400_000).toISOString().slice(0, 19)
+  const to = new Date(now + FEED_DAYS_AHEAD * 86400_000).toISOString().slice(0, 19)
+  let path: string | null = `${events}/${encodeURIComponent(id)}/instances?startDateTime=${from}Z&endDateTime=${to}Z&$select=id,type,categories&$top=200`
+  for (let page = 0; path !== null && page < 10; page++) {
+    const data: { 'value': { id: string, type?: string, categories?: string[] | null }[], '@odata.nextLink'?: string } = await client.json('GET', path)
+    for (const e of data.value) if (e.type === 'exception') await set(e.id, e.categories)
+    const next = data['@odata.nextLink']
+    path = next === undefined ? null : next.slice(next.indexOf('/v1.0/') + 5)
+  }
 }

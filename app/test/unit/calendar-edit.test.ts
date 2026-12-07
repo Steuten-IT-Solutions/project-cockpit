@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createFields, EventInputError, parseAttendees, parseEventInput, toGraph, windowsZone } from '../../server/lib/calendar/edit'
+import { createFields, EventInputError, parseAttendees, parseEventInput, toGraph, windowsZone, withFeedExcluded } from '../../server/lib/calendar/edit'
 import { toDetail } from '../../server/lib/calendar/view'
 
 const ZONE = 'Europe/Berlin'
@@ -94,5 +94,17 @@ describe('who may change an appointment', () => {
     expect(toDetail({ ...base, type: 'singleInstance', seriesMasterId: 'm' }, new Map()).seriesId).toBeNull()
     expect(toDetail({ ...base, isOrganizer: false }, new Map()).editable).toBe(false)
     expect(toDetail({ ...base, isOrganizer: true }, new Map([['x', 'Privat']])).editable).toBe(false)
+  })
+
+  it('keeps an appointment out of the calendar address by its category, leaving other categories alone', () => {
+    expect(parseEventInput(form()).feedExcluded).toBeNull()
+    const input = parseEventInput(form({ feedExcluded: true }))
+    expect(createFields(input, ZONE).categories).toEqual(['Nicht im Kalender-Link'])
+    // A change only touches the category through withFeedExcluded (the other categories stay).
+    expect(toGraph(input, ZONE)).not.toHaveProperty('categories')
+    expect(createFields(parseEventInput(form({ feedExcluded: false })), ZONE)).not.toHaveProperty('categories')
+    expect(withFeedExcluded(['Rot'], true)).toEqual(['Rot', 'Nicht im Kalender-Link'])
+    expect(withFeedExcluded(['Nicht im Kalender-Link', 'Rot'], true)).toEqual(['Rot', 'Nicht im Kalender-Link'])
+    expect(withFeedExcluded(['Rot', 'Nicht im Kalender-Link'], false)).toEqual(['Rot'])
   })
 })

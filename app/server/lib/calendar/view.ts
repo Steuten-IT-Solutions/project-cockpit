@@ -22,6 +22,7 @@ export interface GraphEvent {
   showAs?: string | null
   location?: { displayName?: string | null } | null
   webLink?: string | null
+  categories?: string[] | null
 }
 
 /** One appointment with the fields of the card. */
@@ -36,6 +37,13 @@ export interface GraphEventDetail extends GraphEvent {
   /** For an appointment of a series: the id of the series itself. */
   seriesMasterId?: string | null
 }
+
+/**
+ * Outlook category that keeps an appointment out of the calendar address (feed), e.g. a
+ * "not bookable" series that should block Bookings but not show up in the private calendar.
+ * A category, because a series passes it on to all its appointments and it can also be set in Outlook.
+ */
+export const FEED_EXCLUDED = 'Nicht im Kalender-Link'
 
 /** Longest text shown on the card. */
 const MAX_NOTES = 20_000
@@ -118,13 +126,14 @@ export function toDetail(e: GraphEventDetail, blockers: Map<string, string>, blo
     editable: e.isOrganizer !== false && !blockers.has(e.id) && e.isCancelled !== true,
     occurrence: e.type === 'occurrence' || e.type === 'exception',
     blockerSeries: blockers.has(e.id) && blockerSeries.has(e.id),
+    feedExcluded: (e.categories ?? []).includes(FEED_EXCLUDED),
     seriesId: (e.type === 'occurrence' || e.type === 'exception') && typeof e.seriesMasterId === 'string' ? e.seriesMasterId : null,
   }
 }
 
 /** One appointment of a mailbox's calendar, with its text as plain text. Times in UTC. */
 export async function readEvent(client: GraphClient, mailbox: string, id: string): Promise<GraphEventDetail> {
-  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink,body,organizer,attendees,onlineMeeting,isOrganizer,type,seriesMasterId'
+  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink,body,organizer,attendees,onlineMeeting,isOrganizer,type,seriesMasterId,categories'
   return await client.json<GraphEventDetail>('GET', `/users/${encodeURIComponent(mailbox)}/events/${encodeURIComponent(id)}?$select=${select}`, undefined,
     { Prefer: 'outlook.body-content-type="text", outlook.timezone="UTC"' })
 }
