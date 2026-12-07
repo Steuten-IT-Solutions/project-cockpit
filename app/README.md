@@ -201,7 +201,10 @@ user's week; a click on an appointment opens its card (`GET /api/calendar/event?
 appointment's text, people and Teams link, with "In Outlook öffnen"). Own appointments can be
 added ("Neuer Termin", `POST /api/calendar/events`), changed and deleted (`PUT`/`DELETE
 /api/calendar/event?id=`, `server/lib/calendar/edit.ts`); blockers of the sync and other
-people's invitations are refused. Times go to Graph with the Windows zone name (W. Europe
+people's invitations are refused. A new appointment can invite attendees (Microsoft sends the
+invitations), be a Teams meeting (the cockpit says so when Microsoft returns no Teams link) and
+repeat daily, weekly on chosen days, monthly or yearly; from the card an appointment of a series
+can be deleted alone or with its whole series (`?series=1`). Times go to Graph with the Windows zone name (W. Europe
 Standard Time), and an unchanged text is not sent, so its formatting stays.
 
 **Invoices without e-invoice data.** When such a file is entered, the form is filled with

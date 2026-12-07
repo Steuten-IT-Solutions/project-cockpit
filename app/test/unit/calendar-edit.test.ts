@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EventInputError, parseEventInput, toGraph, windowsZone } from '../../server/lib/calendar/edit'
+import { createFields, EventInputError, parseAttendees, parseEventInput, toGraph, windowsZone } from '../../server/lib/calendar/edit'
 import { toDetail } from '../../server/lib/calendar/view'
 
 const ZONE = 'Europe/Berlin'
@@ -45,10 +45,53 @@ describe('appointment form', () => {
   })
 })
 
+describe('attendees, Teams and series', () => {
+  it('reads attendees, drops doubles and refuses wrong addresses', () => {
+    expect(parseAttendees('anna@x.de, Bob@y.com;bob@y.com\nc@z.org')).toEqual(['anna@x.de', 'bob@y.com', 'c@z.org'])
+    expect(parseAttendees(undefined)).toBeNull()
+    expect(parseAttendees('')).toEqual([])
+    expect(() => parseAttendees('anna@x.de, kaputt')).toThrow('Keine gültige E-Mail-Adresse: kaputt')
+  })
+
+  it('invites, makes a Teams meeting and sends the series only when creating', () => {
+    const input = parseEventInput(form({ attendees: 'anna@x.de', teams: true, repeat: 'weekly', repeatDays: ['tuesday', 'thursday', 'nonsense'], repeatEnd: 'count', repeatCount: 6 }))
+    const fields = createFields(input, ZONE)
+    expect(fields).toMatchObject({
+      attendees: [{ emailAddress: { address: 'anna@x.de' }, type: 'required' }],
+      isOnlineMeeting: true,
+      onlineMeetingProvider: 'teamsForBusiness',
+      recurrence: {
+        pattern: { type: 'weekly', interval: 1, daysOfWeek: ['tuesday', 'thursday'], firstDayOfWeek: 'monday' },
+        range: { type: 'numbered', startDate: '2026-12-08', numberOfOccurrences: 6, recurrenceTimeZone: 'W. Europe Standard Time' },
+      },
+    })
+    // A change keeps series and meeting as they are.
+    expect(toGraph(input, ZONE)).not.toHaveProperty('recurrence')
+    expect(toGraph(input, ZONE)).not.toHaveProperty('isOnlineMeeting')
+  })
+
+  it('builds monthly and yearly series on the start day, with or without end', () => {
+    const monthly = createFields(parseEventInput(form({ repeat: 'monthly', repeatInterval: 2, repeatEnd: 'date', repeatUntil: '2027-06-30' })), ZONE)
+    expect(monthly.recurrence).toMatchObject({ pattern: { type: 'absoluteMonthly', interval: 2, dayOfMonth: 8 }, range: { type: 'endDate', endDate: '2027-06-30' } })
+    const yearly = createFields(parseEventInput(form({ repeat: 'yearly' })), ZONE)
+    expect(yearly.recurrence).toMatchObject({ pattern: { type: 'absoluteYearly', dayOfMonth: 8, month: 12 }, range: { type: 'noEnd' } })
+    expect(createFields(parseEventInput(form()), ZONE)).not.toHaveProperty('recurrence')
+  })
+
+  it('refuses series that cannot be saved', () => {
+    expect(() => parseEventInput(form({ repeat: 'weekly', repeatDays: [] }))).toThrow('mindestens einen Wochentag')
+    expect(() => parseEventInput(form({ repeat: 'daily', repeatInterval: 0 }))).toThrow(EventInputError)
+    expect(() => parseEventInput(form({ repeat: 'daily', repeatEnd: 'date', repeatUntil: '2026-12-01' }))).toThrow('nach dem ersten Termin')
+    expect(() => parseEventInput(form({ repeat: 'daily', repeatEnd: 'count', repeatCount: 5000 }))).toThrow(EventInputError)
+    expect(() => parseEventInput(form({ repeat: 'hourly' }))).toThrow('Unbekannte Wiederholung')
+  })
+})
+
 describe('who may change an appointment', () => {
   const base = { id: 'x', subject: 'A', start: { dateTime: '2026-12-08T08:00:00', timeZone: 'UTC' }, end: { dateTime: '2026-12-08T09:00:00', timeZone: 'UTC' } }
   it('allows own appointments only, not blockers or invitations', () => {
-    expect(toDetail({ ...base, isOrganizer: true, type: 'occurrence' }, new Map())).toMatchObject({ editable: true, occurrence: true })
+    expect(toDetail({ ...base, isOrganizer: true, type: 'occurrence', seriesMasterId: 'm' }, new Map())).toMatchObject({ editable: true, occurrence: true, seriesId: 'm' })
+    expect(toDetail({ ...base, type: 'singleInstance', seriesMasterId: 'm' }, new Map()).seriesId).toBeNull()
     expect(toDetail({ ...base, isOrganizer: false }, new Map()).editable).toBe(false)
     expect(toDetail({ ...base, isOrganizer: true }, new Map([['x', 'Privat']])).editable).toBe(false)
   })

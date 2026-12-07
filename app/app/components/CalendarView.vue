@@ -21,6 +21,9 @@ function go(week: string | null) {
   navigateTo({ query: { ...route.query, week: week ?? undefined } }, { replace: true })
 }
 
+/** The company's public Microsoft Bookings page (same link as on the website), to look at or pass on. */
+const BOOKINGS_URL = 'https://bookings.cloud.microsoft/book/termine@SteutenITSolutions.onmicrosoft.com/'
+
 const { data, error, status, refresh } = await useFetch<{ mailbox: string, days: CalendarDay[] }>('/api/calendar/events', {
   query: computed(() => ({ from: monday.value, days: 7 })),
 })
@@ -57,9 +60,27 @@ const card = computed<CalendarEvent | null>(() => detail.value ?? selected.value
 const { busy, run } = useAction()
 const formOpen = ref(false)
 const editId = ref<string | null>(null)
-const form = reactive({ title: '', allDay: false, startDate: '', startTime: '09:00', endDate: '', endTime: '10:00', location: '', notes: '', showAs: 'busy' })
-/** The text as loaded: only a changed text is sent, so formatting and Teams details of an untouched one stay. */
+const EMPTY = {
+  title: '', allDay: false, startDate: '', startTime: '09:00', endDate: '', endTime: '10:00', location: '', notes: '', showAs: 'busy', attendees: '', teams: false,
+  repeat: 'none', repeatInterval: 1, repeatDays: [] as string[], repeatEnd: 'never', repeatUntil: '', repeatCount: 10,
+}
+const form = reactive({ ...EMPTY, repeatDays: [] as string[] })
+/** Text and attendees as loaded: only what was changed is sent, so formatting and Teams details of an untouched text stay. */
 let loadedNotes = ''
+let loadedAttendees = ''
+const WEEKDAY_IDS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+const WEEKDAY_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
+/** Graph's weekday of a date ('monday' …). */
+const weekdayOf = (date: string) => WEEKDAY_IDS[(new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7]!
+const repeatItems = [
+  { label: 'Keine', value: 'none' }, { label: 'Täglich', value: 'daily' }, { label: 'Wöchentlich', value: 'weekly' },
+  { label: 'Monatlich (gleicher Tag)', value: 'monthly' }, { label: 'Jährlich', value: 'yearly' },
+]
+const repeatEndItems = [{ label: 'Ohne Ende', value: 'never' }, { label: 'Am Datum', value: 'date' }, { label: 'Nach Anzahl', value: 'count' }]
+const UNITS: Record<string, string> = { daily: 'Tag(e)', weekly: 'Woche(n)', monthly: 'Monat(e)', yearly: 'Jahr(e)' }
+function toggleDay(day: string) {
+  form.repeatDays = form.repeatDays.includes(day) ? form.repeatDays.filter(d => d !== day) : [...form.repeatDays, day]
+}
 const showAsItems = [
   { label: 'Gebucht', value: 'busy' }, { label: 'Mit Vorbehalt', value: 'tentative' }, { label: 'Frei', value: 'free' },
   { label: 'Abwesend', value: 'oof' }, { label: 'Woanders tätig', value: 'workingElsewhere' },
@@ -69,7 +90,8 @@ function openNew() {
   const date = todayDate.value >= monday.value && todayDate.value <= addDays(monday.value, 6) ? todayDate.value : monday.value
   editId.value = null
   loadedNotes = ''
-  Object.assign(form, { title: '', allDay: false, startDate: date, startTime: '09:00', endDate: date, endTime: '10:00', location: '', notes: '', showAs: 'busy' })
+  loadedAttendees = ''
+  Object.assign(form, { ...EMPTY, startDate: date, endDate: date, repeatDays: [weekdayOf(date)], repeatUntil: addDays(date, 90) })
   formOpen.value = true
 }
 function openEdit() {
@@ -79,7 +101,8 @@ function openEdit() {
   const [endDate, endTime] = e.allDay ? [addDays(e.end.slice(0, 10), -1), '10:00'] : localParts(e.end, timezone.value)
   editId.value = e.id
   loadedNotes = e.notes ?? ''
-  Object.assign(form, { title: e.title === '(ohne Titel)' ? '' : e.title, allDay: e.allDay, startDate, startTime, endDate, endTime, location: e.location ?? '', notes: loadedNotes, showAs: e.showAs })
+  loadedAttendees = e.attendees.flatMap(a => a.address ? [a.address] : []).join(', ')
+  Object.assign(form, { ...EMPTY, title: e.title === '(ohne Titel)' ? '' : e.title, allDay: e.allDay, startDate, startTime, endDate, endTime, location: e.location ?? '', notes: loadedNotes, showAs: e.showAs, attendees: loadedAttendees, repeatDays: [] })
   cardOpen.value = false
   formOpen.value = true
 }
@@ -87,12 +110,19 @@ function openEdit() {
 function setStartDate(value: string) {
   const old = form.startDate
   form.startDate = value
+  // A weekly series on the old weekday only follows the start to its new weekday.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(old) && /^\d{4}-\d{2}-\d{2}$/.test(value) && form.repeatDays.length === 1 && form.repeatDays[0] === weekdayOf(old)) form.repeatDays = [weekdayOf(value)]
   if (/^\d{4}-\d{2}-\d{2}$/.test(value) && /^\d{4}-\d{2}-\d{2}$/.test(old) && /^\d{4}-\d{2}-\d{2}$/.test(form.endDate)) {
     form.endDate = addDays(form.endDate, Math.round((Date.parse(`${value}T12:00:00Z`) - Date.parse(`${old}T12:00:00Z`)) / 86400_000))
   }
 }
 async function save() {
-  const payload: Record<string, unknown> = { ...form, notes: editId.value !== null && form.notes.trim() === loadedNotes.trim() ? undefined : form.notes }
+  const editing = editId.value !== null
+  const payload: Record<string, unknown> = {
+    ...form,
+    notes: editing && form.notes.trim() === loadedNotes.trim() ? undefined : form.notes,
+    attendees: editing && form.attendees.trim() === loadedAttendees ? undefined : form.attendees,
+  }
   const result = editId.value === null
     ? await run('event', () => cockpitSend('POST', '/api/calendar/events', payload))
     : await run('event', () => cockpitSend('PUT', `/api/calendar/event?id=${encodeURIComponent(editId.value!)}`, payload))
@@ -101,18 +131,20 @@ async function save() {
     await refresh()
   }
 }
-const confirmDelete = ref(false)
+/** Which delete button was pressed once and now asks "Wirklich …?". */
+const confirmDelete = ref<'one' | 'series' | null>(null)
 watch(cardOpen, () => {
-  confirmDelete.value = false
+  confirmDelete.value = null
 })
-async function removeEvent() {
+async function removeEvent(what: 'one' | 'series') {
   const e = detail.value
   if (e === null) return
-  if (!confirmDelete.value) {
-    confirmDelete.value = true
+  if (confirmDelete.value !== what) {
+    confirmDelete.value = what
     return
   }
-  if (await run('event-delete', () => cockpitSend('DELETE', `/api/calendar/event?id=${encodeURIComponent(e.id)}`)) !== null) {
+  const url = `/api/calendar/event?id=${encodeURIComponent(e.id)}${what === 'series' ? '&series=1' : ''}`
+  if (await run(`event-delete-${what}`, () => cockpitSend('DELETE', url)) !== null) {
     cardOpen.value = false
     await refresh()
   }
@@ -152,6 +184,9 @@ function times(e: CalendarDay['events'][number]): string {
         </UButton>
         <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-chevron-right" aria-label="Nächste Woche" @click="go(addDays(monday, 7))" />
         <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-refresh-cw" aria-label="Neu laden" :loading="status === 'pending'" @click="refresh()" />
+        <UButton :to="BOOKINGS_URL" target="_blank" rel="noopener noreferrer" color="neutral" variant="outline" size="sm" icon="i-lucide-calendar-check">
+          Buchungsseite
+        </UButton>
         <UButton size="sm" icon="i-lucide-plus" @click="openNew">
           Neuer Termin
         </UButton>
@@ -241,7 +276,7 @@ function times(e: CalendarDay['events'][number]): string {
             Änderungen und Löschen gehen an die Teilnehmer (als Aktualisierung bzw. Absage).
           </p>
           <p v-if="detail?.editable && detail.occurrence" class="text-xs text-muted">
-            Teil einer Serie: Änderungen und Löschen gelten nur für diesen einen Termin.
+            Teil einer Serie: „Bearbeiten“ ändert nur diesen einen Termin. Die ganze Serie kannst du hier löschen; ändern in Outlook.
           </p>
           <p v-if="detail && !detail.editable && detail.blockerOf" class="text-xs text-muted">
             Blocker trägt der Kalender-Abgleich ein. Ändere den Termin in deinem anderen Kalender.
@@ -258,9 +293,14 @@ function times(e: CalendarDay['events'][number]): string {
       </template>
       <template #footer>
         <div class="flex w-full flex-wrap justify-end gap-2">
-          <UButton v-if="detail?.editable" color="error" :variant="confirmDelete ? 'solid' : 'outline'" icon="i-lucide-trash-2" class="me-auto" :loading="busy === 'event-delete'" @click="removeEvent">
-            {{ confirmDelete ? 'Wirklich löschen?' : 'Löschen' }}
-          </UButton>
+          <div v-if="detail?.editable" class="me-auto flex flex-wrap gap-2">
+            <UButton color="error" :variant="confirmDelete === 'one' ? 'solid' : 'outline'" icon="i-lucide-trash-2" :loading="busy === 'event-delete-one'" @click="removeEvent('one')">
+              {{ confirmDelete === 'one' ? 'Wirklich löschen?' : detail.seriesId ? 'Diesen löschen' : 'Löschen' }}
+            </UButton>
+            <UButton v-if="detail.seriesId" color="error" :variant="confirmDelete === 'series' ? 'solid' : 'outline'" icon="i-lucide-trash-2" :loading="busy === 'event-delete-series'" @click="removeEvent('series')">
+              {{ confirmDelete === 'series' ? 'Ganze Serie wirklich löschen?' : 'Ganze Serie löschen' }}
+            </UButton>
+          </div>
           <UButton v-if="detail?.editable" color="neutral" variant="outline" icon="i-lucide-pencil" @click="openEdit">
             Bearbeiten
           </UButton>
@@ -298,6 +338,44 @@ function times(e: CalendarDay['events'][number]): string {
           <UFormField label="Ort">
             <UInput v-model="form.location" :maxlength="255" class="w-full" />
           </UFormField>
+          <UFormField label="Teilnehmer" help="E-Mail-Adressen, mit Komma getrennt. Microsoft schickt ihnen die Einladung (bzw. beim Ändern eine Aktualisierung).">
+            <UTextarea v-model="form.attendees" :rows="1" autoresize placeholder="name@beispiel.de, …" class="w-full" />
+          </UFormField>
+          <template v-if="editId === null">
+            <USwitch v-model="form.teams" label="Teams-Besprechung" />
+            <UFormField label="Wiederholung">
+              <USelect v-model="form.repeat" :items="repeatItems" class="w-full" />
+            </UFormField>
+            <div v-if="form.repeat !== 'none'" class="space-y-3 rounded-md border border-default p-3">
+              <UFormField :label="`Alle … ${UNITS[form.repeat]}`">
+                <UInput v-model.number="form.repeatInterval" type="number" :min="1" :max="99" class="w-24" />
+              </UFormField>
+              <div v-if="form.repeat === 'weekly'" class="flex flex-wrap gap-1" role="group" aria-label="Wochentage">
+                <UButton
+                  v-for="(day, i) in WEEKDAY_IDS"
+                  :key="day"
+                  size="xs"
+                  :variant="form.repeatDays.includes(day) ? 'solid' : 'outline'"
+                  :color="form.repeatDays.includes(day) ? 'primary' : 'neutral'"
+                  :aria-pressed="form.repeatDays.includes(day)"
+                  @click="toggleDay(day)"
+                >
+                  {{ WEEKDAY_SHORT[i] }}
+                </UButton>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <UFormField label="Ende der Serie">
+                  <USelect v-model="form.repeatEnd" :items="repeatEndItems" class="w-full" />
+                </UFormField>
+                <UFormField v-if="form.repeatEnd === 'date'" label="Letzter Tag">
+                  <UInput v-model="form.repeatUntil" type="date" :min="form.startDate" class="w-full" />
+                </UFormField>
+                <UFormField v-if="form.repeatEnd === 'count'" label="Anzahl Termine">
+                  <UInput v-model.number="form.repeatCount" type="number" :min="1" :max="999" class="w-full" />
+                </UFormField>
+              </div>
+            </div>
+          </template>
           <UFormField label="Anzeigen als">
             <USelect v-model="form.showAs" :items="showAsItems" class="w-full" />
           </UFormField>

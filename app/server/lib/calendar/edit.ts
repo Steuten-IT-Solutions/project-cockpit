@@ -20,6 +20,28 @@ export interface EventInput {
   /** null: leave the appointment's text as it is (editing without touching it keeps formatting and Teams details). */
   notes: string | null
   showAs: ShowAs
+  /** E-mail addresses to invite; null: leave the attendees as they are. Microsoft sends the invitations. */
+  attendees: string[] | null
+  /** Make it a Teams meeting (only when creating). */
+  teams: boolean
+  /** Repetition (only when creating); null for a single appointment. */
+  repeat: Repeat | null
+}
+
+export const REPEAT_TYPES = ['daily', 'weekly', 'monthly', 'yearly'] as const
+export const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const
+export type Weekday = typeof WEEKDAYS[number]
+
+export interface Repeat {
+  type: typeof REPEAT_TYPES[number]
+  /** Every n days/weeks/months/years. */
+  interval: number
+  /** Weekly only: on these days (at least one). */
+  days: Weekday[]
+  /** Last date ('YYYY-MM-DD'), or null. */
+  until: string | null
+  /** Number of appointments, or null. Neither until nor count: no end. */
+  count: number | null
 }
 
 /** A form value that cannot be saved; the message is shown as it is. */
@@ -30,6 +52,10 @@ const MAX_LOCATION = 255
 const MAX_NOTES = 20_000
 /** Longer appointments are most likely a typo in the year. */
 const MAX_DAYS = 366
+const MAX_ATTENDEES = 50
+const MAX_OCCURRENCES = 999
+/** A plain check: something@domain.tld, no spaces or angle brackets. Microsoft checks the rest. */
+const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -64,7 +90,58 @@ export function parseEventInput(body: Record<string, unknown>): EventInput {
   if ((Date.parse(`${endDate}T12:00:00Z`) - Date.parse(`${startDate}T12:00:00Z`)) / 86400_000 > MAX_DAYS) {
     throw new EventInputError('Ein Termin darf höchstens ein Jahr dauern.')
   }
-  return { title, allDay, startDate, startTime, endDate, endTime, location, notes, showAs }
+  return { title, allDay, startDate, startTime, endDate, endTime, location, notes, showAs, attendees: parseAttendees(body.attendees), teams: body.teams === true, repeat: parseRepeat(body, startDate) }
+}
+
+/** Addresses separated by commas, semicolons, spaces or lines; null when not sent. */
+export function parseAttendees(value: unknown): string[] | null {
+  if (typeof value !== 'string') return null
+  const list = [...new Map(value.split(/[\s,;]+/).filter(a => a !== '').map(a => [a.toLowerCase(), a])).values()]
+  const wrong = list.filter(a => !EMAIL.test(a) || a.length > 254)
+  if (wrong.length > 0) throw new EventInputError(`Keine gültige E-Mail-Adresse: ${wrong.slice(0, 3).join(', ')}`)
+  if (list.length > MAX_ATTENDEES) throw new EventInputError(`Höchstens ${MAX_ATTENDEES} Teilnehmer.`)
+  return list
+}
+
+function parseRepeat(body: Record<string, unknown>, startDate: string): Repeat | null {
+  const type = typeof body.repeat === 'string' ? body.repeat : ''
+  if (type === '' || type === 'none') return null
+  if (!(REPEAT_TYPES as readonly string[]).includes(type)) throw new EventInputError('Unbekannte Wiederholung.')
+  const interval = Number(body.repeatInterval ?? 1)
+  if (!Number.isInteger(interval) || interval < 1 || interval > 99) throw new EventInputError('„Alle … “ muss eine Zahl von 1 bis 99 sein.')
+  let days: Weekday[] = []
+  if (type === 'weekly') {
+    days = Array.isArray(body.repeatDays) ? WEEKDAYS.filter(d => (body.repeatDays as unknown[]).includes(d)) : []
+    if (days.length === 0) throw new EventInputError('Bitte wähle mindestens einen Wochentag.')
+  }
+  let until: string | null = null
+  let count: number | null = null
+  if (body.repeatEnd === 'date') {
+    until = typeof body.repeatUntil === 'string' ? body.repeatUntil : ''
+    if (!validDate(until)) throw new EventInputError('Bitte gib ein gültiges Enddatum der Serie ein.')
+    if (until < startDate) throw new EventInputError('Die Serie muss nach dem ersten Termin enden.')
+  }
+  else if (body.repeatEnd === 'count') {
+    count = Number(body.repeatCount)
+    if (!Number.isInteger(count) || count < 1 || count > MAX_OCCURRENCES) throw new EventInputError(`Die Anzahl muss zwischen 1 und ${MAX_OCCURRENCES} liegen.`)
+  }
+  return { type: type as Repeat['type'], interval, days, until, count }
+}
+
+/** Graph's patternedRecurrence for a series starting on startDate. */
+export function recurrence(repeat: Repeat, startDate: string, zone: string): Record<string, unknown> {
+  const [, month, day] = startDate.split('-').map(Number) as [number, number, number]
+  const pattern: Record<string, unknown> = { interval: repeat.interval }
+  if (repeat.type === 'daily') pattern.type = 'daily'
+  if (repeat.type === 'weekly') Object.assign(pattern, { type: 'weekly', daysOfWeek: repeat.days, firstDayOfWeek: 'monday' })
+  if (repeat.type === 'monthly') Object.assign(pattern, { type: 'absoluteMonthly', dayOfMonth: day })
+  if (repeat.type === 'yearly') Object.assign(pattern, { type: 'absoluteYearly', dayOfMonth: day, month })
+  const range: Record<string, unknown> = repeat.until !== null
+    ? { type: 'endDate', startDate, endDate: repeat.until }
+    : repeat.count !== null ? { type: 'numbered', startDate, numberOfOccurrences: repeat.count } : { type: 'noEnd', startDate }
+  const windows = windowsZone(zone)
+  if (windows !== null) range.recurrenceTimeZone = windows
+  return { pattern, range }
 }
 
 /**
@@ -94,6 +171,7 @@ export function windowsZone(zone: string): string | null {
  * zone (in UTC they would appear shifted for anyone in another zone).
  */
 export function toGraph(input: EventInput, zone: string): Record<string, unknown> {
+  // Repetition and Teams only when creating (see createFields); a change keeps the series and the meeting as they are.
   const windows = windowsZone(zone)
   const at = (date: string, time: string) => {
     if (windows !== null) return { dateTime: `${date}T${time}:00`, timeZone: windows }
@@ -112,5 +190,14 @@ export function toGraph(input: EventInput, zone: string): Record<string, unknown
     showAs: input.showAs,
   }
   if (input.notes !== null) fields.body = { contentType: 'text', content: input.notes }
+  if (input.attendees !== null) fields.attendees = input.attendees.map(address => ({ emailAddress: { address }, type: 'required' }))
+  return fields
+}
+
+/** The Graph fields for a new appointment: the form plus repetition and Teams. */
+export function createFields(input: EventInput, zone: string): Record<string, unknown> {
+  const fields = toGraph(input, zone)
+  if (input.repeat !== null) fields.recurrence = recurrence(input.repeat, input.startDate, zone)
+  if (input.teams) Object.assign(fields, { isOnlineMeeting: true, onlineMeetingProvider: 'teamsForBusiness' })
   return fields
 }
