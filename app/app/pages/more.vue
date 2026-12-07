@@ -59,6 +59,10 @@ async function logout() {
           <span class="grid size-10 place-items-center rounded-lg bg-elevated text-muted"><UIcon :name="SETTINGS_ITEM.icon" class="size-5" /></span>
           {{ SETTINGS_ITEM.label }}
         </NuxtLink>
+        <NuxtLink to="/calendar" class="flex flex-col items-center gap-2 rounded-xl border border-default bg-elevated/40 px-1 py-3 text-center text-xs font-medium text-highlighted hover:border-primary/50">
+          <span class="grid size-10 place-items-center rounded-lg bg-elevated text-muted"><UIcon name="i-lucide-calendar-sync" class="size-5" /></span>
+          Mein Kalender
+        </NuxtLink>
         <NuxtLink to="/connections" class="flex flex-col items-center gap-2 rounded-xl border border-default bg-elevated/40 px-1 py-3 text-center text-xs font-medium text-highlighted hover:border-primary/50">
           <span class="grid size-10 place-items-center rounded-lg bg-elevated text-muted"><UIcon name="i-lucide-plug" class="size-5" /></span>
           Verbundene Apps

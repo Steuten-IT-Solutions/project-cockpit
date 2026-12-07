@@ -4,6 +4,7 @@ import type { Crypto } from '../crypto'
 import { exec, one, rows } from '../erp/sql'
 import { type GraphClient, GraphError } from '../graph/client'
 import { graphProblem, type MicrosoftGraph } from '../graph/microsoft'
+import { isActive } from '../auth'
 import { withLock } from '../lock'
 import { cut } from '../text'
 import { type BusyTime, busyTimes, IcsError } from './ics'
@@ -128,16 +129,19 @@ export class CalendarSync {
     private readonly clock: () => number = Date.now,
   ) {}
 
-  async settings(): Promise<CalendarSettings> {
-    const row = await one<{ mailbox: string | null, enabled: number }>(this.pool, 'SELECT mailbox, enabled FROM calendar_settings WHERE id = 1')
+  /** The user's own sync as shown on "Mein Kalender". */
+  async settings(userId: number): Promise<CalendarSettings> {
+    const row = await one<{ email: string | null, enabled: number | null, lastError: string | null }>(this.pool,
+      `SELECT u.email, c.enabled, c.last_error AS lastError FROM users u LEFT JOIN calendar_users c ON c.user_id = u.id WHERE u.id = ?`, [userId])
     const now = sqlTime(this.clock())
     const sources = await rows<{ id: number, name: string, url: string, enabled: number, lastSyncAt: string | null, lastError: string | null, lastCount: number | null, blockers: number }>(this.pool,
       `SELECT s.id, s.name, s.url, s.enabled, s.last_sync_at AS lastSyncAt, s.last_error AS lastError, s.last_count AS lastCount,
         (SELECT COUNT(*) FROM calendar_blockers b WHERE b.source_id = s.id AND b.end_at > ?) AS blockers
-       FROM calendar_sources s ORDER BY s.name, s.id`, [now])
+       FROM calendar_sources s WHERE s.user_id = ? ORDER BY s.name, s.id`, [now, userId])
     return {
-      mailbox: row?.mailbox ?? null,
+      mailbox: row?.email ?? null,
       enabled: Boolean(row?.enabled),
+      lastError: row?.lastError ?? null,
       sources: sources.map(s => ({
         id: s.id,
         name: s.name,
@@ -161,81 +165,103 @@ export class CalendarSync {
     }
   }
 
-  async saveSettings(mailbox: string | null, enabled: boolean, now: string): Promise<void> {
-    await exec(this.pool, `INSERT INTO calendar_settings (id, mailbox, enabled, updated_at) VALUES (1, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE mailbox = VALUES(mailbox), enabled = VALUES(enabled), updated_at = VALUES(updated_at)`, [mailbox, enabled ? 1 : 0, now])
+  async setEnabled(userId: number, enabled: boolean, now: string): Promise<void> {
+    await exec(this.pool, `INSERT INTO calendar_users (user_id, enabled, updated_at) VALUES (?, ?, ?)
+      ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), last_error = IF(VALUES(enabled) = 1, last_error, NULL), updated_at = VALUES(updated_at)`,
+    [userId, enabled ? 1 : 0, now])
   }
 
-  async addSource(name: string, url: string, now: string): Promise<number> {
-    const result = await exec(this.pool, 'INSERT INTO calendar_sources (name, url, enabled, created_at, updated_at) VALUES (?, ?, 1, ?, ?)',
-      [name, this.crypto.encrypt(url), now, now])
+  async addSource(userId: number, name: string, url: string, now: string): Promise<number> {
+    const result = await exec(this.pool, 'INSERT INTO calendar_sources (user_id, name, url, enabled, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)',
+      [userId, name, this.crypto.encrypt(url), now, now])
     return result.insertId
   }
 
-  /** Changes name and switch; a new address only when one is given (the old one is never shown). */
-  async updateSource(id: number, name: string, url: string | null, enabled: boolean, now: string): Promise<boolean> {
+  /** Changes name and switch of one of the user's calendars; a new address only when one is given (the old one is never shown). */
+  async updateSource(userId: number, id: number, name: string, url: string | null, enabled: boolean, now: string): Promise<boolean> {
     const result = url === null
-      ? await exec(this.pool, 'UPDATE calendar_sources SET name = ?, enabled = ?, updated_at = ? WHERE id = ?', [name, enabled ? 1 : 0, now, id])
-      : await exec(this.pool, 'UPDATE calendar_sources SET name = ?, url = ?, enabled = ?, last_error = NULL, updated_at = ? WHERE id = ?',
-          [name, this.crypto.encrypt(url), enabled ? 1 : 0, now, id])
+      ? await exec(this.pool, 'UPDATE calendar_sources SET name = ?, enabled = ?, updated_at = ? WHERE id = ? AND user_id = ?', [name, enabled ? 1 : 0, now, id, userId])
+      : await exec(this.pool, 'UPDATE calendar_sources SET name = ?, url = ?, enabled = ?, last_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?',
+          [name, this.crypto.encrypt(url), enabled ? 1 : 0, now, id, userId])
     return result.affectedRows > 0
   }
 
-  /** Forgets the calendar; its blockers are removed at Microsoft by the next sync (they then belong to no calendar). */
-  async deleteSource(id: number): Promise<boolean> {
-    return (await exec(this.pool, 'DELETE FROM calendar_sources WHERE id = ?', [id])).affectedRows > 0
+  /** Forgets one of the user's calendars; its blockers are removed at Microsoft by the next sync (they then belong to no calendar). */
+  async deleteSource(userId: number, id: number): Promise<boolean> {
+    return (await exec(this.pool, 'DELETE FROM calendar_sources WHERE id = ? AND user_id = ?', [id, userId])).affectedRows > 0
   }
 
-  /** One sync under its own lock; null if another one is running, 'off' if there was nothing to do. */
-  run(): Promise<SyncResult | 'off' | null> {
-    return withLock(this.pool, LOCK, () => this.sync())
+  /**
+   * One sync under its own lock: all users, or only one ("Jetzt abgleichen").
+   * null if another one is running, 'off' if there was nothing to do.
+   */
+  run(onlyUser: number | null = null): Promise<SyncResult | 'off' | null> {
+    return withLock(this.pool, LOCK, () => this.sync(onlyUser))
   }
 
-  private async sync(): Promise<SyncResult | 'off'> {
+  private async sync(onlyUser: number | null): Promise<SyncResult | 'off'> {
     const now = this.clock()
-    const settings = await one<{ mailbox: string | null, enabled: number }>(this.pool, 'SELECT mailbox, enabled FROM calendar_settings WHERE id = 1')
-    const enabled = Boolean(settings?.enabled) && settings?.mailbox != null
-    const pending = await one<{ n: number }>(this.pool, 'SELECT COUNT(*) AS n FROM calendar_blockers WHERE end_at > ?', [sqlTime(now)])
-    // Switched off and nothing left to clean up: nothing to do, not even a sign-in at Microsoft.
-    if (!enabled && Number(pending?.n ?? 0) === 0) {
+    // Every user with calendars; their blockers go into the calendar of their own address.
+    // A disabled user, one switched off or without an address gets no blockers (existing ones are removed).
+    const users = await rows<{ id: number, username: string, email: string | null, enabled: number | null, passwordHash: string, disabledAt: string | null }>(this.pool,
+      `SELECT u.id, u.username, u.email, c.enabled, u.password_hash AS passwordHash, u.disabled_at AS disabledAt
+       FROM users u LEFT JOIN calendar_users c ON c.user_id = u.id
+       WHERE (EXISTS (SELECT 1 FROM calendar_sources s WHERE s.user_id = u.id) OR c.user_id IS NOT NULL) ${onlyUser === null ? '' : 'AND u.id = ?'}
+       ORDER BY u.id`, onlyUser === null ? [] : [onlyUser])
+    const sources = await rows<{ id: number, userId: number, name: string, url: string, enabled: number }>(this.pool,
+      'SELECT id, user_id AS userId, name, url, enabled FROM calendar_sources ORDER BY id')
+    const blockers = await this.blockers()
+    const bySource = new Map<number, Blocker[]>()
+    for (const b of blockers) bySource.set(b.sourceId, [...(bySource.get(b.sourceId) ?? []), b])
+    const isOn = (u: typeof users[number]) => Boolean(u.enabled) && u.email !== null && u.email !== '' && isActive(u)
+    // Blockers of calendars deleted in the meantime (only cleaned up in a run for everyone).
+    const known = new Set(sources.map(s => s.id))
+    const orphans = onlyUser === null ? [...bySource.entries()].filter(([id, list]) => !known.has(id) && list.some(b => b.end > now)) : []
+    const work = users.filter(u => isOn(u) || sources.some(s => s.userId === u.id && (bySource.get(s.id) ?? []).some(b => b.end > now)))
+
+    if (work.length === 0 && orphans.length === 0) {
       await exec(this.pool, 'DELETE FROM calendar_blockers WHERE end_at <= ?', [sqlTime(now)])
       return 'off'
     }
     const client = await this.graph.client()
     if (client === null) throw new Error('Microsoft 365 ist nicht eingerichtet (ERP → Einstellungen → Microsoft 365).')
-    const mailbox = settings?.mailbox ?? ''
 
     const result: SyncResult = { created: 0, moved: 0, removed: 0, failed: [], more: false }
-    let budget = WRITES_PER_RUN
-    const sources = await rows<{ id: number, name: string, url: string, enabled: number }>(this.pool, 'SELECT id, name, url, enabled FROM calendar_sources ORDER BY id')
-    const blockers = await this.blockers()
-    const bySource = new Map<number, Blocker[]>()
-    for (const b of blockers) bySource.set(b.sourceId, [...(bySource.get(b.sourceId) ?? []), b])
-
+    const budget = { left: WRITES_PER_RUN }
     try {
-      const present = enabled ? await this.present(client, mailbox, now) : null
-      for (const source of sources) {
-        let desired: BusyTime[] = []
-        if (enabled && source.enabled) {
-          try {
-            desired = await this.read(this.crypto.decrypt(source.url), now)
+      for (const user of work) {
+        const on = isOn(user)
+        const mailbox = user.email ?? ''
+        // One user's problem with Microsoft (e.g. the mailbox not yet allowed for the app) does not stop the others.
+        try {
+          const present = on ? await this.present(client, mailbox, now) : null
+          for (const source of sources.filter(s => s.userId === user.id)) {
+            let desired: BusyTime[] = []
+            if (on && source.enabled) {
+              try {
+                desired = await this.read(this.crypto.decrypt(source.url), now)
+              }
+              catch (e) {
+                const reason = e instanceof IcsError || e instanceof ReadError ? e.message : `Kalender nicht lesbar: ${(e as Error).message}`
+                result.failed.push(`${source.name}: ${reason}`)
+                await exec(this.pool, 'UPDATE calendar_sources SET last_error = ? WHERE id = ?', [cut(reason, 500), source.id])
+                continue // keep its blockers as they are
+              }
+            }
+            await this.apply(client, source.name, source.id, plan(desired, bySource.get(source.id) ?? [], mailbox, now, present), mailbox, budget, result)
+            await exec(this.pool, 'UPDATE calendar_sources SET last_sync_at = ?, last_error = NULL, last_count = ? WHERE id = ?',
+              [sqlTime(now), on && source.enabled ? desired.length : null, source.id])
           }
-          catch (e) {
-            const reason = e instanceof IcsError || e instanceof ReadError ? e.message : `Kalender nicht lesbar: ${(e as Error).message}`
-            result.failed.push(`${source.name}: ${reason}`)
-            await exec(this.pool, 'UPDATE calendar_sources SET last_error = ? WHERE id = ?', [cut(reason, 500), source.id])
-            continue // keep its blockers as they are
-          }
+          await exec(this.pool, 'UPDATE calendar_users SET last_error = NULL WHERE user_id = ?', [user.id])
         }
-        budget = await this.apply(client, source.name, source.id, plan(desired, bySource.get(source.id) ?? [], mailbox, now, present), mailbox, budget, result)
-        await exec(this.pool, 'UPDATE calendar_sources SET last_sync_at = ?, last_error = NULL, last_count = ? WHERE id = ?',
-          [sqlTime(now), enabled && source.enabled ? desired.length : null, source.id])
+        catch (e) {
+          if (!(e instanceof GraphError)) throw e
+          const reason = graphProblem(e)
+          result.failed.push(`${user.username}: ${reason}`)
+          await exec(this.pool, 'UPDATE calendar_users SET last_error = ? WHERE user_id = ?', [cut(reason, 500), user.id])
+        }
       }
-      // Blockers of calendars deleted in the meantime.
-      const known = new Set(sources.map(s => s.id))
-      for (const [sourceId, list] of bySource) {
-        if (!known.has(sourceId)) budget = await this.apply(client, '', sourceId, plan([], list, mailbox, now), mailbox, budget, result)
-      }
+      for (const [sourceId, list] of orphans) await this.apply(client, '', sourceId, plan([], list, '', now), '', budget, result)
     }
     catch (e) {
       if (e instanceof GraphError) throw new Error(graphProblem(e), { cause: e })
@@ -245,12 +271,6 @@ export class CalendarSync {
       await this.graph.remember(client, sqlTime(now))
     }
     return result
-  }
-
-  /** The budget of this run is used up: the rest follows in the next run. */
-  private stop(result: SyncResult): number {
-    result.more = true
-    return 0
   }
 
   /** Ids of all events in the target calendar within the synced period (a few paged requests). */
@@ -302,19 +322,25 @@ export class CalendarSync {
     return busyTimes(data.toString('utf8'), now, now + DAYS_AHEAD * 86400_000, this.zone)
   }
 
-  /** Carries out a plan at Microsoft as far as the budget goes; returns the budget left. */
-  private async apply(client: GraphClient, name: string, sourceId: number, p: Plan, mailbox: string, budget: number, result: SyncResult): Promise<number> {
+  /** Carries out a plan at Microsoft as far as the budget of this run goes. */
+  private async apply(client: GraphClient, name: string, sourceId: number, p: Plan, mailbox: string, budget: { left: number }, result: SyncResult): Promise<void> {
     if (p.forget.length > 0) await exec(this.pool, `DELETE FROM calendar_blockers WHERE id IN (${p.forget.map(() => '?').join(',')})`, p.forget.map(b => b.id))
     for (const blocker of p.remove) {
-      if (budget <= 0) return this.stop(result)
-      budget--
+      if (budget.left <= 0) {
+        result.more = true
+        return
+      }
+      budget.left--
       await this.ignoreMissing(client.call('DELETE', `/users/${encodeURIComponent(blocker.mailbox)}/events/${encodeURIComponent(blocker.eventId)}`))
       await exec(this.pool, 'DELETE FROM calendar_blockers WHERE id = ?', [blocker.id])
       result.removed++
     }
     for (const { blocker, busy } of p.move) {
-      if (budget <= 0) return this.stop(result)
-      budget--
+      if (budget.left <= 0) {
+        result.more = true
+        return
+      }
+      budget.left--
       const moved = await this.ignoreMissing(client.call('PATCH', `/users/${encodeURIComponent(mailbox)}/events/${encodeURIComponent(blocker.eventId)}`,
         { json: { start: graphTime(busy.start), end: graphTime(busy.end) } }))
       if (moved) {
@@ -328,8 +354,11 @@ export class CalendarSync {
       }
     }
     for (const busy of p.create) {
-      if (budget <= 0) return this.stop(result)
-      budget--
+      if (budget.left <= 0) {
+        result.more = true
+        return
+      }
+      budget.left--
       const event = await client.json<{ id: string }>('POST', `/users/${encodeURIComponent(mailbox)}/events`, { json: {
         subject: `Blocker: ${name}`,
         body: { contentType: 'text', content: `Vom Cockpit eingetragen, weil im Kalender „${name}“ ein Termin steht. Änderungen hier werden beim nächsten Abgleich überschrieben.` },
@@ -347,7 +376,6 @@ export class CalendarSync {
       [sourceId, busy.key, mailbox, event.id, sqlTime(busy.start), sqlTime(busy.end), sqlTime(this.clock())])
       result.created++
     }
-    return budget
   }
 
   /** true if done, false if the event no longer exists at Microsoft. */

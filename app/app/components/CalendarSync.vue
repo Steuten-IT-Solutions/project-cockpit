@@ -1,26 +1,24 @@
 <script setup lang="ts">
 import type { CalendarSettings, CalendarSourceInfo } from '#shared/types/calendar'
 
-// Einstellungen → Kalender: the calendar sync (server/lib/calendar). The cockpit reads other
-// calendars by their secret iCal address and puts a "busy" blocker for each appointment into
-// one Microsoft 365 calendar, so Microsoft Bookings no longer offers those times.
-const { data, refresh } = await useFetch<CalendarSettings>('/api/erp/calendar')
+// "Mein Kalender": the user's own calendar sync (server/lib/calendar). The cockpit reads the
+// user's other calendars by their secret iCal address and puts a "busy" blocker for each
+// appointment into the user's Microsoft 365 calendar, so Microsoft Bookings no longer offers
+// those times. The target is always the user's own address from the user administration.
+const { data, refresh } = await useFetch<CalendarSettings>('/api/calendar')
 const { busy, run } = useAction()
 const { time } = useFormat()
 
-const settingsForm = reactive({
-  mailbox: data.value?.mailbox ?? 'christian.steuten@steuten-it-solutions.de',
-  enabled: data.value?.enabled ?? false,
-})
-async function saveSettings() {
-  if (await run('calendar', () => cockpitSend('PUT', '/api/erp/calendar', { ...settingsForm })) === null) {
-    // Refused (e.g. Microsoft 365 not set up yet): show the stored state again.
-    settingsForm.enabled = data.value?.enabled ?? false
-  }
+// Saved as soon as the switch is flipped; refused (e.g. no e-mail address) shows the stored state again.
+const enabled = ref(data.value?.enabled ?? false)
+async function toggle(value: boolean | 'indeterminate') {
+  enabled.value = value === true
+  await run('calendar', () => cockpitSend('PUT', '/api/calendar', { enabled: enabled.value }))
   await refresh()
+  enabled.value = data.value?.enabled ?? false
 }
 async function syncNow() {
-  await run('calendar-sync', () => cockpitSend('POST', '/api/erp/calendar/sync'))
+  await run('calendar-sync', () => cockpitSend('POST', '/api/calendar/sync'))
   await refresh()
 }
 
@@ -41,8 +39,8 @@ function openEdit(source: CalendarSourceInfo) {
 }
 async function saveSource() {
   const request = editId.value === null
-    ? () => cockpitSend('POST', '/api/erp/calendar/sources', { ...sourceForm })
-    : () => cockpitSend('PUT', `/api/erp/calendar/sources/${editId.value}`, { ...sourceForm })
+    ? () => cockpitSend('POST', '/api/calendar/sources', { ...sourceForm })
+    : () => cockpitSend('PUT', `/api/calendar/sources/${editId.value}`, { ...sourceForm })
   if (await run('source', request) !== null) {
     formOpen.value = false
     await refresh()
@@ -50,7 +48,7 @@ async function saveSource() {
 }
 async function removeSource() {
   if (editId.value === null) return
-  if (await run('source-delete', () => cockpitSend('DELETE', `/api/erp/calendar/sources/${editId.value}`)) !== null) {
+  if (await run('source-delete', () => cockpitSend('DELETE', `/api/calendar/sources/${editId.value}`)) !== null) {
     formOpen.value = false
     await refresh()
   }
@@ -60,31 +58,26 @@ async function removeSource() {
 <template>
   <div v-if="data" class="space-y-4">
     <UCard id="kalender">
-      <template #header>
-        <h2 class="font-semibold text-highlighted">
-          Kalender abgleichen
-        </h2>
-      </template>
-      <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="saveSettings">
-        <p class="text-xs text-muted sm:col-span-2">
-          Das Cockpit liest alle 15 Minuten die Kalender unten und trägt für jeden Termin einen Blocker „Gebucht“ in deinen Microsoft-365-Kalender ein, für die nächsten 180 Tage. Übernommen werden nur die Zeiten, keine Titel. Termine, die als „Frei“ markiert oder abgesagt sind, blockieren nicht. Microsoft Bookings bietet diese Zeiten dann nicht mehr an.
+      <div class="space-y-3">
+        <p class="text-sm text-muted">
+          Das Cockpit liest alle 15 Minuten deine Kalender unten und trägt für jeden Termin einen Blocker „Gebucht“ in deinen Microsoft-365-Kalender ein, für die nächsten 180 Tage. Übernommen werden nur die Zeiten, keine Titel; die Blocker sind privat. Termine, die als „Frei“ markiert oder abgesagt sind, blockieren nicht. Microsoft Bookings und deine Kollegen sehen diese Zeiten dann als belegt.
         </p>
-        <UFormField label="Postfach, in dessen Kalender die Blocker kommen">
-          <UInput v-model="settingsForm.mailbox" type="email" :maxlength="190" class="w-full" />
-        </UFormField>
-        <USwitch v-model="settingsForm.enabled" label="Abgleich an" class="self-end sm:pb-2" />
-        <p class="text-xs text-muted sm:col-span-2">
-          Die App braucht in Exchange Online das Recht „Application Calendars.ReadWrite“, beschränkt auf dieses Postfach (RBAC für Anwendungen). Ausschalten entfernt alle Blocker beim nächsten Lauf.
+        <p class="text-sm">
+          Blocker kommen in den Kalender von
+          <span v-if="data.mailbox" class="font-medium text-highlighted">{{ data.mailbox }}</span>
+          <span v-else class="text-error">– für deinen Benutzer ist keine E-Mail-Adresse eingetragen (Benutzerverwaltung)</span>.
         </p>
-        <div class="flex flex-wrap gap-2 sm:col-span-2">
-          <UButton type="submit" :loading="busy === 'calendar'">
-            Speichern
-          </UButton>
-          <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" :loading="busy === 'calendar-sync'" @click="syncNow">
+        <UAlert v-if="data.lastError" color="error" variant="subtle" :title="data.lastError" />
+        <div class="flex flex-wrap items-center gap-3">
+          <USwitch :model-value="enabled" label="Abgleich an" :disabled="busy === 'calendar'" @update:model-value="toggle" />
+          <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-refresh-cw" :loading="busy === 'calendar-sync'" @click="syncNow">
             Jetzt abgleichen
           </UButton>
         </div>
-      </form>
+        <p class="text-xs text-muted">
+          Ausschalten entfernt alle deine Blocker beim nächsten Lauf. Dein Postfach muss einmalig für das Cockpit freigeschaltet sein („Application Calendars.ReadWrite“ in Exchange Online); das macht ein Admin.
+        </p>
+      </div>
     </UCard>
 
     <UCard id="kalender-quellen">
@@ -99,7 +92,7 @@ async function removeSource() {
         </div>
       </template>
       <p v-if="data.sources.length === 0" class="text-sm text-muted">
-        Noch keiner. Füge z. B. deinen Google-Kalender mit seiner „Geheimen Adresse im iCal-Format“ hinzu.
+        Noch keiner. Füge z. B. deinen privaten Google-Kalender mit seiner „Geheimen Adresse im iCal-Format“ hinzu.
       </p>
       <ul v-else class="divide-y divide-default">
         <li v-for="s in data.sources" :key="s.id" class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">

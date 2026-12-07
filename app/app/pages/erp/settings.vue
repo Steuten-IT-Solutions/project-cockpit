@@ -5,7 +5,7 @@ import type { CompanySettings, GraphCertificateInfo, GraphSettings, MailboxSetti
 
 // Own company data, printed on every document and copied into each invoice when it
 // is finalized (later changes do not touch issued invoices). Also the logo, the e-mail
-// senders and texts, the mailbox for incoming invoices, Microsoft 365, the calendar sync and the users.
+// senders and texts, the mailbox for incoming invoices, Microsoft 365 and the users.
 useHead({ title: 'ERP-Einstellungen · Cockpit' })
 
 // One page with tabs instead of one long page. The tab is kept in the address (?tab=…),
@@ -15,7 +15,6 @@ const TABS = [
   { value: 'belege', label: 'E-Mail', icon: 'i-lucide-mail' },
   { value: 'postfach', label: 'Postfach', icon: 'i-lucide-inbox' },
   { value: 'microsoft', label: 'Microsoft 365', icon: 'i-lucide-cloud' },
-  { value: 'kalender', label: 'Kalender', icon: 'i-lucide-calendar-sync' },
   { value: 'benutzer', label: 'Benutzer', icon: 'i-lucide-users-round' },
 ]
 const view = useListState({ tab: 'firma' }, { tab: TABS.map(t => t.value) })
@@ -439,8 +438,6 @@ async function removeLogo() {
         </div>
       </UCard>
     </template>
-    <!-- Blockers in the Microsoft 365 calendar for the other calendars (server/lib/calendar). -->
-    <CalendarSyncSettings v-if="view.tab === 'kalender'" />
     <!-- Users and roles; only super users get this page at all (shared/lib/access.ts). -->
     <UserAdmin v-if="view.tab === 'benutzer'" />
   </div>

@@ -4,10 +4,11 @@ import { CalendarSync } from '../../server/lib/calendar/sync'
 import { Crypto, deriveAppKey } from '../../server/lib/crypto'
 import { MicrosoftGraph } from '../../server/lib/graph/microsoft'
 import { CLIENT, type FakeMicrosoft, fakeMicrosoft, OBJECT, TENANT } from '../fakes/microsoft'
-import { APP_KEY, databaseUrl, resetDatabase } from './setup'
+import { APP_KEY, databaseUrl, resetDatabase, sql } from './setup'
 
 // The calendar sync against MariaDB, a fake Microsoft (test/fakes/microsoft.ts) and a fake
-// calendar address: blockers are made, moved and removed, and a broken address keeps them.
+// calendar address: blockers are made, moved and removed, a broken address keeps them, and each
+// user only reaches their own calendars.
 
 const MAILBOX = 'christian@example.org'
 const ICS_URL = 'https://calendar.example/private/basic.ics'
@@ -21,6 +22,7 @@ describe('Calendar sync', () => {
   let fake: FakeMicrosoft
   let sync: CalendarSync
   let ics: { status: number, body: string }
+  let me: number
   const crypto = new Crypto(deriveAppKey(APP_KEY))
   const blockers = () => [...fake.events.values()].map(e => `${e.subject} ${e.start.dateTime}-${e.end.dateTime.slice(11)} ${e.showAs} ${e.sensitivity}`).sort()
 
@@ -39,6 +41,9 @@ describe('Calendar sync', () => {
     const cert = await graph.createCertificate(new Date(), NOW_SQL)
     fake.upload((await graph.certificatePem(cert.id))!)
     sync = new CalendarSync(pool, crypto, graph, 'Europe/Berlin', fetchAll, () => NOW)
+    await sql('UPDATE users SET email = ?', [MAILBOX])
+    const [user] = await sql("SELECT id FROM users WHERE username = 'christian'") as { id: number }[]
+    me = user!.id
   })
   afterAll(async () => {
     await pool.end()
@@ -50,8 +55,8 @@ describe('Calendar sync', () => {
   })
 
   it('makes a private busy blocker for each appointment and stores the address encrypted', async () => {
-    await sync.saveSettings(MAILBOX, true, NOW_SQL)
-    await sync.addSource('Privat', ICS_URL, NOW_SQL)
+    await sync.setEnabled(me, true, NOW_SQL)
+    await sync.addSource(me, 'Privat', ICS_URL, NOW_SQL)
     ics.body = calendar(
       ['UID:a', 'DTSTART:20261208T080000Z', 'DTEND:20261208T090000Z', 'SUMMARY:Zahnarzt'],
       ['UID:b', 'DTSTART:20261209T080000Z', 'DTEND:20261209T090000Z', 'SUMMARY:Sport'],
@@ -63,7 +68,8 @@ describe('Calendar sync', () => {
     expect(JSON.stringify([...fake.events.values()])).not.toMatch(/Zahnarzt|Sport/)
     const [stored] = await pool.query('SELECT url FROM calendar_sources') as unknown as [{ url: string }[]]
     expect(stored[0]!.url).not.toContain('calendar.example')
-    const settings = await sync.settings()
+    const settings = await sync.settings(me)
+    expect(settings).toMatchObject({ mailbox: MAILBOX, enabled: true, lastError: null })
     expect(settings.sources).toMatchObject([{ name: 'Privat', host: 'calendar.example', lastCount: 2, blockers: 2, lastError: null }])
     expect(JSON.stringify(settings)).not.toContain('basic.ics')
   })
@@ -93,7 +99,7 @@ describe('Calendar sync', () => {
     const result = await sync.run()
     expect(result).toMatchObject({ created: 0, removed: 0, failed: ['Privat: Die Adresse gilt nicht mehr (HTTP 404). Wurde sie zurückgesetzt oder die Veröffentlichung beendet?'] })
     expect(fake.events.size).toBe(2)
-    expect((await sync.settings()).sources[0]!.lastError).toContain('HTTP 404')
+    expect((await sync.settings(me)).sources[0]!.lastError).toContain('HTTP 404')
     ics.status = 200
     ics.body = '<html>Bitte anmelden</html>'
     expect(await sync.run()).toMatchObject({ failed: ['Privat: Die Adresse liefert keinen Kalender im iCal-Format.'] })
@@ -102,21 +108,29 @@ describe('Calendar sync', () => {
 
   it('removes the blockers of a deleted calendar and when switched off', async () => {
     ics.body = calendar(['UID:a', 'DTSTART:20261208T140000Z', 'DTEND:20261208T150000Z'])
-    const second = await sync.addSource('acadon', ICS_URL, NOW_SQL)
+    const second = await sync.addSource(me, 'Zweiter', ICS_URL, NOW_SQL)
     await sync.run()
     expect(fake.events.size).toBe(2)
-    expect(blockers()).toEqual(['Blocker: Privat 2026-12-08T14:00:00-15:00:00 busy private', 'Blocker: acadon 2026-12-08T14:00:00-15:00:00 busy private'])
-    await sync.deleteSource(second)
+    expect(blockers()).toEqual(['Blocker: Privat 2026-12-08T14:00:00-15:00:00 busy private', 'Blocker: Zweiter 2026-12-08T14:00:00-15:00:00 busy private'])
+    // Another user can neither see, change nor delete it.
+    await sql("INSERT INTO users (username, roles, email, password_hash, totp_secret_enc, created_at) VALUES ('anna', 'sales', 'anna@example.org', 'x', 'x', ?)", [NOW_SQL])
+    const [anna] = await sql("SELECT id FROM users WHERE username = 'anna'") as { id: number }[]
+    expect((await sync.settings(anna!.id)).sources).toEqual([])
+    expect(await sync.updateSource(anna!.id, second, 'x', null, false, NOW_SQL)).toBe(false)
+    expect(await sync.deleteSource(anna!.id, second)).toBe(false)
+    await sync.deleteSource(me, second)
     expect(await sync.run()).toMatchObject({ removed: 1 })
     expect(blockers()).toEqual(['Blocker: Privat 2026-12-08T14:00:00-15:00:00 busy private'])
-    await sync.saveSettings(MAILBOX, false, NOW_SQL)
-    expect(await sync.run()).toMatchObject({ removed: 1 })
+    await sync.setEnabled(me, false, NOW_SQL)
+    expect(await sync.run(me)).toMatchObject({ removed: 1 })
     expect(fake.events.size).toBe(0)
     expect(await sync.run()).toBe('off')
   })
 
-  it('reports missing rights at Microsoft in German', async () => {
-    await sync.saveSettings('someone-else@example.org', true, NOW_SQL)
-    await expect(sync.run()).rejects.toThrow('Microsoft hat den Zugriff verweigert')
+  it('reports missing rights at Microsoft per user, in German', async () => {
+    await sql('UPDATE users SET email = ?', ['someone-else@example.org'])
+    await sync.setEnabled(me, true, NOW_SQL)
+    expect(await sync.run()).toMatchObject({ failed: [expect.stringContaining('christian: Microsoft hat den Zugriff verweigert')] })
+    expect((await sync.settings(me)).lastError).toContain('Microsoft hat den Zugriff verweigert')
   })
 })

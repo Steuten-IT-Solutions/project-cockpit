@@ -1,4 +1,4 @@
-// Calendar sync (server/lib/calendar) as shown in ERP → Einstellungen → Kalender.
+// Calendar sync (server/lib/calendar) as shown on "Mein Kalender" (each user their own).
 
 export interface CalendarSourceInfo {
   id: number
@@ -15,8 +15,10 @@ export interface CalendarSourceInfo {
 }
 
 export interface CalendarSettings {
-  /** The Microsoft 365 mailbox whose calendar gets the blockers. */
+  /** The user's e-mail address (user administration): the Microsoft 365 calendar that gets the blockers. */
   mailbox: string | null
   enabled: boolean
+  /** The last problem with the user's Microsoft 365 calendar, e.g. missing rights. */
+  lastError: string | null
   sources: CalendarSourceInfo[]
 }
