@@ -23,6 +23,22 @@ function go(week: string | null) {
 
 /** The company's public Microsoft Bookings page (same link as on the website), to look at or pass on. */
 const BOOKINGS_URL = 'https://bookings.cloud.microsoft/book/termine@SteutenITSolutions.onmicrosoft.com/'
+const notice = useNotice()
+/** Copies the Bookings link to pass on; the icon shows a check for a moment. */
+const bookingsCopied = ref(false)
+async function copyBookings() {
+  try {
+    await navigator.clipboard.writeText(BOOKINGS_URL)
+    bookingsCopied.value = true
+    notice.ok('Link zur Buchungsseite kopiert.')
+    setTimeout(() => {
+      bookingsCopied.value = false
+    }, 2000)
+  }
+  catch {
+    notice.warn('Kopieren ging nicht. Öffne die Buchungsseite und kopiere die Adresse dort.')
+  }
+}
 
 const { data, error, status, refresh } = await useFetch<{ mailbox: string, days: CalendarDay[] }>('/api/calendar/events', {
   query: computed(() => ({ from: monday.value, days: 7 })),
@@ -187,6 +203,16 @@ function times(e: CalendarDay['events'][number]): string {
         <UButton :to="BOOKINGS_URL" target="_blank" rel="noopener noreferrer" color="neutral" variant="outline" size="sm" icon="i-lucide-calendar-check">
           Buchungsseite
         </UButton>
+        <UTooltip text="Link zur Buchungsseite kopieren">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :icon="bookingsCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+            aria-label="Link zur Buchungsseite kopieren"
+            @click="copyBookings"
+          />
+        </UTooltip>
         <UButton size="sm" icon="i-lucide-plus" @click="openNew">
           Neuer Termin
         </UButton>
