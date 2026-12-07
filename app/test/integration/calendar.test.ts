@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createPool, type Pool } from 'mysql2/promise'
 import { parseEventInput, toGraph } from '../../server/lib/calendar/edit'
+import { readFeed, toIcs } from '../../server/lib/calendar/feed'
 import { CalendarSync } from '../../server/lib/calendar/sync'
 import { readCalendar, readEvent, toDetail, toEvents } from '../../server/lib/calendar/view'
 import { Crypto, deriveAppKey } from '../../server/lib/crypto'
@@ -136,6 +137,28 @@ describe('Calendar sync', () => {
     expect(fake.events.get(created.id)).toMatchObject({ subject: 'Kundentermin (verschoben)', body: { content: 'Agenda' } })
     await client.call('DELETE', `${path}/${created.id}`)
     expect(fake.events.has(created.id)).toBe(false)
+  })
+
+  it('gives each user a secret calendar address of their own calendar without blockers', async () => {
+    expect((await sync.settings(me, 'https://cockpit.test')).feedUrl).toBeNull()
+    const token = await sync.newFeed(me, NOW_SQL)
+    expect((await sync.settings(me, 'https://cockpit.test')).feedUrl).toBe(`https://cockpit.test/api/calendar-feed/${token}.ics`)
+    expect(await sync.feedOwner(token)).toBe(me)
+    const [stored] = await pool.query('SELECT feed_token_hash AS hash, feed_token_enc AS enc FROM calendar_users WHERE user_id = ?', [me]) as unknown as [{ hash: string, enc: string }[]]
+    expect(JSON.stringify(stored)).not.toContain(token)
+    const { mailbox, blockers } = await sync.viewContext(me)
+    const client = (await sync.client())!
+    const own = await client.json<{ id: string }>('POST', `/users/${encodeURIComponent(mailbox!)}/events`, { json: { subject: 'Kundentermin', start: { dateTime: '2026-12-10T15:00:00', timeZone: 'UTC' }, end: { dateTime: '2026-12-10T16:00:00', timeZone: 'UTC' } } })
+    const ics = toIcs(await readFeed(client, mailbox!, '2026-12-01T00:00:00Z', '2027-01-01T00:00:00Z'), new Set(blockers.keys()), 'Firma', NOW)
+    expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1)
+    expect(ics).toContain('SUMMARY:Kundentermin')
+    await client.call('DELETE', `/users/${encodeURIComponent(mailbox!)}/events/${own.id}`)
+    // A new address replaces the old one; switched off, none works.
+    const second = await sync.newFeed(me, NOW_SQL)
+    expect([await sync.feedOwner(token), await sync.feedOwner(second)]).toEqual([null, me])
+    await sync.removeFeed(me, NOW_SQL)
+    expect(await sync.feedOwner(second)).toBeNull()
+    expect((await sync.settings(me)).feedUrl).toBeNull()
   })
 
   it('keeps the blockers when the address stops working', async () => {

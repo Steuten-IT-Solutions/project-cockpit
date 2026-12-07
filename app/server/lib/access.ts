@@ -10,7 +10,9 @@ import type { Area } from '#shared/lib/access'
  */
 const PUBLIC = ['/api/session', '/api/login', '/api/logout', '/api/setup', '/api/invite', '/api/_nuxt_icon',
   // The consent page of the MCP server checks its request before the login (and sends to it).
-  '/api/oauth/authorize']
+  '/api/oauth/authorize',
+  // The secret calendar address of "Mein Kalender": the token in the path proves who it belongs to.
+  '/api/calendar-feed']
 /** Anyone logged in; these answer only with what the user's roles allow. */
 const USER = ['/api/badges', '/api/erp/overview', '/api/erp/search',
   // Allowing an MCP client and the list of the user's own connections ("Verbundene Apps").

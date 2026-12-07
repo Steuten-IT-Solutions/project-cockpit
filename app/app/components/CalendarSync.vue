@@ -46,6 +46,40 @@ async function saveSource() {
     await refresh()
   }
 }
+// The secret calendar address: the own Microsoft 365 calendar without blockers, for another calendar.
+const feedCopied = ref(false)
+const confirmFeed = ref<'new' | 'off' | null>(null)
+async function newFeed() {
+  // Replacing an existing address breaks subscriptions: ask once more.
+  if (data.value?.feedUrl && confirmFeed.value !== 'new') {
+    confirmFeed.value = 'new'
+    return
+  }
+  confirmFeed.value = null
+  if (await run('feed', () => cockpitSend('POST', '/api/calendar/feed')) !== null) await refresh()
+}
+async function removeFeed() {
+  if (confirmFeed.value !== 'off') {
+    confirmFeed.value = 'off'
+    return
+  }
+  confirmFeed.value = null
+  if (await run('feed-off', () => cockpitSend('DELETE', '/api/calendar/feed')) !== null) await refresh()
+}
+async function copyFeed() {
+  if (!data.value?.feedUrl) return
+  try {
+    await navigator.clipboard.writeText(data.value.feedUrl)
+    feedCopied.value = true
+    setTimeout(() => {
+      feedCopied.value = false
+    }, 2000)
+  }
+  catch {
+    feedCopied.value = false
+  }
+}
+
 /** Forgets the blockers removed by hand for one calendar; the next sync makes them again. */
 async function unhide(source: CalendarSourceInfo) {
   if (await run(`unhide-${source.id}`, () => cockpitSend('POST', `/api/calendar/sources/${source.id}/unhide`)) !== null) await refresh()
@@ -64,7 +98,7 @@ async function removeSource() {
     <UCard id="kalender">
       <div class="space-y-3">
         <p class="text-sm text-muted">
-          Das Cockpit liest alle 15 Minuten deine Kalender unten und trägt für jeden Termin einen Blocker „Gebucht“ in deinen Microsoft-365-Kalender ein, für die nächsten 180 Tage. Übernommen werden nur die Zeiten, keine Titel; die Blocker sind privat. Termine, die als „Frei“ markiert oder abgesagt sind, blockieren nicht. Microsoft Bookings und deine Kollegen sehen diese Zeiten dann als belegt.
+          Das Cockpit liest alle 15 Minuten deine Kalender unten und trägt für jeden Termin einen Blocker „Gebucht“ in deinen Microsoft-365-Kalender ein, für die nächsten 180 Tage. Titel und Beschreibung des Termins stehen im Text des Blockers; die Blocker sind privat, andere sehen nur „Gebucht“. Termine, die als „Frei“ markiert oder abgesagt sind, blockieren nicht. Microsoft Bookings und deine Kollegen sehen diese Zeiten dann als belegt.
         </p>
         <p class="text-sm">
           Blocker kommen in den Kalender von
@@ -162,5 +196,41 @@ async function removeSource() {
         </div>
       </template>
     </UModal>
+
+    <UCard id="kalender-link">
+      <template #header>
+        <h2 class="font-semibold text-highlighted">
+          Kalender-Link für andere Kalender
+        </h2>
+      </template>
+      <div class="space-y-3 text-sm">
+        <p class="text-muted">
+          Eine geheime Adresse mit deinen Terminen aus Microsoft 365, ohne die Blocker. Damit kannst du sie z. B. in deinem privaten Google-Kalender abonnieren, ohne dass dort Termine doppelt stehen.
+        </p>
+        <template v-if="data?.feedUrl">
+          <div class="flex items-center gap-2">
+            <UInput :model-value="data?.feedUrl" readonly class="w-full font-mono text-xs" aria-label="Kalender-Link" />
+            <UTooltip text="Link kopieren">
+              <UButton color="neutral" variant="outline" :icon="feedCopied ? 'i-lucide-check' : 'i-lucide-copy'" aria-label="Kalender-Link kopieren" @click="copyFeed" />
+            </UTooltip>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <UButton size="sm" color="neutral" :variant="confirmFeed === 'new' ? 'solid' : 'outline'" icon="i-lucide-refresh-cw" :loading="busy === 'feed'" @click="newFeed">
+              {{ confirmFeed === 'new' ? 'Wirklich neuen Link? Der alte geht dann nicht mehr' : 'Neuen Link erzeugen' }}
+            </UButton>
+            <UButton size="sm" color="error" :variant="confirmFeed === 'off' ? 'solid' : 'outline'" icon="i-lucide-link-2-off" :loading="busy === 'feed-off'" @click="removeFeed">
+              {{ confirmFeed === 'off' ? 'Wirklich abschalten?' : 'Abschalten' }}
+            </UButton>
+          </div>
+        </template>
+        <UButton v-else size="sm" icon="i-lucide-link" :loading="busy === 'feed'" @click="newFeed">
+          Link erzeugen
+        </UButton>
+        <div class="space-y-1 text-xs text-muted">
+          <p><span class="font-medium">Google:</span> Google Kalender im Browser → links „Weitere Kalender“ → „+“ → „Per URL“ → Link einfügen. Google holt Änderungen nur alle paar Stunden.</p>
+          <p>Der Link ist geheim wie ein Passwort: Wer ihn kennt, sieht deine Termine mit Titel, Ort und Text. Bei Verdacht einfach einen neuen erzeugen.</p>
+        </div>
+      </div>
+    </UCard>
   </div>
 </template>
