@@ -95,6 +95,14 @@ async function logout() {
             </NuxtLink>
           </div>
           <div class="mt-auto space-y-0.5">
+            <!-- Every user's own calendar sync (pages/calendar.vue). -->
+            <NuxtLink
+              to="/calendar"
+              class="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition"
+              :class="route.path === '/calendar' ? 'bg-elevated font-medium text-highlighted' : 'text-muted hover:bg-elevated/60 hover:text-highlighted'"
+            >
+              <UIcon name="i-lucide-calendar-sync" class="size-[18px] shrink-0" />Mein Kalender
+            </NuxtLink>
             <NuxtLink
               v-if="access.canOpen(SETTINGS_ITEM.to)"
               :to="SETTINGS_ITEM.to"

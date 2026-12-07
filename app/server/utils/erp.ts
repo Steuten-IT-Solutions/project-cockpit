@@ -8,7 +8,6 @@ import { type DraftInput, InvoiceError } from '../lib/erp/invoices'
 import type { SalesInput, SalesKind } from '../lib/erp/sales'
 import { sendmailSender } from '../lib/erp/mail'
 import { MicrosoftGraph } from '../lib/graph/microsoft'
-import { CalendarSync } from '../lib/calendar/sync'
 import { switchingSender } from '../lib/graph/send'
 import type { CockpitConfig } from '../lib/config'
 import type { Crypto } from '../lib/crypto'
@@ -38,11 +37,6 @@ export function erpEngine(event?: H3Event): InvoiceEngine {
 /** Microsoft 365 (Graph): settings, certificates and the client of the Entra app. */
 export function microsoftGraph(pool: Pool, crypto: Crypto, config: CockpitConfig): MicrosoftGraph {
   return new MicrosoftGraph(pool, crypto, { login: config.mail.graphLogin, api: config.mail.graphApi })
-}
-
-/** The calendar sync (server/lib/calendar): blockers in Microsoft 365 for the other calendars. */
-export function calendarSync(pool: Pool, crypto: Crypto, config: CockpitConfig, fetchImpl?: typeof fetch): CalendarSync {
-  return new CalendarSync(pool, crypto, microsoftGraph(pool, crypto, config), config.timezone, fetchImpl)
 }
 
 export function useErp(event: H3Event) {

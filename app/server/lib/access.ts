@@ -14,7 +14,9 @@ const PUBLIC = ['/api/session', '/api/login', '/api/logout', '/api/setup', '/api
 /** Anyone logged in; these answer only with what the user's roles allow. */
 const USER = ['/api/badges', '/api/erp/overview', '/api/erp/search',
   // Allowing an MCP client and the list of the user's own connections ("Verbundene Apps").
-  '/api/oauth/consent', '/api/connections']
+  '/api/oauth/consent', '/api/connections',
+  // "Mein Kalender": each user only reaches their own calendars (the routes filter by user).
+  '/api/calendar']
 const SALES = ['/api/erp/invoices', '/api/erp/sales', '/api/erp/subscriptions', '/api/erp/customers', '/api/erp/catalog', '/api/erp/time']
 /** The mailbox fetch is the button on the incoming invoices page; its settings stay super. */
 const PURCHASING = ['/api/erp/incoming', '/api/erp/suppliers', '/api/erp/mailbox/fetch', '/api/costs']

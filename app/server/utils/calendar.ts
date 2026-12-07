@@ -1,4 +1,13 @@
-import { normalizeUrl } from '../lib/calendar/sync'
+import type { H3Event } from 'h3'
+import { CalendarSync, normalizeUrl } from '../lib/calendar/sync'
+import { MicrosoftGraph } from '../lib/graph/microsoft'
+
+/** The calendar sync (server/lib/calendar): blockers in Microsoft 365 for each user's other calendars. */
+export function useCalendar(event: H3Event): CalendarSync {
+  const { pool, crypto, config } = useCockpit(event)
+  const graph = new MicrosoftGraph(pool, crypto, { login: config.mail.graphLogin, api: config.mail.graphApi })
+  return new CalendarSync(pool, crypto, graph, config.timezone)
+}
 
 /** Name and secret address of a calendar from a form; the address may be left empty when editing. */
 export function sourceInput(body: Record<string, unknown>, urlRequired: boolean): { name: string, url: string | null } {
