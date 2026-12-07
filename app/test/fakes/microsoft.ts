@@ -6,7 +6,7 @@ import { createHash, randomUUID, verify, X509Certificate } from 'node:crypto'
 
 interface Message { id: string, folder: string, mime: Buffer, isRead?: boolean }
 /** A calendar event as the cockpit sends it (start/end in UTC). */
-export interface CalendarEvent { id: string, subject: string, start: { dateTime: string, timeZone: string }, end: { dateTime: string, timeZone: string }, showAs: string, sensitivity: string }
+export interface CalendarEvent { id: string, subject: string, body?: { contentType: string, content: string }, start: { dateTime: string, timeZone: string }, end: { dateTime: string, timeZone: string }, showAs: string, sensitivity: string }
 
 export interface FakeMicrosoft {
   fetch: typeof fetch
@@ -150,6 +150,10 @@ export function fakeMicrosoft(mailbox: string, senders: string[]): FakeMicrosoft
       return json(201, event)
     }
     const calendarEvent = /^\/events\/([^/]+)$/.exec(rest)
+    if (calendarEvent !== null && method === 'GET') {
+      const event = fake.events.get(calendarEvent[1]!)
+      return event === undefined ? json(404, { error: { code: 'ErrorItemNotFound', message: 'The specified object was not found in the store.' } }) : json(200, event)
+    }
     if (calendarEvent !== null && (method === 'PATCH' || method === 'DELETE')) {
       const event = fake.events.get(calendarEvent[1]!)
       if (event === undefined) return json(404, { error: { code: 'ErrorItemNotFound', message: 'The specified object was not found in the store.' } })

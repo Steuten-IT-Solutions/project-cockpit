@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { Pool } from 'mysql2/promise'
 import type { CalendarSettings, CalendarSourceInfo } from '#shared/types/calendar'
 import type { Crypto } from '../crypto'
@@ -14,7 +15,9 @@ import { type BusyTime, busyTimes, IcsError } from './ics'
 // Microsoft 365 calendar. Microsoft Bookings counts busy times of its staff's calendars, so
 // these appointments can no longer be booked over; colleagues see "busy" in the scheduling view.
 //
-// The blockers carry no details ("Blocker: Privat") and are marked private. The cockpit
+// A blocker is titled "Blocker: Privat"; its text carries the title and description of the
+// appointment it stands for. It is marked private, so only the owner sees that text (colleagues
+// and Bookings see "busy"). The cockpit
 // remembers each blocker it made (calendar_blockers), so a moved appointment moves its
 // blocker and a deleted one removes it. It only ever touches events it created itself.
 //
@@ -42,11 +45,17 @@ export interface Blocker {
   eventId: string
   start: number
   end: number
+  /** contentHash() of the text it was written with; null for blockers from before the text existed. */
+  hash: string | null
 }
 
+/** A busy time with the hash of the blocker text it should get. */
+export type Wanted = BusyTime & { hash: string }
+
 export interface Plan {
-  create: BusyTime[]
-  move: { blocker: Blocker, busy: BusyTime }[]
+  create: Wanted[]
+  /** Moved, or its text changed: both are one PATCH. */
+  move: { blocker: Blocker, busy: Wanted }[]
   /** Delete at Microsoft, then forget. */
   remove: Blocker[]
   /** Over: forget without touching the event (it stays in the calendar as history). */
@@ -58,7 +67,7 @@ export interface Plan {
  * @param desired busy times of one calendar, or [] to remove all its blockers
  * @param present ids of the events in the target calendar now, to notice blockers deleted by hand
  */
-export function plan(desired: BusyTime[], existing: Blocker[], mailbox: string, now: number, present: Set<string> | null = null): Plan {
+export function plan(desired: Wanted[], existing: Blocker[], mailbox: string, now: number, present: Set<string> | null = null): Plan {
   const result: Plan = { create: [], move: [], remove: [], forget: [] }
   const wanted = new Map(desired.map(b => [b.key, b]))
   const kept = new Set<string>()
@@ -75,12 +84,28 @@ export function plan(desired: BusyTime[], existing: Blocker[], mailbox: string, 
       continue
     }
     kept.add(blocker.key)
-    if (busy.start !== blocker.start || busy.end !== blocker.end) result.move.push({ blocker, busy })
+    if (busy.start !== blocker.start || busy.end !== blocker.end || busy.hash !== blocker.hash) result.move.push({ blocker, busy })
   }
   for (const busy of desired) {
     if (!kept.has(busy.key)) result.create.push(busy)
   }
   return result
+}
+
+/** Subject and text of a blocker, from the calendar's name and the appointment. */
+export function blockerText(name: string, busy: BusyTime): { subject: string, body: string } {
+  const lines: string[] = []
+  if (busy.title !== '') lines.push(`Termin: ${busy.title}`)
+  if (busy.description !== '') lines.push('', busy.description)
+  if (lines.length > 0) lines.push('', '—')
+  lines.push(`Vom Cockpit eingetragen, weil im Kalender „${name}“ ein Termin steht. Änderungen hier werden beim nächsten Abgleich überschrieben.`)
+  return { subject: `Blocker: ${name}`, body: lines.join('\n') }
+}
+
+/** Fingerprint of a blocker's text: a renamed calendar or a changed title/description updates the blocker. */
+export function contentHash(name: string, busy: BusyTime): string {
+  const { subject, body } = blockerText(name, busy)
+  return createHash('sha256').update(`${subject}\n${body}`).digest('hex')
 }
 
 /** The secret address as typed, made usable: webcal:// (Google, Apple) is the same as https://. Null if it is not an https address. */
@@ -250,10 +275,10 @@ export class CalendarSync {
         try {
           const present = on ? await this.present(client, mailbox, now) : null
           for (const source of sources.filter(s => s.userId === user.id)) {
-            let desired: BusyTime[] = []
+            let desired: Wanted[] = []
             if (on && source.enabled) {
               try {
-                desired = await this.read(this.crypto.decrypt(source.url), now)
+                desired = (await this.read(this.crypto.decrypt(source.url), now)).map(b => ({ ...b, hash: contentHash(source.name, b) }))
               }
               catch (e) {
                 const reason = e instanceof IcsError || e instanceof ReadError ? e.message : `Kalender nicht lesbar: ${(e as Error).message}`
@@ -304,10 +329,10 @@ export class CalendarSync {
   }
 
   private async blockers(): Promise<Blocker[]> {
-    const list = await rows<{ id: number, sourceId: number, key: string, mailbox: string, eventId: string, startAt: string, endAt: string }>(this.pool,
-      `SELECT id, source_id AS sourceId, uid_key AS \`key\`, mailbox, event_id AS eventId, start_at AS startAt, end_at AS endAt
+    const list = await rows<{ id: number, sourceId: number, key: string, mailbox: string, eventId: string, startAt: string, endAt: string, hash: string | null }>(this.pool,
+      `SELECT id, source_id AS sourceId, uid_key AS \`key\`, mailbox, event_id AS eventId, start_at AS startAt, end_at AS endAt, content_hash AS hash
        FROM calendar_blockers ORDER BY id`)
-    return list.map(b => ({ id: b.id, sourceId: b.sourceId, key: b.key, mailbox: b.mailbox, eventId: b.eventId, start: fromSql(b.startAt), end: fromSql(b.endAt) }))
+    return list.map(b => ({ id: b.id, sourceId: b.sourceId, key: b.key, mailbox: b.mailbox, eventId: b.eventId, start: fromSql(b.startAt), end: fromSql(b.endAt), hash: b.hash }))
   }
 
   /** Reads and parses one calendar. */
@@ -356,9 +381,9 @@ export class CalendarSync {
       }
       budget.left--
       const moved = await this.ignoreMissing(client.call('PATCH', `/users/${encodeURIComponent(mailbox)}/events/${encodeURIComponent(blocker.eventId)}`,
-        { json: { start: graphTime(busy.start), end: graphTime(busy.end) } }))
+        { json: { ...this.content(name, busy), start: graphTime(busy.start), end: graphTime(busy.end) } }))
       if (moved) {
-        await exec(this.pool, 'UPDATE calendar_blockers SET start_at = ?, end_at = ? WHERE id = ?', [sqlTime(busy.start), sqlTime(busy.end), blocker.id])
+        await exec(this.pool, 'UPDATE calendar_blockers SET start_at = ?, end_at = ?, content_hash = ? WHERE id = ?', [sqlTime(busy.start), sqlTime(busy.end), busy.hash, blocker.id])
         result.moved++
       }
       else {
@@ -374,8 +399,7 @@ export class CalendarSync {
       }
       budget.left--
       const event = await client.json<{ id: string }>('POST', `/users/${encodeURIComponent(mailbox)}/events`, { json: {
-        subject: `Blocker: ${name}`,
-        body: { contentType: 'text', content: `Vom Cockpit eingetragen, weil im Kalender „${name}“ ein Termin steht. Änderungen hier werden beim nächsten Abgleich überschrieben.` },
+        ...this.content(name, busy),
         start: graphTime(busy.start),
         end: graphTime(busy.end),
         showAs: 'busy',
@@ -385,11 +409,17 @@ export class CalendarSync {
         allowNewTimeProposals: false,
         singleValueExtendedProperties: [{ id: MARKER, value: busy.key }],
       } })
-      await exec(this.pool, `INSERT INTO calendar_blockers (source_id, uid_key, mailbox, event_id, start_at, end_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE mailbox = VALUES(mailbox), event_id = VALUES(event_id), start_at = VALUES(start_at), end_at = VALUES(end_at)`,
-      [sourceId, busy.key, mailbox, event.id, sqlTime(busy.start), sqlTime(busy.end), sqlTime(this.clock())])
+      await exec(this.pool, `INSERT INTO calendar_blockers (source_id, uid_key, mailbox, event_id, start_at, end_at, content_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE mailbox = VALUES(mailbox), event_id = VALUES(event_id), start_at = VALUES(start_at), end_at = VALUES(end_at), content_hash = VALUES(content_hash)`,
+      [sourceId, busy.key, mailbox, event.id, sqlTime(busy.start), sqlTime(busy.end), busy.hash, sqlTime(this.clock())])
       result.created++
     }
+  }
+
+  /** Subject and text for Graph. */
+  private content(name: string, busy: BusyTime): { subject: string, body: { contentType: 'text', content: string } } {
+    const { subject, body } = blockerText(name, busy)
+    return { subject, body: { contentType: 'text', content: body } }
   }
 
   /** true if done, false if the event no longer exists at Microsoft. */

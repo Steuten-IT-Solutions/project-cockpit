@@ -40,6 +40,16 @@ export interface CalendarEvent {
   blockerOf: string | null
 }
 
+/** One appointment with its details, for the appointment card. */
+export interface CalendarEventDetail extends CalendarEvent {
+  /** The appointment's text as plain text (for blockers: title and description of the original appointment). */
+  notes: string | null
+  organizer: string | null
+  attendees: { name: string, response: string }[]
+  /** Link to join the online meeting (Teams), if it has one. */
+  joinUrl: string | null
+}
+
 /** One day of the view (local date), with its appointments and their local times. */
 export interface CalendarDay {
   /** 'YYYY-MM-DD' in the cockpit's time zone. */
