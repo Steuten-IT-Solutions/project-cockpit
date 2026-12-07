@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import type { CalendarEventDetail } from '#shared/types/calendar'
 import { CalendarSync, normalizeUrl } from '../lib/calendar/sync'
 import { type GraphClient, GraphError } from '../lib/graph/client'
 import { graphProblem, MicrosoftGraph } from '../lib/graph/microsoft'
@@ -37,7 +38,7 @@ export async function ownCalendar(event: H3Event, userId: number): Promise<{ mai
  * looked up in the own mailbox (so no other calendar is reachable) and must be the user's own,
  * not a blocker of the sync and not someone else's invitation.
  */
-export async function ownEditableEvent(event: H3Event, userId: number): Promise<{ mailbox: string, client: GraphClient, id: string }> {
+export async function ownEditableEvent(event: H3Event, userId: number): Promise<{ mailbox: string, client: GraphClient, id: string, detail: CalendarEventDetail }> {
   const id = getQuery(event).id
   if (typeof id !== 'string' || id === '' || id.length > 512) refuse('Ungültiger Termin.')
   const { mailbox, client, blockers } = await ownCalendar(event, userId)
@@ -51,5 +52,5 @@ export async function ownEditableEvent(event: H3Event, userId: number): Promise<
   }
   if (detail.blockerOf !== null) refuse('Blocker trägt der Kalender-Abgleich ein. Ändere den Termin in deinem anderen Kalender, dann zieht der Abgleich nach.')
   if (!detail.editable) refuse('Das ist eine Einladung von jemand anderem. Darauf antwortest du in Outlook.')
-  return { mailbox, client, id }
+  return { mailbox, client, id, detail }
 }

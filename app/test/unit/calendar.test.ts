@@ -189,7 +189,7 @@ describe('appointment card', () => {
       attendees: [{ emailAddress: { address: 'bob@x' }, status: { response: 'accepted' } }, { emailAddress: {}, status: null }],
       onlineMeeting: { joinUrl: 'https://teams.microsoft.com/l/meetup-join/abc' },
     }, new Map([['x', 'Privat']]))
-    expect(detail).toMatchObject({ notes: 'Agenda\n\n1. Punkt', organizer: 'Anna', attendees: [{ name: 'bob@x', response: 'zugesagt' }], joinUrl: 'https://teams.microsoft.com/l/meetup-join/abc', blockerOf: 'Privat' })
+    expect(detail).toMatchObject({ notes: 'Agenda\n\n1. Punkt', organizer: 'Anna', attendees: [{ name: 'bob@x', address: 'bob@x', response: 'zugesagt' }], joinUrl: 'https://teams.microsoft.com/l/meetup-join/abc', blockerOf: 'Privat' })
     expect(toDetail({ ...base, onlineMeeting: { joinUrl: 'https://evil.example/teams.microsoft.com' } }, new Map()).joinUrl).toBeNull()
     expect(toDetail({ ...base, onlineMeeting: { joinUrl: 'javascript:alert(1)' } }, new Map()).joinUrl).toBeNull()
     expect(toDetail(base, new Map())).toMatchObject({ notes: null, organizer: null, attendees: [], joinUrl: null })

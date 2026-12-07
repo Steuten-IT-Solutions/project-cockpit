@@ -1,4 +1,4 @@
-import { EventInputError, parseEventInput, toGraph } from '../../lib/calendar/edit'
+import { createFields, EventInputError, type EventInput, parseEventInput } from '../../lib/calendar/edit'
 import { graphProblem } from '../../lib/graph/microsoft'
 
 // A new appointment in the logged-in user's own Microsoft 365 calendar ("Mein Kalender" → Neuer Termin).
@@ -7,9 +7,9 @@ export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
   const body = await readObject(event)
   const { config } = useCockpit(event)
-  let fields: Record<string, unknown>
+  let input: EventInput
   try {
-    fields = toGraph(parseEventInput(body), config.timezone)
+    input = parseEventInput(body)
   }
   catch (e) {
     if (e instanceof EventInputError) refuse(e.message)
@@ -17,8 +17,13 @@ export default defineEventHandler(async (event) => {
   }
   const { mailbox, client } = await ownCalendar(event, user.id)
   try {
-    const created = await client.json<{ id: string }>('POST', `/users/${encodeURIComponent(mailbox)}/events`, { json: fields })
-    return { id: created.id, message: 'Termin angelegt.' }
+    const created = await client.json<{ id: string, onlineMeeting?: { joinUrl?: string | null } | null }>('POST', `/users/${encodeURIComponent(mailbox)}/events`,
+      { json: createFields(input, config.timezone) })
+    const parts = [input.repeat === null ? 'Termin angelegt.' : 'Serie angelegt.']
+    if (input.attendees !== null && input.attendees.length > 0) parts.push('Microsoft verschickt die Einladungen.')
+    // Microsoft may create the appointment without a Teams link (e.g. no Teams for the mailbox); say so instead of pretending.
+    if (input.teams && !created.onlineMeeting?.joinUrl) parts.push('Einen Teams-Link hat Microsoft nicht erzeugt; füge ihn bei Bedarf in Outlook hinzu.')
+    return { id: created.id, message: parts.join(' ') }
   }
   catch (e) {
     refuse(graphProblem(e))

@@ -33,6 +33,8 @@ export interface GraphEventDetail extends GraphEvent {
   isOrganizer?: boolean
   /** singleInstance, occurrence (of a series), exception (changed occurrence) or seriesMaster. */
   type?: string | null
+  /** For an appointment of a series: the id of the series itself. */
+  seriesMasterId?: string | null
 }
 
 /** Longest text shown on the card. */
@@ -109,18 +111,19 @@ export function toDetail(e: GraphEventDetail, blockers: Map<string, string>): Ca
     organizer: person(e.organizer?.emailAddress),
     attendees: (e.attendees ?? []).slice(0, MAX_ATTENDEES).flatMap((a) => {
       const name = person(a.emailAddress)
-      return name === null ? [] : [{ name, response: RESPONSES[a.status?.response ?? 'none'] ?? 'keine Antwort' }]
+      return name === null ? [] : [{ name, address: a.emailAddress?.address?.trim() || null, response: RESPONSES[a.status?.response ?? 'none'] ?? 'keine Antwort' }]
     }),
     joinUrl: joinUrl(e.onlineMeeting?.joinUrl),
     // Blockers belong to the sync (it would overwrite changes); invitations of others are answered in Outlook.
     editable: e.isOrganizer !== false && !blockers.has(e.id) && e.isCancelled !== true,
     occurrence: e.type === 'occurrence' || e.type === 'exception',
+    seriesId: (e.type === 'occurrence' || e.type === 'exception') && typeof e.seriesMasterId === 'string' ? e.seriesMasterId : null,
   }
 }
 
 /** One appointment of a mailbox's calendar, with its text as plain text. Times in UTC. */
 export async function readEvent(client: GraphClient, mailbox: string, id: string): Promise<GraphEventDetail> {
-  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink,body,organizer,attendees,onlineMeeting,isOrganizer,type'
+  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink,body,organizer,attendees,onlineMeeting,isOrganizer,type,seriesMasterId'
   return await client.json<GraphEventDetail>('GET', `/users/${encodeURIComponent(mailbox)}/events/${encodeURIComponent(id)}?$select=${select}`, undefined,
     { Prefer: 'outlook.body-content-type="text", outlook.timezone="UTC"' })
 }

@@ -45,13 +45,15 @@ export interface CalendarEventDetail extends CalendarEvent {
   /** The appointment's text as plain text (for blockers: title and description of the original appointment). */
   notes: string | null
   organizer: string | null
-  attendees: { name: string, response: string }[]
+  attendees: { name: string, address: string | null, response: string }[]
   /** Link to join the online meeting (Teams), if it has one. */
   joinUrl: string | null
   /** The user may change and delete it in the cockpit: own appointments, not blockers or invitations. */
   editable: boolean
   /** One appointment of a series: changes and deleting apply to this one only. */
   occurrence: boolean
+  /** The series it belongs to (to delete the whole series), or null. */
+  seriesId: string | null
 }
 
 /** One day of the view (local date), with its appointments and their local times. */
