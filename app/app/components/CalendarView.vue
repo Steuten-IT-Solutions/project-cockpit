@@ -21,6 +21,9 @@ function go(week: string | null) {
   navigateTo({ query: { ...route.query, week: week ?? undefined } }, { replace: true })
 }
 
+/** The company's public Microsoft Bookings page (same link as on the website), to look at or pass on. */
+const BOOKINGS_URL = 'https://bookings.cloud.microsoft/book/termine@SteutenITSolutions.onmicrosoft.com/'
+
 const { data, error, status, refresh } = await useFetch<{ mailbox: string, days: CalendarDay[] }>('/api/calendar/events', {
   query: computed(() => ({ from: monday.value, days: 7 })),
 })
@@ -181,6 +184,9 @@ function times(e: CalendarDay['events'][number]): string {
         </UButton>
         <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-chevron-right" aria-label="Nächste Woche" @click="go(addDays(monday, 7))" />
         <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-refresh-cw" aria-label="Neu laden" :loading="status === 'pending'" @click="refresh()" />
+        <UButton :to="BOOKINGS_URL" target="_blank" rel="noopener noreferrer" color="neutral" variant="outline" size="sm" icon="i-lucide-calendar-check">
+          Buchungsseite
+        </UButton>
         <UButton size="sm" icon="i-lucide-plus" @click="openNew">
           Neuer Termin
         </UButton>
