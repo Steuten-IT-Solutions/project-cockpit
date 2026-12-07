@@ -23,6 +23,7 @@
     "@resvg/resvg-js": "2.6.2",
     "bcryptjs": "^3.0.3",
     "drizzle-orm": "^0.45.4",
+    "ical.js": "2.2.1",
     "imapflow": "2.10.2",
     "mailparser": "3.14.2",
     "mysql2": "^3.24.6",

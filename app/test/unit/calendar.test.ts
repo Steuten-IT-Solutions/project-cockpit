@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest'
+import { busyTimes, IcsError, localToUtc, MAX_BUSY } from '../../server/lib/calendar/ics'
+import { type Blocker, normalizeUrl, plan, syncSummary } from '../../server/lib/calendar/sync'
+
+const ZONE = 'Europe/Berlin'
+const FROM = Date.parse('2026-12-07T00:00:00Z')
+const TO = Date.parse('2027-03-01T00:00:00Z')
+const iso = (ms: number) => new Date(ms).toISOString().slice(0, 16)
+const calendar = (...parts: string[]) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//test//EN', ...parts, 'END:VCALENDAR'].join('\r\n')
+const event = (...lines: string[]) => ['BEGIN:VEVENT', 'DTSTAMP:20261201T000000Z', ...lines, 'END:VEVENT'].join('\r\n')
+const times = (text: string, from = FROM, to = TO) => busyTimes(text, from, to, ZONE).map(b => `${iso(b.start)}/${iso(b.end)}`)
+
+// Outlook names its zones the Windows way and defines them in the file.
+const OUTLOOK_ZONE = ['BEGIN:VTIMEZONE', 'TZID:W. Europe Standard Time',
+  'BEGIN:STANDARD', 'DTSTART:16010101T030000', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10', 'END:STANDARD',
+  'BEGIN:DAYLIGHT', 'DTSTART:16010101T020000', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3', 'END:DAYLIGHT',
+  'END:VTIMEZONE'].join('\r\n')
+
+describe('busyTimes', () => {
+  it('reads single appointments in UTC, in a zone of the file and in a known IANA zone', () => {
+    expect(times(calendar(OUTLOOK_ZONE,
+      event('UID:utc', 'DTSTART:20261208T080000Z', 'DTEND:20261208T090000Z'),
+      event('UID:outlook', 'DTSTART;TZID=W. Europe Standard Time:20261209T090000', 'DTEND;TZID=W. Europe Standard Time:20261209T103000'),
+      // Google names IANA zones; without a VTIMEZONE in the file it is looked up by name.
+      event('UID:google', 'DTSTART;TZID=America/New_York:20261210T090000', 'DTEND;TZID=America/New_York:20261210T100000'),
+      // No zone at all ("floating"): read in the cockpit's zone.
+      event('UID:floating', 'DTSTART:20261211T090000', 'DTEND:20261211T100000'),
+    ))).toEqual(['2026-12-08T08:00/2026-12-08T09:00', '2026-12-09T08:00/2026-12-09T09:30', '2026-12-10T14:00/2026-12-10T15:00', '2026-12-11T08:00/2026-12-11T09:00'])
+  })
+
+  it('expands repeating appointments with left out and moved occurrences', () => {
+    const text = calendar(OUTLOOK_ZONE,
+      event('UID:weekly', 'DTSTART;TZID=W. Europe Standard Time:20261208T090000', 'DTEND;TZID=W. Europe Standard Time:20261208T100000',
+        'RRULE:FREQ=WEEKLY;COUNT=4', 'EXDATE;TZID=W. Europe Standard Time:20261215T090000'),
+      event('UID:weekly', 'RECURRENCE-ID;TZID=W. Europe Standard Time:20261222T090000',
+        'DTSTART;TZID=W. Europe Standard Time:20261222T140000', 'DTEND;TZID=W. Europe Standard Time:20261222T150000'),
+    )
+    expect(times(text)).toEqual(['2026-12-08T08:00/2026-12-08T09:00', '2026-12-22T13:00/2026-12-22T14:00', '2026-12-29T08:00/2026-12-29T09:00'])
+    // The moved occurrence keeps its key, so its blocker is moved instead of replaced.
+    const before = busyTimes(calendar(OUTLOOK_ZONE, event('UID:weekly', 'DTSTART;TZID=W. Europe Standard Time:20261208T090000',
+      'DTEND;TZID=W. Europe Standard Time:20261208T100000', 'RRULE:FREQ=WEEKLY;COUNT=4')), FROM, TO, ZONE)
+    const after = busyTimes(text, FROM, TO, ZONE)
+    expect(after[1]!.key).toBe(before[2]!.key)
+    expect(new Set(before.map(b => b.key)).size).toBe(4)
+  })
+
+  it('follows summer time in repeating appointments', () => {
+    expect(times(calendar(event('UID:x', 'DTSTART;TZID=Europe/Berlin:20270322T090000', 'DTEND;TZID=Europe/Berlin:20270322T100000', 'RRULE:FREQ=WEEKLY;COUNT=2')), FROM, Date.parse('2027-04-30T00:00:00Z')))
+      .toEqual(['2027-03-22T08:00/2027-03-22T09:00', '2027-03-29T07:00/2027-03-29T08:00'])
+  })
+
+  it('leaves out cancelled, free and available appointments', () => {
+    expect(times(calendar(
+      event('UID:a', 'DTSTART:20261208T080000Z', 'DTEND:20261208T090000Z', 'STATUS:CANCELLED'),
+      event('UID:b', 'DTSTART:20261208T080000Z', 'DTEND:20261208T090000Z', 'TRANSP:TRANSPARENT'),
+      event('UID:c', 'DTSTART:20261208T080000Z', 'DTEND:20261208T090000Z', 'X-MICROSOFT-CDO-BUSYSTATUS:FREE'),
+      event('UID:d', 'DTSTART:20261208T080000Z', 'DTEND:20261208T090000Z', 'X-MICROSOFT-CDO-BUSYSTATUS:TENTATIVE'),
+      event('UID:e', 'DTSTART:20261208T080000Z', 'DTEND:20261208T080000Z'),
+    ))).toEqual(['2026-12-08T08:00/2026-12-08T09:00'])
+  })
+
+  it('blocks all-day appointments for the whole local day', () => {
+    expect(times(calendar(event('UID:holiday', 'DTSTART;VALUE=DATE:20261224', 'DTEND;VALUE=DATE:20261227'))))
+      .toEqual(['2026-12-23T23:00/2026-12-26T23:00'])
+  })
+
+  it('keeps only what overlaps the period, also from series that started long ago', () => {
+    expect(times(calendar(
+      event('UID:old', 'DTSTART:20261201T080000Z', 'DTEND:20261201T090000Z'),
+      event('UID:running', 'DTSTART:20261206T230000Z', 'DTEND:20261207T010000Z'),
+      event('UID:daily', 'DTSTART:20150101T060000Z', 'DTEND:20150101T061500Z', 'RRULE:FREQ=DAILY'),
+    ), FROM, Date.parse('2026-12-09T00:00:00Z'))).toEqual(['2026-12-06T23:00/2026-12-07T01:00', '2026-12-07T06:00/2026-12-07T06:15', '2026-12-08T06:00/2026-12-08T06:15'])
+  })
+
+  it('cuts off huge calendars', () => {
+    const text = calendar(event('UID:x', 'DTSTART:20261207T000000Z', 'DTEND:20261207T000100Z', 'RRULE:FREQ=MINUTELY;INTERVAL=5'))
+    expect(busyTimes(text, FROM, TO, ZONE)).toHaveLength(MAX_BUSY)
+  })
+
+  it('refuses what is not a calendar', () => {
+    expect(() => busyTimes('<html>Anmelden</html>', FROM, TO, ZONE)).toThrow(IcsError)
+    expect(() => busyTimes('BEGIN:VCARD\r\nEND:VCARD', FROM, TO, ZONE)).toThrow(IcsError)
+  })
+
+  it('converts wall-clock times, also around the change to summer time', () => {
+    expect(iso(localToUtc(2026, 12, 24, 0, 0, 0, ZONE))).toBe('2026-12-23T23:00')
+    expect(iso(localToUtc(2027, 7, 1, 12, 0, 0, ZONE))).toBe('2027-07-01T10:00')
+    expect(iso(localToUtc(2027, 3, 28, 3, 0, 0, ZONE))).toBe('2027-03-28T01:00')
+  })
+})
+
+describe('plan', () => {
+  const NOW = Date.parse('2026-12-07T12:00:00Z')
+  const H = 3600_000
+  const blocker = (id: number, key: string, start: number, end: number, mailbox = 'me@x'): Blocker => ({ id, sourceId: 1, key, mailbox, eventId: `e${id}`, start, end })
+
+  it('creates, moves, removes and forgets', () => {
+    const p = plan(
+      [{ key: 'same', start: NOW + H, end: NOW + 2 * H }, { key: 'moved', start: NOW + 5 * H, end: NOW + 6 * H }, { key: 'new', start: NOW + 9 * H, end: NOW + 10 * H }],
+      [blocker(1, 'same', NOW + H, NOW + 2 * H), blocker(2, 'moved', NOW + 3 * H, NOW + 4 * H), blocker(3, 'gone', NOW + H, NOW + 2 * H), blocker(4, 'over', NOW - 2 * H, NOW - H)],
+      'me@x', NOW)
+    expect(p.create.map(b => b.key)).toEqual(['new'])
+    expect(p.move.map(m => [m.blocker.id, m.busy.start])).toEqual([[2, NOW + 5 * H]])
+    expect(p.remove.map(b => b.id)).toEqual([3])
+    expect(p.forget.map(b => b.id)).toEqual([4])
+  })
+
+  it('makes blockers deleted by hand again', () => {
+    const busy = { key: 'a', start: NOW + H, end: NOW + 2 * H }
+    const p = plan([busy], [blocker(1, 'a', busy.start, busy.end), blocker(2, 'b', busy.start, busy.end)], 'me@x', NOW, new Set(['e2']))
+    expect([p.forget.map(b => b.id), p.create.map(b => b.key), p.remove.map(b => b.id)]).toEqual([[1], ['a'], [2]])
+  })
+
+  it('moves blockers to a new mailbox and removes all for an empty calendar', () => {
+    const busy = { key: 'a', start: NOW + H, end: NOW + 2 * H }
+    const p = plan([busy], [blocker(1, 'a', busy.start, busy.end, 'old@x')], 'me@x', NOW)
+    expect([p.remove.map(b => b.id), p.create.map(b => b.key)]).toEqual([[1], ['a']])
+    expect(plan([], [blocker(1, 'a', busy.start, busy.end)], 'me@x', NOW).remove).toHaveLength(1)
+  })
+})
+
+describe('normalizeUrl', () => {
+  it('accepts https and webcal, nothing else', () => {
+    expect(normalizeUrl(' webcal://p01-caldav.icloud.com/x.ics ')).toBe('https://p01-caldav.icloud.com/x.ics')
+    expect(normalizeUrl('https://calendar.google.com/calendar/ical/a%40gmail.com/private-1/basic.ics')).toBe('https://calendar.google.com/calendar/ical/a%40gmail.com/private-1/basic.ics')
+    expect(normalizeUrl('http://example.org/x.ics')).toBeNull()
+    expect(normalizeUrl('file:///etc/passwd')).toBeNull()
+    expect(normalizeUrl('kein link')).toBeNull()
+  })
+})
+
+describe('syncSummary', () => {
+  it('says what changed', () => {
+    expect(syncSummary({ created: 0, moved: 0, removed: 0, failed: [], more: false })).toBe('Kalender: alles aktuell')
+    expect(syncSummary({ created: 3, moved: 1, removed: 2, failed: [], more: true })).toBe('Kalender: 3 Blocker neu, 1 verschoben, 2 entfernt, Rest folgt beim nächsten Lauf')
+  })
+})

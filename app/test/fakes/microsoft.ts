@@ -5,6 +5,8 @@ import { createHash, randomUUID, verify, X509Certificate } from 'node:crypto'
 // issuer), so the tests prove the cockpit's JWTs, not just that some request was made.
 
 interface Message { id: string, folder: string, mime: Buffer, isRead?: boolean }
+/** A calendar event as the cockpit sends it (start/end in UTC). */
+export interface CalendarEvent { id: string, subject: string, start: { dateTime: string, timeZone: string }, end: { dateTime: string, timeZone: string }, showAs: string, sensitivity: string }
 
 export interface FakeMicrosoft {
   fetch: typeof fetch
@@ -14,6 +16,8 @@ export interface FakeMicrosoft {
   messages: Message[]
   folders: Map<string, string>
   sent: { from: string, mime: string }[]
+  /** Events in the mailbox's calendar. */
+  events: Map<string, CalendarEvent>
   calls: string[]
 }
 
@@ -31,7 +35,7 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 export function fakeMicrosoft(mailbox: string, senders: string[]): FakeMicrosoft {
   const keys = new Map<string, X509Certificate>()
   const tokens = new Set<string>()
-  const fake: FakeMicrosoft = { fetch: null as unknown as typeof fetch, upload, keys, messages: [], folders: new Map([['inbox', 'inbox-id']]), sent: [], calls: [] }
+  const fake: FakeMicrosoft = { fetch: null as unknown as typeof fetch, upload, keys, messages: [], folders: new Map([['inbox', 'inbox-id']]), sent: [], events: new Map(), calls: [] }
 
   function upload(certificatePem: string): string {
     const id = randomUUID()
@@ -132,6 +136,29 @@ export function fakeMicrosoft(mailbox: string, senders: string[]): FakeMicrosoft
       message.folder = (JSON.parse(body) as { destinationId: string }).destinationId
       message.id = randomUUID() // Graph gives a moved message a new id
       return json(201, { id: message.id })
+    }
+    if (rest === '/calendarView' && method === 'GET') {
+      // Two events per page, to exercise the paging.
+      const all = [...fake.events.keys()]
+      const skip = Number(url.searchParams.get('$skip') ?? '0')
+      const next = skip + 2 < all.length ? `https://graph.test/v1.0${prefix}/calendarView?$skip=${skip + 2}` : undefined
+      return json(200, { 'value': all.slice(skip, skip + 2).map(id => ({ id })), '@odata.nextLink': next })
+    }
+    if (rest === '/events' && method === 'POST') {
+      const event = { ...(JSON.parse(body) as Omit<CalendarEvent, 'id'>), id: randomUUID() }
+      fake.events.set(event.id, event)
+      return json(201, event)
+    }
+    const calendarEvent = /^\/events\/([^/]+)$/.exec(rest)
+    if (calendarEvent !== null && (method === 'PATCH' || method === 'DELETE')) {
+      const event = fake.events.get(calendarEvent[1]!)
+      if (event === undefined) return json(404, { error: { code: 'ErrorItemNotFound', message: 'The specified object was not found in the store.' } })
+      if (method === 'DELETE') {
+        fake.events.delete(event.id)
+        return new Response(null, { status: 204 })
+      }
+      Object.assign(event, JSON.parse(body) as Partial<CalendarEvent>)
+      return json(200, event)
     }
     return json(404, { error: { code: 'NotFound', message: `No route ${method} ${path}` } })
   }
