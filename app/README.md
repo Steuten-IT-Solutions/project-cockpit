@@ -198,7 +198,11 @@ the mail: "Application Calendars.ReadWrite" in RBAC for Applications with the sc
 Kalender" (mailboxes with `CustomAttribute3 = CockpitCalendar`); for a new user run
 `Set-Mailbox <address> -CustomAttribute3 CockpitCalendar` once. The tab "Kalender" shows the
 user's week; a click on an appointment opens its card (`GET /api/calendar/event?id=`, the
-appointment's text, people and Teams link, with "In Outlook öffnen").
+appointment's text, people and Teams link, with "In Outlook öffnen"). Own appointments can be
+added ("Neuer Termin", `POST /api/calendar/events`), changed and deleted (`PUT`/`DELETE
+/api/calendar/event?id=`, `server/lib/calendar/edit.ts`); blockers of the sync and other
+people's invitations are refused. Times go to Graph with the Windows zone name (W. Europe
+Standard Time), and an unchanged text is not sent, so its formatting stays.
 
 **Invoices without e-invoice data.** When such a file is entered, the form is filled with
 suggestions (`POST /api/erp/incoming/extract`). The text comes from the PDF itself (pdftotext)

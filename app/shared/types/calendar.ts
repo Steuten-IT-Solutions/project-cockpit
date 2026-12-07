@@ -48,6 +48,10 @@ export interface CalendarEventDetail extends CalendarEvent {
   attendees: { name: string, response: string }[]
   /** Link to join the online meeting (Teams), if it has one. */
   joinUrl: string | null
+  /** The user may change and delete it in the cockpit: own appointments, not blockers or invitations. */
+  editable: boolean
+  /** One appointment of a series: changes and deleting apply to this one only. */
+  occurrence: boolean
 }
 
 /** One day of the view (local date), with its appointments and their local times. */

@@ -1,6 +1,8 @@
 import type { H3Event } from 'h3'
 import { CalendarSync, normalizeUrl } from '../lib/calendar/sync'
-import { MicrosoftGraph } from '../lib/graph/microsoft'
+import { type GraphClient, GraphError } from '../lib/graph/client'
+import { graphProblem, MicrosoftGraph } from '../lib/graph/microsoft'
+import { readEvent, toDetail } from '../lib/calendar/view'
 
 /** The calendar sync (server/lib/calendar): blockers in Microsoft 365 for each user's other calendars. */
 export function useCalendar(event: H3Event): CalendarSync {
@@ -18,4 +20,36 @@ export function sourceInput(body: Record<string, unknown>, urlRequired: boolean)
   const url = normalizeUrl(raw)
   if (url === null) refuse('Die Adresse muss mit https:// (oder webcal://) beginnen, z. B. die „Geheime Adresse im iCal-Format“ von Google.')
   return { name, url }
+}
+
+/** The user's own Microsoft 365 calendar to write to; refuses (422) without address or Microsoft 365. */
+export async function ownCalendar(event: H3Event, userId: number): Promise<{ mailbox: string, client: GraphClient, blockers: Map<string, string> }> {
+  const calendar = useCalendar(event)
+  const { mailbox, blockers } = await calendar.viewContext(userId)
+  if (mailbox === null) refuse('Für deinen Benutzer ist keine E-Mail-Adresse eingetragen. Ein Super-Benutzer kann sie in der Benutzerverwaltung ergänzen.')
+  const client = await calendar.client()
+  if (client === null) refuse('Microsoft 365 ist im Cockpit noch nicht eingerichtet. Frag einen Super-Benutzer.')
+  return { mailbox, client, blockers }
+}
+
+/**
+ * The appointment named by ?id= in the user's own calendar, if the user may change it: it is
+ * looked up in the own mailbox (so no other calendar is reachable) and must be the user's own,
+ * not a blocker of the sync and not someone else's invitation.
+ */
+export async function ownEditableEvent(event: H3Event, userId: number): Promise<{ mailbox: string, client: GraphClient, id: string }> {
+  const id = getQuery(event).id
+  if (typeof id !== 'string' || id === '' || id.length > 512) refuse('Ungültiger Termin.')
+  const { mailbox, client, blockers } = await ownCalendar(event, userId)
+  let detail
+  try {
+    detail = toDetail(await readEvent(client, mailbox, id), blockers)
+  }
+  catch (e) {
+    if (e instanceof GraphError && (e.status === 404 || e.code === 'ErrorItemNotFound')) refuse('Den Termin gibt es nicht mehr.')
+    refuse(graphProblem(e))
+  }
+  if (detail.blockerOf !== null) refuse('Blocker trägt der Kalender-Abgleich ein. Ändere den Termin in deinem anderen Kalender, dann zieht der Abgleich nach.')
+  if (!detail.editable) refuse('Das ist eine Einladung von jemand anderem. Darauf antwortest du in Outlook.')
+  return { mailbox, client, id }
 }

@@ -38,7 +38,7 @@ export function weekNumber(date: string): number {
 }
 
 /** Local date and time of a UTC time 'YYYY-MM-DD HH:MM:SS' in a zone: ['YYYY-MM-DD', 'HH:MM']. */
-function localParts(utc: string, zone: string): [string, string] {
+export function localParts(utc: string, zone: string): [string, string] {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
     timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
   }).formatToParts(new Date(`${utc.replace(' ', 'T')}Z`)).map(x => [x.type, x.value]))

@@ -9,11 +9,7 @@ export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
   const id = getQuery(event).id
   if (typeof id !== 'string' || id === '' || id.length > 512) refuse('Ungültiger Termin.')
-  const calendar = useCalendar(event)
-  const { mailbox, blockers } = await calendar.viewContext(user.id)
-  if (mailbox === null) refuse('Für deinen Benutzer ist keine E-Mail-Adresse eingetragen.')
-  const client = await calendar.client()
-  if (client === null) refuse('Microsoft 365 ist im Cockpit noch nicht eingerichtet. Frag einen Super-Benutzer.')
+  const { mailbox, client, blockers } = await ownCalendar(event, user.id)
   try {
     return toDetail(await readEvent(client, mailbox, id), blockers)
   }
