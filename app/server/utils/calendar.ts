@@ -24,13 +24,13 @@ export function sourceInput(body: Record<string, unknown>, urlRequired: boolean)
 }
 
 /** The user's own Microsoft 365 calendar to write to; refuses (422) without address or Microsoft 365. */
-export async function ownCalendar(event: H3Event, userId: number): Promise<{ mailbox: string, client: GraphClient, blockers: Map<string, string> }> {
+export async function ownCalendar(event: H3Event, userId: number): Promise<{ mailbox: string, client: GraphClient, blockers: Map<string, string>, series: Set<string> }> {
   const calendar = useCalendar(event)
-  const { mailbox, blockers } = await calendar.viewContext(userId)
+  const { mailbox, blockers, series } = await calendar.viewContext(userId)
   if (mailbox === null) refuse('Für deinen Benutzer ist keine E-Mail-Adresse eingetragen. Ein Super-Benutzer kann sie in der Benutzerverwaltung ergänzen.')
   const client = await calendar.client()
   if (client === null) refuse('Microsoft 365 ist im Cockpit noch nicht eingerichtet. Frag einen Super-Benutzer.')
-  return { mailbox, client, blockers }
+  return { mailbox, client, blockers, series }
 }
 
 /**

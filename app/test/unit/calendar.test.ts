@@ -91,7 +91,10 @@ describe('busyTimes', () => {
       event('UID:series', 'RECURRENCE-ID:20261209T080000Z', 'DTSTART:20261209T100000Z', 'DTEND:20261209T110000Z', 'SUMMARY:Training (verlegt)'),
       event('UID:bare', 'DTSTART:20261210T080000Z', 'DTEND:20261210T090000Z'),
     )
-    expect(busyTimes(text, FROM, TO, ZONE).map(b => [b.title, b.description])).toEqual([
+    const found = busyTimes(text, FROM, TO, ZONE)
+    // Both appointments of the series share a series key; the single one has none.
+    expect([found[0]!.series, found[1]!.series === found[0]!.series, found[2]!.series]).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/), true, null])
+    expect(found.map(b => [b.title, b.description])).toEqual([
       ['Training', 'Halle 2\nTrikot mitbringen'],
       ['Training (verlegt)', ''],
       ['', ''],
@@ -108,8 +111,8 @@ describe('busyTimes', () => {
 describe('plan', () => {
   const NOW = Date.parse('2026-12-07T12:00:00Z')
   const H = 3600_000
-  const blocker = (id: number, key: string, start: number, end: number, mailbox = 'me@x', hash: string | null = 'h'): Blocker => ({ id, sourceId: 1, key, mailbox, eventId: `e${id}`, start, end, hash })
-  const want = (key: string, start: number, end: number, hash = 'h') => ({ key, start, end, title: '', description: '', hash })
+  const blocker = (id: number, key: string, start: number, end: number, mailbox = 'me@x', hash: string | null = 'h'): Blocker => ({ id, sourceId: 1, key, series: null, mailbox, eventId: `e${id}`, start, end, hash })
+  const want = (key: string, start: number, end: number, hash = 'h') => ({ key, series: null, start, end, title: '', description: '', hash })
 
   it('creates, moves, removes and forgets', () => {
     const p = plan(
@@ -144,7 +147,7 @@ describe('plan', () => {
 })
 
 describe('blocker text', () => {
-  const busy = { key: 'k', start: 0, end: 1, title: 'Zahnarzt', description: 'Dr. Müller\nKarte mitnehmen' }
+  const busy = { key: 'k', series: null, start: 0, end: 1, title: 'Zahnarzt', description: 'Dr. Müller\nKarte mitnehmen' }
 
   it('carries title and description of the appointment', () => {
     expect(blockerText('Privat', busy)).toEqual({

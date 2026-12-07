@@ -103,7 +103,7 @@ function joinUrl(value: string | null | undefined): string | null {
 const RESPONSES: Record<string, string> = { accepted: 'zugesagt', declined: 'abgesagt', tentativelyAccepted: 'mit Vorbehalt', organizer: 'Organisator', none: 'keine Antwort', notResponded: 'keine Antwort' }
 
 /** The appointment for the card. */
-export function toDetail(e: GraphEventDetail, blockers: Map<string, string>): CalendarEventDetail {
+export function toDetail(e: GraphEventDetail, blockers: Map<string, string>, blockerSeries: Set<string> = new Set()): CalendarEventDetail {
   const person = (p: { name?: string | null, address?: string | null } | undefined) => p?.name?.trim() || p?.address?.trim() || null
   return {
     ...toEvent(e, blockers),
@@ -117,6 +117,7 @@ export function toDetail(e: GraphEventDetail, blockers: Map<string, string>): Ca
     // Blockers belong to the sync (it would overwrite changes); invitations of others are answered in Outlook.
     editable: e.isOrganizer !== false && !blockers.has(e.id) && e.isCancelled !== true,
     occurrence: e.type === 'occurrence' || e.type === 'exception',
+    blockerSeries: blockers.has(e.id) && blockerSeries.has(e.id),
     seriesId: (e.type === 'occurrence' || e.type === 'exception') && typeof e.seriesMasterId === 'string' ? e.seriesMasterId : null,
   }
 }

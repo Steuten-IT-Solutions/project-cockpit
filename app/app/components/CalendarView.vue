@@ -165,6 +165,20 @@ async function removeEvent(what: 'one' | 'series') {
     await refresh()
   }
 }
+/** Removes a blocker (or all of its series) by hand; the sync remembers it and does not make it again. */
+async function hideBlocker(what: 'one' | 'series') {
+  const e = detail.value
+  if (e === null) return
+  if (confirmDelete.value !== what) {
+    confirmDelete.value = what
+    return
+  }
+  const url = `/api/calendar/blocker?id=${encodeURIComponent(e.id)}${what === 'series' ? '&series=1' : ''}`
+  if (await run(`blocker-${what}`, () => cockpitSend('DELETE', url)) !== null) {
+    cardOpen.value = false
+    await refresh()
+  }
+}
 const SHOW_AS: Record<string, string> = { free: 'Frei', tentative: 'Mit Vorbehalt', busy: 'Gebucht', oof: 'Abwesend', workingElsewhere: 'Woanders tätig' }
 
 /** Colors by Outlook's "Anzeigen als"; blockers of the sync are grey. */
@@ -305,7 +319,7 @@ function times(e: CalendarDay['events'][number]): string {
             Teil einer Serie: „Bearbeiten“ ändert nur diesen einen Termin. Die ganze Serie kannst du hier löschen; ändern in Outlook.
           </p>
           <p v-if="detail && !detail.editable && detail.blockerOf" class="text-xs text-muted">
-            Blocker trägt der Kalender-Abgleich ein. Ändere den Termin in deinem anderen Kalender.
+            Blocker trägt der Kalender-Abgleich ein. Nimmst du an dem Termin nicht teil, entferne den Blocker: Der Abgleich legt ihn dann nicht wieder an (rückgängig unter „Abgleich“ → „Wieder anzeigen“).
           </p>
           <p v-else-if="detail && !detail.editable" class="text-xs text-muted">
             Einladung von jemand anderem: Darauf antwortest du in Outlook.
@@ -319,6 +333,14 @@ function times(e: CalendarDay['events'][number]): string {
       </template>
       <template #footer>
         <div class="flex w-full flex-wrap justify-end gap-2">
+          <div v-if="detail?.blockerOf" class="me-auto flex flex-wrap gap-2">
+            <UButton color="error" :variant="confirmDelete === 'one' ? 'solid' : 'outline'" icon="i-lucide-eye-off" :loading="busy === 'blocker-one'" @click="hideBlocker('one')">
+              {{ confirmDelete === 'one' ? 'Wirklich entfernen?' : 'Blocker entfernen' }}
+            </UButton>
+            <UButton v-if="detail.blockerSeries" color="error" :variant="confirmDelete === 'series' ? 'solid' : 'outline'" icon="i-lucide-eye-off" :loading="busy === 'blocker-series'" @click="hideBlocker('series')">
+              {{ confirmDelete === 'series' ? 'Ganze Serie wirklich entfernen?' : 'Für ganze Serie entfernen' }}
+            </UButton>
+          </div>
           <div v-if="detail?.editable" class="me-auto flex flex-wrap gap-2">
             <UButton color="error" :variant="confirmDelete === 'one' ? 'solid' : 'outline'" icon="i-lucide-trash-2" :loading="busy === 'event-delete-one'" @click="removeEvent('one')">
               {{ confirmDelete === 'one' ? 'Wirklich löschen?' : detail.seriesId ? 'Diesen löschen' : 'Löschen' }}
