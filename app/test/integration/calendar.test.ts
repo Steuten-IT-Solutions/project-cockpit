@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createPool, type Pool } from 'mysql2/promise'
+import { parseEventInput, toGraph } from '../../server/lib/calendar/edit'
 import { CalendarSync } from '../../server/lib/calendar/sync'
 import { readCalendar, readEvent, toDetail, toEvents } from '../../server/lib/calendar/view'
 import { Crypto, deriveAppKey } from '../../server/lib/crypto'
@@ -118,6 +119,23 @@ describe('Calendar sync', () => {
     const card = toDetail(await readEvent(client, mailbox!, events[0]!.id), blockers)
     expect(card).toMatchObject({ title: 'Blocker: Privat', blockerOf: 'Privat', start: '2026-12-08 14:00:00' })
     expect(card.notes).toMatch(/^Vom Cockpit eingetragen/)
+  })
+
+  it('lets the user add, change and delete own appointments, which the sync leaves alone', async () => {
+    const { mailbox, blockers } = await sync.viewContext(me)
+    const client = (await sync.client())!
+    const path = `/users/${encodeURIComponent(mailbox!)}/events`
+    const input = parseEventInput({ title: 'Kundentermin', startDate: '2026-12-10', startTime: '15:00', endDate: '2026-12-10', endTime: '16:00', notes: 'Agenda' })
+    const created = await client.json<{ id: string }>('POST', path, { json: toGraph(input, 'Europe/Berlin') })
+    expect(toDetail(await readEvent(client, mailbox!, created.id), blockers)).toMatchObject({ title: 'Kundentermin', notes: 'Agenda', editable: true, blockerOf: null })
+    const blocker = [...blockers.keys()][0]!
+    expect(toDetail(await readEvent(client, mailbox!, blocker), blockers).editable).toBe(false)
+    expect(await sync.run()).toEqual({ created: 0, moved: 0, removed: 0, failed: [], more: false })
+    expect(fake.events.has(created.id)).toBe(true)
+    await client.call('PATCH', `${path}/${created.id}`, { json: toGraph({ ...input, title: 'Kundentermin (verschoben)', notes: null }, 'Europe/Berlin') })
+    expect(fake.events.get(created.id)).toMatchObject({ subject: 'Kundentermin (verschoben)', body: { content: 'Agenda' } })
+    await client.call('DELETE', `${path}/${created.id}`)
+    expect(fake.events.has(created.id)).toBe(false)
   })
 
   it('keeps the blockers when the address stops working', async () => {

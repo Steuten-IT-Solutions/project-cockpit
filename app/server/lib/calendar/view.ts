@@ -30,6 +30,9 @@ export interface GraphEventDetail extends GraphEvent {
   organizer?: { emailAddress?: { name?: string | null, address?: string | null } } | null
   attendees?: { emailAddress?: { name?: string | null, address?: string | null }, status?: { response?: string | null } | null }[] | null
   onlineMeeting?: { joinUrl?: string | null } | null
+  isOrganizer?: boolean
+  /** singleInstance, occurrence (of a series), exception (changed occurrence) or seriesMaster. */
+  type?: string | null
 }
 
 /** Longest text shown on the card. */
@@ -109,12 +112,15 @@ export function toDetail(e: GraphEventDetail, blockers: Map<string, string>): Ca
       return name === null ? [] : [{ name, response: RESPONSES[a.status?.response ?? 'none'] ?? 'keine Antwort' }]
     }),
     joinUrl: joinUrl(e.onlineMeeting?.joinUrl),
+    // Blockers belong to the sync (it would overwrite changes); invitations of others are answered in Outlook.
+    editable: e.isOrganizer !== false && !blockers.has(e.id) && e.isCancelled !== true,
+    occurrence: e.type === 'occurrence' || e.type === 'exception',
   }
 }
 
 /** One appointment of a mailbox's calendar, with its text as plain text. Times in UTC. */
 export async function readEvent(client: GraphClient, mailbox: string, id: string): Promise<GraphEventDetail> {
-  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink,body,organizer,attendees,onlineMeeting'
+  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink,body,organizer,attendees,onlineMeeting,isOrganizer,type'
   return await client.json<GraphEventDetail>('GET', `/users/${encodeURIComponent(mailbox)}/events/${encodeURIComponent(id)}?$select=${select}`, undefined,
     { Prefer: 'outlook.body-content-type="text", outlook.timezone="UTC"' })
 }

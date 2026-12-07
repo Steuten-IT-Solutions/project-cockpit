@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { today } from '#shared/lib/erp'
-import { addDays, dayLabel, mondayOf, periodLabel, weekLabel, weekNumber } from '#shared/lib/calendar'
+import { addDays, dayLabel, localParts, mondayOf, periodLabel, weekLabel, weekNumber } from '#shared/lib/calendar'
 import type { CalendarDay, CalendarEvent, CalendarEventDetail } from '#shared/types/calendar'
 
 // "Mein Kalender" → Ansicht: one week of the user's own Microsoft 365 calendar. On a phone the
-// days stand below each other, on wide screens side by side. Read-only; a click on an
-// appointment opens its card (details loaded on demand), from there it can be opened in Outlook.
+// days stand below each other, on wide screens side by side. A click on an appointment opens its
+// card (details loaded on demand); own appointments can be changed or deleted there, and
+// "Neuer Termin" adds one. Blockers of the sync and invitations of others are only shown.
 const session = useCockpitSession()
 const timezone = computed(() => session.value?.timezone ?? 'Europe/Berlin')
 const todayDate = computed(() => today(timezone.value))
@@ -51,6 +52,71 @@ async function openCard(e: CalendarEvent) {
   }
 }
 const card = computed<CalendarEvent | null>(() => detail.value ?? selected.value)
+
+// The appointment form, for "new" (editId null) and for changing an own appointment.
+const { busy, run } = useAction()
+const formOpen = ref(false)
+const editId = ref<string | null>(null)
+const form = reactive({ title: '', allDay: false, startDate: '', startTime: '09:00', endDate: '', endTime: '10:00', location: '', notes: '', showAs: 'busy' })
+/** The text as loaded: only a changed text is sent, so formatting and Teams details of an untouched one stay. */
+let loadedNotes = ''
+const showAsItems = [
+  { label: 'Gebucht', value: 'busy' }, { label: 'Mit Vorbehalt', value: 'tentative' }, { label: 'Frei', value: 'free' },
+  { label: 'Abwesend', value: 'oof' }, { label: 'Woanders tätig', value: 'workingElsewhere' },
+]
+function openNew() {
+  // Today when it is in the shown week, otherwise the Monday of the week.
+  const date = todayDate.value >= monday.value && todayDate.value <= addDays(monday.value, 6) ? todayDate.value : monday.value
+  editId.value = null
+  loadedNotes = ''
+  Object.assign(form, { title: '', allDay: false, startDate: date, startTime: '09:00', endDate: date, endTime: '10:00', location: '', notes: '', showAs: 'busy' })
+  formOpen.value = true
+}
+function openEdit() {
+  const e = detail.value
+  if (e === null) return
+  const [startDate, startTime] = e.allDay ? [e.start.slice(0, 10), '09:00'] : localParts(e.start, timezone.value)
+  const [endDate, endTime] = e.allDay ? [addDays(e.end.slice(0, 10), -1), '10:00'] : localParts(e.end, timezone.value)
+  editId.value = e.id
+  loadedNotes = e.notes ?? ''
+  Object.assign(form, { title: e.title === '(ohne Titel)' ? '' : e.title, allDay: e.allDay, startDate, startTime, endDate, endTime, location: e.location ?? '', notes: loadedNotes, showAs: e.showAs })
+  cardOpen.value = false
+  formOpen.value = true
+}
+/** Moving the start date moves the end date by as many days, so the length stays. */
+function setStartDate(value: string) {
+  const old = form.startDate
+  form.startDate = value
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value) && /^\d{4}-\d{2}-\d{2}$/.test(old) && /^\d{4}-\d{2}-\d{2}$/.test(form.endDate)) {
+    form.endDate = addDays(form.endDate, Math.round((Date.parse(`${value}T12:00:00Z`) - Date.parse(`${old}T12:00:00Z`)) / 86400_000))
+  }
+}
+async function save() {
+  const payload: Record<string, unknown> = { ...form, notes: editId.value !== null && form.notes.trim() === loadedNotes.trim() ? undefined : form.notes }
+  const result = editId.value === null
+    ? await run('event', () => cockpitSend('POST', '/api/calendar/events', payload))
+    : await run('event', () => cockpitSend('PUT', `/api/calendar/event?id=${encodeURIComponent(editId.value!)}`, payload))
+  if (result !== null) {
+    formOpen.value = false
+    await refresh()
+  }
+}
+const confirmDelete = ref(false)
+watch(cardOpen, () => {
+  confirmDelete.value = false
+})
+async function removeEvent() {
+  const e = detail.value
+  if (e === null) return
+  if (!confirmDelete.value) {
+    confirmDelete.value = true
+    return
+  }
+  if (await run('event-delete', () => cockpitSend('DELETE', `/api/calendar/event?id=${encodeURIComponent(e.id)}`)) !== null) {
+    cardOpen.value = false
+    await refresh()
+  }
+}
 const SHOW_AS: Record<string, string> = { free: 'Frei', tentative: 'Mit Vorbehalt', busy: 'Gebucht', oof: 'Abwesend', workingElsewhere: 'Woanders tätig' }
 
 /** Colors by Outlook's "Anzeigen als"; blockers of the sync are grey. */
@@ -86,6 +152,9 @@ function times(e: CalendarDay['events'][number]): string {
         </UButton>
         <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-chevron-right" aria-label="Nächste Woche" @click="go(addDays(monday, 7))" />
         <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-refresh-cw" aria-label="Neu laden" :loading="status === 'pending'" @click="refresh()" />
+        <UButton size="sm" icon="i-lucide-plus" @click="openNew">
+          Neuer Termin
+        </UButton>
       </div>
     </div>
 
@@ -121,7 +190,7 @@ function times(e: CalendarDay['events'][number]): string {
       </section>
     </div>
     <p class="text-xs text-muted">
-      Grau sind die Blocker aus deinen anderen Kalendern, gestrichelt Termine, die als „Frei“ markiert sind. Ein Klick zeigt die Einzelheiten.
+      Grau sind die Blocker aus deinen anderen Kalendern, gestrichelt Termine, die als „Frei“ markiert sind. Ein Klick zeigt die Einzelheiten; eigene Termine kannst du dort ändern oder löschen.
     </p>
 
     <UModal v-model:open="cardOpen" :title="card?.title ?? 'Termin'" :description="card ? periodLabel(card.start, card.end, card.allDay, timezone) : undefined">
@@ -168,6 +237,18 @@ function times(e: CalendarDay['events'][number]): string {
           <UButton v-if="detail?.joinUrl" :to="detail.joinUrl" target="_blank" rel="noopener" icon="i-lucide-video" color="primary" variant="soft">
             Besprechung beitreten
           </UButton>
+          <p v-if="detail?.editable && detail.attendees.length > 0" class="text-xs text-muted">
+            Änderungen und Löschen gehen an die Teilnehmer (als Aktualisierung bzw. Absage).
+          </p>
+          <p v-if="detail?.editable && detail.occurrence" class="text-xs text-muted">
+            Teil einer Serie: Änderungen und Löschen gelten nur für diesen einen Termin.
+          </p>
+          <p v-if="detail && !detail.editable && detail.blockerOf" class="text-xs text-muted">
+            Blocker trägt der Kalender-Abgleich ein. Ändere den Termin in deinem anderen Kalender.
+          </p>
+          <p v-else-if="detail && !detail.editable" class="text-xs text-muted">
+            Einladung von jemand anderem: Darauf antwortest du in Outlook.
+          </p>
           <USkeleton v-if="detailLoading" class="h-16 w-full" />
           <UAlert v-else-if="detailError" color="error" variant="subtle" :title="detailError" />
           <p v-else-if="detail?.notes" class="max-h-80 overflow-y-auto whitespace-pre-line break-words rounded-md bg-elevated p-3">
@@ -176,12 +257,62 @@ function times(e: CalendarDay['events'][number]): string {
         </div>
       </template>
       <template #footer>
-        <div class="flex w-full justify-end gap-2">
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <UButton v-if="detail?.editable" color="error" :variant="confirmDelete ? 'solid' : 'outline'" icon="i-lucide-trash-2" class="me-auto" :loading="busy === 'event-delete'" @click="removeEvent">
+            {{ confirmDelete ? 'Wirklich löschen?' : 'Löschen' }}
+          </UButton>
+          <UButton v-if="detail?.editable" color="neutral" variant="outline" icon="i-lucide-pencil" @click="openEdit">
+            Bearbeiten
+          </UButton>
           <UButton v-if="card?.link" :to="card.link" target="_blank" rel="noopener" color="neutral" variant="outline" icon="i-lucide-external-link">
             In Outlook öffnen
           </UButton>
           <UButton color="neutral" @click="cardOpen = false">
             Schließen
+          </UButton>
+        </div>
+      </template>
+    </UModal>
+
+    <UModal v-model:open="formOpen" :title="editId === null ? 'Neuer Termin' : 'Termin bearbeiten'">
+      <template #body>
+        <form id="calendar-event" class="space-y-3" @submit.prevent="save">
+          <UFormField label="Titel" required>
+            <UInput v-model="form.title" :maxlength="255" class="w-full" autofocus />
+          </UFormField>
+          <USwitch v-model="form.allDay" label="Ganztägig" />
+          <div class="grid grid-cols-2 gap-3">
+            <UFormField label="Beginn">
+              <UInput :model-value="form.startDate" type="date" class="w-full" @update:model-value="setStartDate(String($event))" />
+            </UFormField>
+            <UFormField v-if="!form.allDay" label="Uhrzeit">
+              <UInput v-model="form.startTime" type="time" class="w-full" />
+            </UFormField>
+            <UFormField label="Ende">
+              <UInput v-model="form.endDate" type="date" :min="form.startDate" class="w-full" />
+            </UFormField>
+            <UFormField v-if="!form.allDay" label="Uhrzeit">
+              <UInput v-model="form.endTime" type="time" class="w-full" />
+            </UFormField>
+          </div>
+          <UFormField label="Ort">
+            <UInput v-model="form.location" :maxlength="255" class="w-full" />
+          </UFormField>
+          <UFormField label="Anzeigen als">
+            <USelect v-model="form.showAs" :items="showAsItems" class="w-full" />
+          </UFormField>
+          <UFormField label="Notiz">
+            <UTextarea v-model="form.notes" :rows="4" autoresize class="w-full" />
+          </UFormField>
+        </form>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton color="neutral" variant="outline" @click="formOpen = false">
+            Abbrechen
+          </UButton>
+          <UButton type="submit" form="calendar-event" :loading="busy === 'event'">
+            Speichern
           </UButton>
         </div>
       </template>
