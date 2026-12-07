@@ -33,7 +33,7 @@ const MAX_BYTES = 10 * 1024 * 1024
 const TIMEOUT = 30_000
 const LOCK = 'cockpit_calendar'
 /** Marks the cockpit's events at Microsoft, so they can be found even without the database. */
-const MARKER = 'String {5b7e2c1a-93d4-4f0e-8a61-2c9f4d7b3e15} Name CockpitBlocker'
+export const MARKER = 'String {5b7e2c1a-93d4-4f0e-8a61-2c9f4d7b3e15} Name CockpitBlocker'
 
 export type { CalendarSettings, CalendarSourceInfo }
 

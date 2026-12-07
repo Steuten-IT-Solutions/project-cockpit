@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import type { GraphClient } from '../graph/client'
+import { MARKER } from './sync'
 import { bodyText, type GraphEventDetail } from './view'
 
 // "Mein Kalender" → Kalender-Link: the user's own Microsoft 365 calendar as an iCalendar file
 // (RFC 5545) under a secret address, to subscribe to in another calendar (e.g. the private
-// Google calendar). The sync's blockers are left out: they stand for appointments of the other
+// Google calendar). The sync's blockers are left out (by the cockpit's list and by their marker): they stand for appointments of the other
 // calendars, which would otherwise show up twice there. Cancelled appointments are left out too.
 
 /** How far back and ahead the file reaches. */
@@ -20,13 +21,17 @@ export function tokenHash(token: string): string {
   return createHash('sha256').update(token).digest('hex')
 }
 
-type FeedGraphEvent = GraphEventDetail & { sensitivity?: string | null }
+type FeedGraphEvent = GraphEventDetail & { sensitivity?: string | null, singleValueExtendedProperties?: { id: string, value: string }[] | null }
 
 /** The appointments of a mailbox between two UTC times ('YYYY-MM-DDTHH:MM:SSZ'), text as plain text, times in UTC. */
 export async function readFeed(client: GraphClient, mailbox: string, from: string, to: string): Promise<FeedGraphEvent[]> {
   const events: FeedGraphEvent[] = []
   const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,body,sensitivity'
-  let path: string | null = `/users/${encodeURIComponent(mailbox)}/calendarView?startDateTime=${from}&endDateTime=${to}&$select=${select}&$top=200`
+  // The marker the sync writes into each blocker comes along, so blockers are recognised even
+  // without the cockpit's own list of them: it forgets blockers that are over, but they stay in
+  // Outlook, and the file reaches 30 days back.
+  const expand = `singleValueExtendedProperties($filter=id eq '${MARKER}')`
+  let path: string | null = `/users/${encodeURIComponent(mailbox)}/calendarView?startDateTime=${from}&endDateTime=${to}&$select=${select}&$expand=${encodeURIComponent(expand)}&$top=200`
   for (let page = 0; path !== null && page < PAGE_LIMIT; page++) {
     const data: { 'value': FeedGraphEvent[], '@odata.nextLink'?: string } = await client.json('GET', path, undefined,
       { Prefer: 'outlook.body-content-type="text", outlook.timezone="UTC"' })
@@ -76,7 +81,7 @@ export function toIcs(events: FeedGraphEvent[], blockers: Set<string>, name: str
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Steuten IT Solutions//Cockpit//DE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeText(name)}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H']
   for (const e of events) {
-    if (e.isCancelled === true || blockers.has(e.id)) continue
+    if (e.isCancelled === true || blockers.has(e.id) || (e.singleValueExtendedProperties ?? []).length > 0) continue
     const uid = `${createHash('sha256').update(e.id).digest('hex').slice(0, 32)}@cockpit.steuten-it-solutions.de`
     lines.push('BEGIN:VEVENT', `UID:${uid}`, `DTSTAMP:${stamp}`)
     if (e.isAllDay === true) lines.push(`DTSTART;VALUE=DATE:${dateStamp(e.start.dateTime)}`, `DTEND;VALUE=DATE:${dateStamp(e.end.dateTime)}`)
