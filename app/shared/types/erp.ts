@@ -60,6 +60,15 @@ export interface Customer {
   note: string | null
   /** Own payment term (Zahlungsbedingung); null = the default term. */
   paymentTermId: number | null
+  /** Customer category (Kundenkategorie) for category prices; null = none. */
+  categoryId: number | null
+  archived: boolean
+}
+
+/** A customer category (Kundenkategorie), e.g. "Privat" or "Verein"; the price list can have prices per category. */
+export interface CustomerCategory {
+  id: number
+  name: string
   archived: boolean
 }
 
@@ -88,12 +97,14 @@ export interface PaymentTerm {
   archived: boolean
 }
 
-/** A price-list entry of an article: for every customer (customerId null) or one, optionally limited in time. */
+/** A price-list entry of an article: for every customer (both ids null), a customer category or one customer, optionally limited in time. */
 export interface CatalogPrice {
   id: number
   catalogItemId: number
   customerId: number | null
   customerName: string | null
+  categoryId: number | null
+  categoryName: string | null
   unitPriceCents: number
   /** First and last day it applies (YYYY-MM-DD, inclusive); null = open. */
   validFrom: string | null

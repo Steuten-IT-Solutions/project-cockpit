@@ -144,7 +144,7 @@ const { open: openFile, openTab, busy: fileBusy } = useOpenFile()
         <UFormField label="Hinweis" hint="optional, steht auf dem Dokument">
           <UTextarea v-model="form.note" :rows="2" :maxlength="2000" autoresize class="w-full" />
         </UFormField>
-        <ErpLines v-model="form.lines" :catalog="data.catalog" :small-business="data.smallBusiness" :customer-id="form.customerId" :day="form.deliveryDate" />
+        <ErpLines v-model="form.lines" :catalog="data.catalog" :small-business="data.smallBusiness" :customer-id="form.customerId" :customers="data.customers" :day="form.deliveryDate" />
         <div class="flex flex-wrap gap-2 border-t border-default pt-4">
           <UButton type="submit" :loading="busy === 'save'">
             Speichern

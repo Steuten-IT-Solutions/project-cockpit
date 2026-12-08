@@ -11,18 +11,20 @@ export default defineEventHandler(async (event) => {
   const customer = await erp.master.customer(idParam(event))
   if (customer === null) throw createError({ statusCode: 404, statusMessage: 'Den Kunden gibt es nicht.' })
   const today = erp.today()
-  const [invoices, documents, subscriptions, projects, paymentTerms] = await Promise.all([
+  const [invoices, documents, subscriptions, projects, paymentTerms, categories] = await Promise.all([
     new InvoiceRepository(erp.pool).list(today),
     new SalesRepository(erp.pool).list(),
     new SubscriptionRepository(erp.pool).list(),
     erp.master.projects(),
     erp.master.paymentTerms(),
+    erp.master.categories(),
   ])
   const mine = invoices.filter(i => i.customerId === customer.id)
   return {
     customer,
     projects,
     paymentTerms,
+    categories,
     invoices: mine,
     documents: documents.filter(d => d.customerId === customer.id),
     subscriptions: subscriptions.filter(s => s.customerId === customer.id),

@@ -91,4 +91,39 @@ describe('price lists and article tools', () => {
     expect((await callTool(catalog, 'delete_article_price', { articleId, priceId: price.id })).isError).toBe(true)
     expect((await callTool(catalog, 'update_article', { articleId, archived: true })).structuredContent).toMatchObject({ archived: true })
   })
+
+  it('gives customer categories their own prices', async () => {
+    const created = await send('POST', '/api/erp/customer-categories', { name: 'Privat' })
+    expect(created.status).toBe(200)
+    const categoryId = created.body.id as number
+    expect((await send('POST', '/api/erp/customer-categories', { name: ' ' })).status).toBe(422)
+    const privateId = (await send('POST', '/api/erp/customers', { kind: 'private', name: 'Erika Muster', street: 'Weg 4', postcode: '10115', city: 'Berlin', categoryId })).body.id as number
+    const advice = (await send('POST', '/api/erp/catalog', { name: 'Beratung', unit: 'HUR', price: '160,00', vatRate: 0 })).body.id as number
+    expect((await send('POST', `/api/erp/catalog/${advice}/prices`, { price: '100,00', categoryId })).status).toBe(200)
+    expect((await send('POST', `/api/erp/catalog/${advice}/prices`, { price: '1', categoryId, customerId: privateId })).status).toBe(422)
+
+    const page = (await send('GET', `/api/erp/catalog/${advice}`)).body
+    expect(page.prices).toEqual([expect.objectContaining({ customerId: null, categoryId, categoryName: 'Privat', unitPriceCents: 10000 })])
+    expect(page.categories).toEqual([{ id: categoryId, name: 'Privat' }])
+    const customer = (await send('GET', `/api/erp/customers/${privateId}`)).body as { customer: { categoryId: number }, categories: unknown[] }
+    expect(customer.customer.categoryId).toBe(categoryId)
+    expect((await send('GET', '/api/erp/customer-categories')).body.categories).toEqual([{ id: categoryId, name: 'Privat', archived: false, customers: 1 }])
+
+    // The MCP tools see the category: the private customer gets 100 €, a business customer 160 €.
+    const priceOf = async (id: number) => ((await callTool(catalog, 'list_articles', { customerId: id, query: 'Beratung' })).structuredContent as { articles: Record<string, unknown>[] })
+      .articles.find(a => a.id === advice)
+    expect(await priceOf(privateId)).toMatchObject({ effectivePriceCents: 10000, effectivePriceSource: 'category' })
+    expect(await priceOf(otherId)).toMatchObject({ effectivePriceCents: 16000, effectivePriceSource: 'article' })
+    expect((await callTool(catalog, 'list_customer_categories')).structuredContent).toMatchObject({ categories: [{ id: categoryId, name: 'Privat', customers: 1 }] })
+    expect((await callTool(catalog, 'create_customer_category', { name: 'privat' })).isError).toBe(true)
+    expect((await callTool(catalog, 'create_customer_category', { name: 'Verein' })).structuredContent).toMatchObject({ created: 'customer_category', name: 'Verein' })
+    const verein = (await callTool(catalog, 'add_article_price', { articleId: advice, categoryId: categoryId + 1, price: 120 })).structuredContent!
+    expect(verein).toMatchObject({ created: 'article_price', unitPriceCents: 12000 })
+
+    // Archived categories are not offered any more, but the customer may keep its own.
+    expect((await send('POST', `/api/erp/customer-categories/${categoryId}/archive`, { archived: true })).status).toBe(200)
+    const body = { kind: 'private', name: 'Erika Muster', street: 'Weg 4', postcode: '10115', city: 'Berlin', categoryId }
+    expect((await send('PUT', `/api/erp/customers/${privateId}`, body)).status).toBe(200)
+    expect((await send('PUT', `/api/erp/customers/${otherId}`, { ...body, name: 'Andere AG', kind: 'business' })).status).toBe(422)
+  })
 })

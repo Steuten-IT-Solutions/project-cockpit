@@ -148,6 +148,7 @@ export const SEARCH_PAGES: SearchEntry[] = [
   { kind: 'page', title: 'Kunden', detail: 'ERP', to: '/erp/customers', text: 'kontakte adressen kunde anlegen sprache englisch english' },
   { kind: 'page', title: 'Artikel', detail: 'ERP', to: '/erp/articles', text: 'katalog leistungen produkte preise preisliste sonderpreis kundenpreis' },
   { kind: 'page', title: 'Zahlungsbedingungen', detail: 'ERP', to: '/erp/payment-terms', text: 'zahlungsziel skonto zahlungsfrist netto tage fälligkeit' },
+  { kind: 'page', title: 'Kundenkategorien', detail: 'ERP', to: '/erp/customer-categories', text: 'kategorie privat verein firma kundengruppe preisgruppe preise' },
   { kind: 'page', title: 'Lieferanten', detail: 'ERP', to: '/erp/suppliers', text: 'lieferant kreditoren anbieter adressen' },
   { kind: 'page', title: 'Auswertung', detail: 'ERP', to: '/erp/reports', text: 'bericht euer einnahmen überschuss umsatzsteuer export steuerberater datev csv' },
   { kind: 'page', title: 'Einstellungen', detail: 'ERP', to: '/erp/settings', text: 'einstellungen konfiguration' },
