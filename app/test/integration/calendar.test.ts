@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createPool, type Pool } from 'mysql2/promise'
+import { CalendarCustomers } from '../../server/lib/calendar/customers'
 import { parseEventInput, toGraph } from '../../server/lib/calendar/edit'
 import { readFeed, setFeedExcluded, toIcs } from '../../server/lib/calendar/feed'
 import { CalendarSync } from '../../server/lib/calendar/sync'
@@ -255,6 +256,35 @@ describe('Calendar sync', () => {
     expect(await sync.run(me)).toMatchObject({ removed: 1 })
     expect(fake.events.size).toBe(0)
     expect(await sync.run()).toBe('off')
+  })
+
+  it('links appointments to customers per user, by the series for appointments of a series', async () => {
+    await sql(`INSERT INTO customers (id, kind, name, street, postcode, city, country, created_at) VALUES
+      (31, 'business', 'Acme GmbH', 'Weg 1', '40668', 'Meerbusch', 'DE', UTC_TIMESTAMP()),
+      (32, 'private', 'Erika Meier', 'Weg 2', '40668', 'Meerbusch', 'DE', UTC_TIMESTAMP())`)
+    await sql('UPDATE customers SET archived_at = UTC_TIMESTAMP() WHERE id = 32')
+    const links = new CalendarCustomers(pool)
+    expect(await links.choices()).toContainEqual({ id: 31, name: 'Acme GmbH' })
+    expect((await links.choices()).some(c => c.id === 32)).toBe(false)
+    expect(await links.active(31)).toEqual({ id: 31, name: 'Acme GmbH' })
+    expect(await links.active(32)).toBeNull()
+    // Graph ids are long; they are stored whole and found by their hash.
+    const long = `AAMkAG${'x'.repeat(300)}=`
+    await links.set(me, long, 31, NOW_SQL)
+    await links.set(me, 'series-1', 31, NOW_SQL)
+    await links.set(me, 'series-1', 32, NOW_SQL) // replaces; an archived customer keeps showing where it is linked
+    const found = await links.forEvents(me, [long, 'series-1', 'unknown', ''])
+    expect(Object.fromEntries(found)).toEqual({ [long]: { id: 31, name: 'Acme GmbH' }, 'series-1': { id: 32, name: 'Erika Meier' } })
+    const occurrence = { id: 'occ', subject: 'Termin', start: { dateTime: '2026-12-08T08:00:00', timeZone: 'UTC' }, end: { dateTime: '2026-12-08T09:00:00', timeZone: 'UTC' }, seriesMasterId: 'series-1' }
+    expect(toEvents([occurrence], new Map(), found)[0]!.customer).toEqual({ id: 32, name: 'Erika Meier' })
+    // Another user sees none of them, even for the same ids.
+    const [anna] = await sql("SELECT id FROM users WHERE username = 'anna'") as { id: number }[]
+    expect((await links.forEvents(anna!.id, [long, 'series-1'])).size).toBe(0)
+    await links.remove(anna!.id, long)
+    expect((await links.forEvents(me, [long])).size).toBe(1)
+    await links.set(me, long, null, NOW_SQL)
+    await links.remove(me, 'series-1')
+    expect((await links.forEvents(me, [long, 'series-1'])).size).toBe(0)
   })
 
   it('reports missing rights at Microsoft per user, in German', async () => {

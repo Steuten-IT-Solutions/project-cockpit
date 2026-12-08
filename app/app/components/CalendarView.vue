@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { today } from '#shared/lib/erp'
 import { addDays, dayLabel, localParts, mondayOf, periodLabel, weekLabel, weekNumber } from '#shared/lib/calendar'
-import type { CalendarDay, CalendarEvent, CalendarEventDetail } from '#shared/types/calendar'
+import type { CalendarCustomer, CalendarDay, CalendarEvent, CalendarEventDetail } from '#shared/types/calendar'
 
 // "Mein Kalender" → Ansicht: one week of the user's own Microsoft 365 calendar. On a phone the
 // days stand below each other, on wide screens side by side. A click on an appointment opens its
 // card (details loaded on demand); own appointments can be changed or deleted there, and
 // "Neuer Termin" adds one. Blockers of the sync and invitations of others are only shown.
+// Users with the sales role can also say which customer an appointment is for (kept in the
+// cockpit, not in Outlook): in the form and directly on the card, invitations included.
 const session = useCockpitSession()
 const timezone = computed(() => session.value?.timezone ?? 'Europe/Berlin')
 const todayDate = computed(() => today(timezone.value))
@@ -72,6 +74,44 @@ async function openCard(e: CalendarEvent) {
 }
 const card = computed<CalendarEvent | null>(() => detail.value ?? selected.value)
 
+// Customers: only for users who may open the customers (sales or super); the server checks it too.
+const access = useAccess()
+const linksCustomers = computed(() => access.can('sales'))
+const customerChoices = ref<CalendarCustomer[] | null>(null)
+/** Loads the customers once, when a form or card needs them. */
+async function loadCustomers() {
+  if (!linksCustomers.value || customerChoices.value !== null) return
+  try {
+    customerChoices.value = (await $fetch<{ customers: CalendarCustomer[] }>('/api/calendar/customers')).customers
+  }
+  catch (err) {
+    notice.warn(`Kunden konnten nicht geladen werden: ${errorMessage(err)}`)
+  }
+}
+/** The choices, plus the current customer should it be archived meanwhile (so its name still shows). */
+function customerItems(current: CalendarCustomer | null) {
+  const list = customerChoices.value ?? []
+  const all = current !== null && !list.some(c => c.id === current.id) ? [current, ...list] : list
+  return all.map(c => ({ label: c.name, value: c.id }))
+}
+/** Chooses or removes the customer of the open card right away (also for invitations of others). */
+async function setCardCustomer(value: number | null | undefined) {
+  const e = detail.value
+  if (e === null) return
+  const customerId = value ?? null
+  // The clear button reports twice (cleared value and "clear"); one request is enough.
+  if (customerId === (e.customer?.id ?? null) || busy.value === 'card-customer') return
+  const result = await run('card-customer', () => cockpitSend('PUT', `/api/calendar/event-customer?id=${encodeURIComponent(e.id)}`, { customerId }))
+  if (result !== null) {
+    const chosen = customerChoices.value?.find(c => c.id === customerId) ?? null
+    if (detail.value?.id === e.id) detail.value = { ...e, customer: chosen }
+    await refresh()
+  }
+}
+watch(cardOpen, (open) => {
+  if (open) void loadCustomers()
+})
+
 // The appointment form, for "new" (editId null) and for changing an own appointment.
 const { busy, run } = useAction()
 const formOpen = ref(false)
@@ -79,6 +119,7 @@ const editId = ref<string | null>(null)
 /** The appointment being changed belongs to a series ("Nicht im Kalender-Link" then applies to the whole series). */
 const editInSeries = ref(false)
 const EMPTY = {
+  customerId: null as number | null,
   title: '', allDay: false, startDate: '', startTime: '09:00', endDate: '', endTime: '10:00', location: '', notes: '', showAs: 'busy', attendees: '', teams: false, feedExcluded: false,
   repeat: 'none', repeatInterval: 1, repeatDays: [] as string[], repeatEnd: 'never', repeatUntil: '', repeatCount: 10,
 }
@@ -86,6 +127,10 @@ const form = reactive({ ...EMPTY, repeatDays: [] as string[] })
 /** Text and attendees as loaded: only what was changed is sent, so formatting and Teams details of an untouched text stay. */
 let loadedNotes = ''
 let loadedAttendees = ''
+/** The customer as loaded: sent only when changed. */
+let loadedCustomerId: number | null = null
+/** The customer of the appointment being changed (for its name, should it be archived). */
+const editCustomer = ref<CalendarCustomer | null>(null)
 const WEEKDAY_IDS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 const WEEKDAY_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 /** Graph's weekday of a date ('monday' …). */
@@ -110,6 +155,9 @@ function openNew() {
   editInSeries.value = false
   loadedNotes = ''
   loadedAttendees = ''
+  loadedCustomerId = null
+  editCustomer.value = null
+  void loadCustomers()
   Object.assign(form, { ...EMPTY, startDate: date, endDate: date, repeatDays: [weekdayOf(date)], repeatUntil: addDays(date, 90) })
   formOpen.value = true
 }
@@ -122,7 +170,10 @@ function openEdit() {
   editInSeries.value = e.seriesId !== null
   loadedNotes = e.notes ?? ''
   loadedAttendees = e.attendees.flatMap(a => a.address ? [a.address] : []).join(', ')
-  Object.assign(form, { ...EMPTY, title: e.title === '(ohne Titel)' ? '' : e.title, allDay: e.allDay, startDate, startTime, endDate, endTime, location: e.location ?? '', notes: loadedNotes, showAs: e.showAs, attendees: loadedAttendees, feedExcluded: e.feedExcluded, repeatDays: [] })
+  loadedCustomerId = e.customer?.id ?? null
+  editCustomer.value = e.customer
+  void loadCustomers()
+  Object.assign(form, { ...EMPTY, customerId: loadedCustomerId, title: e.title === '(ohne Titel)' ? '' : e.title, allDay: e.allDay, startDate, startTime, endDate, endTime, location: e.location ?? '', notes: loadedNotes, showAs: e.showAs, attendees: loadedAttendees, feedExcluded: e.feedExcluded, repeatDays: [] })
   cardOpen.value = false
   formOpen.value = true
 }
@@ -142,6 +193,8 @@ async function save() {
     ...form,
     notes: editing && form.notes.trim() === loadedNotes.trim() ? undefined : form.notes,
     attendees: editing && form.attendees.trim() === loadedAttendees ? undefined : form.attendees,
+    // Only sent when chosen or changed (and only by users who may link customers).
+    customerId: !linksCustomers.value || (form.customerId ?? null) === loadedCustomerId ? undefined : form.customerId ?? null,
   }
   const result = editId.value === null
     ? await run('event', () => cockpitSend('POST', '/api/calendar/events', payload))
@@ -263,6 +316,7 @@ function times(e: CalendarDay['events'][number]): string {
               <span class="block tabular-nums text-muted">{{ times(e) }}</span>
               <span class="block break-words font-medium" :class="e.blockerOf ? 'text-muted' : 'text-highlighted'">{{ e.title }}</span>
               <span v-if="e.location" class="block truncate text-muted">{{ e.location }}</span>
+              <span v-if="e.customer" class="flex items-center gap-1 text-muted"><UIcon name="i-lucide-user-round" class="size-3 shrink-0" /><span class="truncate">{{ e.customer.name }}</span></span>
             </button>
           </li>
         </ul>
@@ -286,7 +340,30 @@ function times(e: CalendarDay['events'][number]): string {
               Nicht im Kalender-Link
             </UBadge>
           </div>
-          <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
+          <dl class="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5">
+            <template v-if="linksCustomers && detail && !detail.blockerOf">
+              <dt class="text-muted">
+                Kunde
+              </dt>
+              <dd class="flex min-w-0 items-center gap-1">
+                <USelectMenu
+                  :model-value="detail.customer?.id ?? undefined"
+                  :items="customerItems(detail.customer)"
+                  value-key="value"
+                  placeholder="Kunde zuordnen"
+                  :search-input="{ placeholder: 'Kunde suchen …' }"
+                  :clear="detail.customer !== null"
+                  :loading="busy === 'card-customer' || customerChoices === null"
+                  aria-label="Kunde"
+                  class="min-w-0 flex-1"
+                  @update:model-value="setCardCustomer($event as number | null | undefined)"
+                  @clear="setCardCustomer(null)"
+                />
+                <UTooltip v-if="detail.customer" text="Kunde öffnen">
+                  <UButton :to="`/erp/customer?id=${detail.customer.id}`" color="neutral" variant="ghost" icon="i-lucide-arrow-up-right" aria-label="Kunde öffnen" />
+                </UTooltip>
+              </dd>
+            </template>
             <template v-if="card.location">
               <dt class="text-muted">
                 Ort
@@ -321,6 +398,9 @@ function times(e: CalendarDay['events'][number]): string {
           </UButton>
           <p v-if="detail?.editable && detail.attendees.length > 0" class="text-xs text-muted">
             Änderungen und Löschen gehen an die Teilnehmer (als Aktualisierung bzw. Absage).
+          </p>
+          <p v-if="linksCustomers && detail?.seriesId && !detail.blockerOf" class="text-xs text-muted">
+            Der Kunde gilt für die ganze Serie.
           </p>
           <p v-if="detail?.editable && detail.occurrence" class="text-xs text-muted">
             Teil einer Serie: „Bearbeiten“ ändert nur diesen einen Termin. Die ganze Serie kannst du hier löschen; ändern in Outlook.
@@ -392,6 +472,19 @@ function times(e: CalendarDay['events'][number]): string {
           </div>
           <UFormField label="Ort">
             <UInput v-model="form.location" :maxlength="255" class="w-full" />
+          </UFormField>
+          <UFormField v-if="linksCustomers" label="Kunde" :help="editInSeries || form.repeat !== 'none' ? 'Gilt für die ganze Serie. Bleibt im Cockpit, Outlook sieht ihn nicht.' : 'Bleibt im Cockpit, Outlook sieht ihn nicht.'">
+            <USelectMenu
+              v-model="form.customerId"
+              :items="customerItems(editCustomer)"
+              value-key="value"
+              placeholder="Kein Kunde"
+              :search-input="{ placeholder: 'Kunde suchen …' }"
+              :clear="form.customerId !== null"
+              :loading="customerChoices === null"
+              class="w-full"
+              @clear="form.customerId = null"
+            />
           </UFormField>
           <UFormField label="Teilnehmer" help="E-Mail-Adressen, mit Komma getrennt. Microsoft schickt ihnen die Einladung (bzw. beim Ändern eine Aktualisierung).">
             <UTextarea v-model="form.attendees" :rows="1" autoresize placeholder="name@beispiel.de, …" class="w-full" />

@@ -27,6 +27,12 @@ export interface CalendarSettings {
   feedUrl: string | null
 }
 
+/** A customer of the ERP, as linked to an appointment. */
+export interface CalendarCustomer {
+  id: number
+  name: string
+}
+
 /** An appointment of the user's own Microsoft 365 calendar, for the calendar view. */
 export interface CalendarEvent {
   id: string
@@ -42,6 +48,8 @@ export interface CalendarEvent {
   link: string | null
   /** For blockers made by the calendar sync: the name of the calendar they stand for. */
   blockerOf: string | null
+  /** The customer the appointment is for (for a series: the series'); always null for users without the sales role. */
+  customer: CalendarCustomer | null
 }
 
 /** One appointment with its details, for the appointment card. */

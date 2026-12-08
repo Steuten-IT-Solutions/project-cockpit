@@ -212,6 +212,11 @@ calendar address of their own calendar without the blockers (`/api/calendar-feed
 public route outside the session middleware; 256-bit token, stored hashed and encrypted, migration
 0041), e.g. to subscribe to it in a private Google calendar without duplicates. Times go to Graph with the Windows zone name (W. Europe
 Standard Time), and an unchanged text is not sent, so its formatting stays.
+Users with the sales role can link an appointment to a customer (in the form, or directly on the
+card, invitations of others included; `PUT /api/calendar/event-customer?id=`). The link stays in
+the cockpit (`calendar_event_customers`, migration 0046, `server/lib/calendar/customers.ts`),
+keyed by the Graph id; for an appointment of a series it is kept on the series. The week and the
+card show the customer's current name; users without the sales role see no customers.
 
 **Invoices without e-invoice data.** When such a file is entered, the form is filled with
 suggestions (`POST /api/erp/incoming/extract`). The text comes from the PDF itself (pdftotext)

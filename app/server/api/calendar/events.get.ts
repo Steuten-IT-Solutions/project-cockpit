@@ -19,7 +19,9 @@ export default defineEventHandler(async (event) => {
   const end = new Date(Date.parse(`${from}T12:00:00Z`) + days * 86400_000).toISOString().slice(0, 10)
   try {
     const list = await readCalendar(client, mailbox, midnightUtc(from, config.timezone), midnightUtc(end, config.timezone))
-    return { mailbox, days: toDays(toEvents(list, blockers), from, days, config.timezone) }
+    // Which customer each appointment is for; only for users who may see customers.
+    const customers = seesCustomers(user) ? await useCalendarCustomers(event).forEvents(user.id, list.flatMap(e => [e.id, e.seriesMasterId ?? ''])) : new Map()
+    return { mailbox, days: toDays(toEvents(list, blockers, customers), from, days, config.timezone) }
   }
   catch (e) {
     refuse(graphProblem(e))

@@ -1,5 +1,7 @@
 import type { H3Event } from 'h3'
+import { canAccess, parseRoles } from '#shared/lib/access'
 import type { CalendarEventDetail } from '#shared/types/calendar'
+import { CalendarCustomers, parseCustomerId } from '../lib/calendar/customers'
 import { CalendarSync, normalizeUrl } from '../lib/calendar/sync'
 import { type GraphClient, GraphError } from '../lib/graph/client'
 import { graphProblem, MicrosoftGraph } from '../lib/graph/microsoft'
@@ -53,4 +55,31 @@ export async function ownEditableEvent(event: H3Event, userId: number): Promise<
   if (detail.blockerOf !== null) refuse('Blocker trägt der Kalender-Abgleich ein. Ändere den Termin in deinem anderen Kalender, dann zieht der Abgleich nach.')
   if (!detail.editable) refuse('Das ist eine Einladung von jemand anderem. Darauf antwortest du in Outlook.')
   return { mailbox, client, id, detail }
+}
+
+/** Links between appointments and customers (server/lib/calendar/customers.ts). */
+export function useCalendarCustomers(event: H3Event): CalendarCustomers {
+  return new CalendarCustomers(useCockpit(event).pool)
+}
+
+/**
+ * Customers are part of the sales area: only users with that role (or super) see which customer
+ * an appointment is for and may choose one. Everyone else's calendar works as before.
+ */
+export function seesCustomers(user: { roles: string }): boolean {
+  return canAccess(parseRoles(user.roles), 'sales')
+}
+
+/**
+ * The customer chosen in a request body (field customerId), checked before anything is written:
+ * undefined when it was not sent (leave the link as it is), null to remove the link.
+ * Refuses (422) for users without the sales role and for unknown or archived customers.
+ */
+export async function chosenCustomer(event: H3Event, user: { roles: string }, body: Record<string, unknown>): Promise<number | null | undefined> {
+  const id = parseCustomerId(body.customerId)
+  if (id === undefined) return undefined
+  if (!seesCustomers(user)) refuse('Kunden zuordnen darf nur, wer die Rolle Verkauf hat.')
+  if (id === null) return null
+  if (Number.isNaN(id) || await useCalendarCustomers(event).active(id) === null) refuse('Diesen Kunden gibt es nicht oder er ist archiviert.')
+  return id
 }
