@@ -86,7 +86,11 @@ describe('payment terms and Skonto', () => {
     expect((await send('POST', `/api/erp/invoices/${id}/payments`, { paidOn: '2026-12-05', amount: '588,00', skonto: '12,00' })).status).toBe(200)
     const paid = (await send('GET', `/api/erp/invoices/${id}`)).json.invoice as InvoiceDetail
     expect(paid).toMatchObject({ state: 'paid', paidCents: 58800, skontoPaidCents: 1200 })
-    expect(paid.payments[0]).toMatchObject({ amountCents: 58800, skontoCents: 1200 })
+    expect(paid.payments[0]).toMatchObject({ amountCents: 58800, skontoCents: 1200, skontoTaxCents: 0 })
+    // Stored by VAT rate for the reports (§ 17 UStG); a small business has only 0 %.
+    expect(await sql('SELECT vat_rate, net_cents, tax_cents FROM invoice_payment_skonto')).toEqual([{ vat_rate: 0, net_cents: 1200, tax_cents: 0 }])
+    const report = (await send('GET', '/api/erp/report?year=2026')).json as { report: { totals: Record<string, number> } }
+    expect(report.report.totals).toMatchObject({ skontoNet: 1200, skontoTax: 0 })
 
     // An invoice without Skonto refuses it.
     const other = await send('POST', '/api/erp/invoices', { customerId: plainId, deliveryDate: '2026-12-01', lines: [LINE] })

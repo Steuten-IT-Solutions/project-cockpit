@@ -479,7 +479,7 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
           </p>
           <ul v-if="invoice.payments.length > 0" class="mt-2 divide-y divide-default text-sm">
             <li v-for="p in invoice.payments" :key="p.id" class="flex items-center justify-between gap-2 py-1">
-              <span>{{ day(p.paidOn) }} · {{ euro(p.amountCents) }}<span v-if="p.skontoCents > 0"> + {{ euro(p.skontoCents) }} Skonto</span><span v-if="p.note" class="text-muted"> · {{ p.note }}</span></span>
+              <span>{{ day(p.paidOn) }} · {{ euro(p.amountCents) }}<span v-if="p.skontoCents > 0"> + {{ euro(p.skontoCents) }} Skonto<template v-if="p.skontoTaxCents > 0"> (davon {{ euro(p.skontoTaxCents) }} USt)</template></span><span v-if="p.note" class="text-muted"> · {{ p.note }}</span></span>
               <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-trash-2" :aria-label="`Zahlung vom ${day(p.paidOn)} löschen`" :loading="busy === `payment-${p.id}`" @click="deletePayment(p.id)" />
             </li>
           </ul>

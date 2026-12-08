@@ -1,4 +1,4 @@
-import { addDays, parsePercent, percentText } from '#shared/lib/erp'
+import { addDays, type Line, parsePercent, percentText, splitCents, totals } from '#shared/lib/erp'
 import type { PaymentTerm } from '#shared/types/erp'
 
 // Payment terms (Zahlungsbedingungen) and the cash discount (Skonto). Pure, shared by the
@@ -61,4 +61,24 @@ export function conditionsFor(terms: PaymentTerm[], customerTermId: number | nul
 /** The Skonto percent as the forms show it: 200 → "2", 250 → "2,5"; null → "". */
 export function skontoPercentText(skontoBp: number | null): string {
   return skontoBp === null ? '' : percentText(skontoBp)
+}
+
+/** The part of a Skonto that falls on one VAT rate: reduced taxable amount and output VAT. */
+export interface SkontoShare { vatRate: number, netCents: number, taxCents: number }
+
+/**
+ * Splits a deducted Skonto (gross) over the invoice's VAT rates in proportion to their gross
+ * amounts, and each part into net and VAT (§ 17 UStG: the taxable amount and the output VAT
+ * shrink in the period of the payment). The parts add up exactly to the Skonto; VAT is
+ * rounded half up to cents. A small business's invoice has only rate 0: all of it is net.
+ */
+export function skontoShares(lines: Pick<Line, 'quantityMilli' | 'unitPriceCents' | 'discountBp' | 'vatRate'>[], skontoGrossCents: number): SkontoShare[] {
+  if (skontoGrossCents <= 0) return []
+  const { groups } = totals(lines)
+  const parts = splitCents(skontoGrossCents, groups.map(g => g.basis + g.tax))
+  return groups.map((g, i) => {
+    const part = parts[i]!
+    const tax = g.rate === 0 ? 0 : Math.floor((2 * part * g.rate + 100 + g.rate) / (2 * (100 + g.rate)))
+    return { vatRate: g.rate, netCents: part - tax, taxCents: tax }
+  }).filter(s => s.netCents !== 0 || s.taxCents !== 0)
 }

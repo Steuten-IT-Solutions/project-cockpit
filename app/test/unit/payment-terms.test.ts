@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { openAmount } from '../../shared/lib/erp'
-import { conditionsFor, conditionsText, skontoCents, skontoDate, skontoFromForm, skontoPercentText } from '../../shared/lib/paymentTerms'
+import { conditionsFor, conditionsText, skontoCents, skontoDate, skontoFromForm, skontoPercentText, skontoShares } from '../../shared/lib/paymentTerms'
 import { paymentTermFromBody } from '../../server/lib/erp/forms'
 import type { PaymentTerm } from '../../shared/types/erp'
 
@@ -54,5 +54,31 @@ describe('payment terms and Skonto', () => {
   it('counts deducted Skonto as settled', () => {
     expect(openAmount({ grossCents: 61900, paidCents: 60662, skontoPaidCents: 1238 })).toBe(0)
     expect(openAmount({ grossCents: 61900, paidCents: 60662 })).toBe(1238)
+  })
+})
+
+describe('Skonto and VAT (§ 17 UStG)', () => {
+  const line = (unitPriceCents: number, vatRate: number) => ({ quantityMilli: 1000, unitPriceCents, discountBp: 0, vatRate })
+
+  it('takes the VAT out of the Skonto for one rate', () => {
+    // 1.000 € net + 190 € VAT = 1.190 €; 2 % Skonto = 23,80 € = 20,00 € net + 3,80 € VAT.
+    expect(skontoShares([line(100000, 19)], 2380)).toEqual([{ vatRate: 19, netCents: 2000, taxCents: 380 }])
+  })
+
+  it('splits by the gross amount of each rate and adds up exactly', () => {
+    const lines = [line(10000, 19), line(10000, 7), line(5000, 0)]
+    // Gross 119 + 107 + 50 = 276 €; 3 % = 8,28 €.
+    const shares = skontoShares(lines, 828)
+    expect(shares.reduce((s, x) => s + x.netCents + x.taxCents, 0)).toBe(828)
+    expect(shares).toEqual([
+      { vatRate: 19, netCents: 300, taxCents: 57 },
+      { vatRate: 7, netCents: 300, taxCents: 21 },
+      { vatRate: 0, netCents: 150, taxCents: 0 },
+    ])
+  })
+
+  it('is all net for a small business', () => {
+    expect(skontoShares([line(60000, 0)], 1200)).toEqual([{ vatRate: 0, netCents: 1200, taxCents: 0 }])
+    expect(skontoShares([line(60000, 0)], 0)).toEqual([])
   })
 })

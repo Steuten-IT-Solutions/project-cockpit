@@ -4,6 +4,7 @@ import { addDays, documentNumber, euro, invoiceState, type Line, totals } from '
 import { DRAFT_NUMBER, type Language, languageOf, NOTES } from '#shared/lib/language'
 import type { CompanySettings, InvoiceDetail, InvoiceEvent, InvoiceSummary, Payment, Reminder } from '#shared/types/erp'
 import { EngineInputError, type InvoiceEngine, type PartyDocument, type RenderDocument } from './engine'
+import { skontoShares } from '#shared/lib/paymentTerms'
 import { MasterData } from './masterData'
 import { exec, INVOICE_LINE_COLUMNS, num, one, rows, type Sql, transaction } from './sql'
 
@@ -115,7 +116,9 @@ export class InvoiceRepository {
     const [lines, events, payments, reminders, entries, related] = await Promise.all([
       this.lines(id),
       rows<InvoiceEvent>(this.pool, 'SELECT event, detail, created_at AS createdAt FROM invoice_events WHERE invoice_id = ? ORDER BY id', [id]),
-      rows<Payment>(this.pool, 'SELECT id, paid_on AS paidOn, amount_cents AS amountCents, skonto_cents AS skontoCents, note FROM invoice_payments WHERE invoice_id = ? ORDER BY paid_on, id', [id]),
+      rows<Payment>(this.pool, `SELECT id, paid_on AS paidOn, amount_cents AS amountCents, skonto_cents AS skontoCents, note,
+        (SELECT COALESCE(SUM(s.tax_cents), 0) FROM invoice_payment_skonto s WHERE s.payment_id = p.id) AS skontoTaxCents
+        FROM invoice_payments p WHERE invoice_id = ? ORDER BY paid_on, id`, [id]),
       rows<Reminder>(this.pool, 'SELECT id, level, sent_on AS sentOn, new_due_date AS newDueDate, recipient FROM invoice_reminders WHERE invoice_id = ? ORDER BY level, id', [id]),
       rows<{ id: number }>(this.pool, 'SELECT id FROM time_entries WHERE invoice_id = ? ORDER BY work_date, id', [id]),
       rows<{ id: number, number: string, issueDate: string, grossCents: number, correction: number }>(this.pool,
@@ -124,7 +127,7 @@ export class InvoiceRepository {
     ])
     return {
       ...summary(row, today), lines, events, reminders,
-      payments: payments.map(p => ({ ...p, amountCents: num(p.amountCents), skontoCents: num(p.skontoCents) })),
+      payments: payments.map(p => ({ ...p, amountCents: num(p.amountCents), skontoCents: num(p.skontoCents), skontoTaxCents: num(p.skontoTaxCents) })),
       timeEntryIds: entries.map(e => e.id),
       related: related.map(r => ({ ...r, grossCents: num(r.grossCents), correction: Number(r.correction) === 1 })),
     }
@@ -354,11 +357,22 @@ export class InvoiceRepository {
       'SELECT d.content, i.number FROM invoice_documents d JOIN invoices i ON i.id = d.invoice_id WHERE d.invoice_id = ? AND d.kind = ?', [id, kind])
   }
 
-  /** A payment received; skontoCents is the Skonto the customer deducted with it (0: none). */
+  /**
+   * A payment received; skontoCents is the Skonto the customer deducted with it (0: none).
+   * The Skonto is stored split by VAT rate (skontoShares), so the reports reduce taxable
+   * amount and output VAT in the period of the payment (§ 17 UStG).
+   */
   async addPayment(id: number, p: { paidOn: string, amountCents: number, skontoCents?: number, note: string | null }, now: string): Promise<void> {
     const skonto = p.skontoCents ?? 0
-    await exec(this.pool, 'INSERT INTO invoice_payments (invoice_id, paid_on, amount_cents, skonto_cents, note, created_at) VALUES (?, ?, ?, ?, ?, ?)', [id, p.paidOn, p.amountCents, skonto, p.note, now])
-    await this.event(this.pool, id, 'payment', `${p.paidOn}: ${p.amountCents} ct${skonto > 0 ? ` + ${skonto} ct Skonto` : ''}${p.note ? ` (${p.note})` : ''}`, now)
+    const shares = skontoShares(await this.lines(id), skonto)
+    await transaction(this.pool, async (db) => {
+      const result = await exec(db, 'INSERT INTO invoice_payments (invoice_id, paid_on, amount_cents, skonto_cents, note, created_at) VALUES (?, ?, ?, ?, ?, ?)', [id, p.paidOn, p.amountCents, skonto, p.note, now])
+      for (const s of shares) {
+        await exec(db, 'INSERT INTO invoice_payment_skonto (payment_id, vat_rate, net_cents, tax_cents) VALUES (?, ?, ?, ?)', [result.insertId, s.vatRate, s.netCents, s.taxCents])
+      }
+      const tax = shares.reduce((sum, s) => sum + s.taxCents, 0)
+      await this.event(db, id, 'payment', `${p.paidOn}: ${p.amountCents} ct${skonto > 0 ? ` + ${skonto} ct Skonto (USt ${tax} ct)` : ''}${p.note ? ` (${p.note})` : ''}`, now)
+    })
   }
 
   async deletePayment(id: number, paymentId: number, now: string): Promise<boolean> {

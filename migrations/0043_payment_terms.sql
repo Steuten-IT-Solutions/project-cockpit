@@ -31,3 +31,15 @@ ALTER TABLE invoices
 -- skonto_cents the part of the invoice settled by the discount.
 ALTER TABLE invoice_payments
     ADD COLUMN skonto_cents BIGINT NOT NULL DEFAULT 0 AFTER amount_cents;
+
+-- The Skonto of a payment split by VAT rate (§ 17 UStG): the taxable amount and the output
+-- VAT of the invoice shrink by these amounts in the period of the payment. The split follows
+-- the invoice's gross amount per rate; for a small business everything is net (rate 0).
+CREATE TABLE invoice_payment_skonto (
+    payment_id INT UNSIGNED NOT NULL,
+    vat_rate TINYINT UNSIGNED NOT NULL,
+    net_cents BIGINT NOT NULL,
+    tax_cents BIGINT NOT NULL,
+    PRIMARY KEY (payment_id, vat_rate),
+    CONSTRAINT invoice_payment_skonto_payment FOREIGN KEY (payment_id) REFERENCES invoice_payments (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

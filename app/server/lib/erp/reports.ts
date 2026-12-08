@@ -46,6 +46,13 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
   const payments = await rows<{ number: string, paidOn: string, amount: number, skonto: number, note: string | null }>(pool,
     `SELECT i.number, p.paid_on AS paidOn, p.amount_cents AS amount, p.skonto_cents AS skonto, p.note FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id
      WHERE p.paid_on BETWEEN ? AND ? ORDER BY p.paid_on, p.id`, [from, to])
+  // Skonto per VAT rate in the period: what reduces taxable amount and output VAT (§ 17 UStG).
+  const skonto = await rows<{ number: string, paidOn: string, rate: number, net: number, tax: number }>(pool,
+    `SELECT i.number, p.paid_on AS paidOn, s.vat_rate AS rate, s.net_cents AS net, s.tax_cents AS tax FROM invoice_payment_skonto s
+     JOIN invoice_payments p ON p.id = s.payment_id JOIN invoices i ON i.id = p.invoice_id
+     WHERE p.paid_on BETWEEN ? AND ? ORDER BY p.paid_on, p.id, s.vat_rate DESC`, [from, to])
+  entries.push({ name: 'skonto.csv', date, content: csv(['Rechnung', 'Datum', 'Steuersatz', 'Entgeltminderung netto', 'Umsatzsteuer-Korrektur'],
+    skonto.map(s => [s.number, day(s.paidOn), `${s.rate} %`, csvAmount(num(s.net)), csvAmount(num(s.tax))])) })
   entries.push({ name: 'zahlungseingaenge.csv', date, content: csv(['Rechnung', 'Datum', 'Betrag', 'Skonto', 'Notiz'], payments.map(p => [p.number, day(p.paidOn), csvAmount(num(p.amount)), csvAmount(num(p.skonto)), p.note])) })
 
   const incoming = await rows<{ id: number, supplier: string, vatId: string | null, number: string, issueDate: string, dueDate: string | null, net: number, tax: number,
@@ -99,6 +106,7 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
       'Eingangsrechnungen/  Jede erhaltene Datei unverändert; verworfene (z. B. doppelt erfasste) im Unterordner verworfen/.',
       'Angebote_und_Auftraege/  Ausgestellte Angebote und Auftragsbestätigungen.',
       'ausgangsrechnungen.csv, zahlungseingaenge.csv, eingangsrechnungen.csv  Listen zum Öffnen in Excel (Semikolon, UTF-8).',
+      'skonto.csv  Abgezogenes Skonto je Steuersatz nach Zahlungsdatum: Minderung von Entgelt und Umsatzsteuer (§ 17 UStG) im Zeitraum der Zahlung.',
       '',
       'Unveränderbarkeit: Jede festgeschriebene Rechnung trägt eine SHA-256-Prüfsumme über die vorige Prüfsumme, ihre Nummer und die Prüfsummen von XML und PDF (Spalte Prüfsumme).',
       `Prüfung beim Export: ${check.count} Rechnungen, ${check.problems.length === 0 ? 'keine Abweichungen' : `Abweichungen: ${check.problems.join(' | ')}`}.`,
@@ -116,7 +124,8 @@ export interface YearReport {
   projects: { name: string, revenue: number, expenses: number }[]
   expensesGross: boolean
   categories: { category: string, gross: number }[]
-  totals: { invoicedNet: number, invoicedTax: number, received: number, expensesPaid: number, expensesInvoiced: number, paymentDifferences: number, openReceivables: number, openPayables: number }
+  /** skontoNet/skontoTax: Skonto deducted in the year (by payment date), the reduction of taxable amount and output VAT (§ 17 UStG). */
+  totals: { invoicedNet: number, invoicedTax: number, skontoNet: number, skontoTax: number, received: number, expensesPaid: number, expensesInvoiced: number, paymentDifferences: number, openReceivables: number, openPayables: number }
   smallBusiness: { previousYearReceived: number, currentYearReceived: number, limits: typeof SMALL_BUSINESS_LIMITS }
 }
 
@@ -188,13 +197,16 @@ export async function yearReport(pool: Pool, year: number, smallBusiness: boolea
     AND NOT EXISTS (SELECT 1 FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.partial = 0 AND s.status = 'final' AND s.issue_date <= ?)`, [to, to, to, to])
   const [payables] = await rows<{ s: unknown }>(pool, `SELECT SUM(${credit} * gross_cents) AS s FROM incoming_invoices WHERE status <> 'discarded' AND issue_date <= ?
     AND (paid_on IS NULL OR paid_on > ?)`, [to, to])
+  // Skonto reduces taxable amount and output VAT in the period it was deducted (§ 17 Abs. 1 UStG).
+  const [skonto] = await rows<{ net: unknown, tax: unknown }>(pool, `SELECT SUM(s.net_cents) AS net, SUM(s.tax_cents) AS tax FROM invoice_payment_skonto s
+    JOIN invoice_payments p ON p.id = s.payment_id WHERE p.paid_on BETWEEN ? AND ?`, [from, to])
   const received = async (y: number) => num((await rows<{ s: unknown }>(pool, 'SELECT SUM(amount_cents) AS s FROM invoice_payments WHERE YEAR(paid_on) = ?', [y]))[0]?.s)
 
   return {
     year, months, customers, projects, expensesGross: smallBusiness,
     categories,
     totals: {
-      invoicedNet: num(sums?.net), invoicedTax: num(sums?.tax), received: months.reduce((s, m) => s + m.received, 0),
+      invoicedNet: num(sums?.net), invoicedTax: num(sums?.tax), skontoNet: num(skonto?.net), skontoTax: num(skonto?.tax), received: months.reduce((s, m) => s + m.received, 0),
       expensesPaid: months.reduce((s, m) => s + m.expensesPaid, 0), expensesInvoiced: months.reduce((s, m) => s + m.expensesInvoiced, 0),
       paymentDifferences: num(differences?.s),
       openReceivables: num(open?.s), openPayables: num(payables?.s),

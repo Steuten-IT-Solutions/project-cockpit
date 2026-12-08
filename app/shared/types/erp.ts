@@ -139,7 +139,8 @@ export interface InvoiceSummary {
 }
 
 export interface InvoiceEvent { event: string, detail: string | null, createdAt: string }
-export interface Payment { id: number, paidOn: string, amountCents: number, skontoCents: number, note: string | null }
+/** skontoTaxCents: the output VAT the deducted Skonto removes (§ 17 UStG); part of skontoCents. */
+export interface Payment { id: number, paidOn: string, amountCents: number, skontoCents: number, skontoTaxCents: number, note: string | null }
 export interface Reminder { id: number, level: number, sentOn: string, newDueDate: string, recipient: string }
 
 export interface InvoiceDetail extends InvoiceSummary {
