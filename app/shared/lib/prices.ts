@@ -16,6 +16,9 @@ export interface EffectivePrice {
 
 type Entry = Pick<CatalogPrice, 'id' | 'customerId' | 'categoryId' | 'unitPriceCents' | 'validFrom' | 'validUntil'>
 
+/** Shown after the price in the article pickers, so it is clear where a price comes from. */
+export const PRICE_HINTS: Record<PriceSource, string> = { customer: ' (Kundenpreis)', category: ' (Kategoriepreis)', list: ' (Preisliste)', article: '' }
+
 /** Whom a price is proposed for: a customer with its category (null: no customer chosen yet). */
 export interface PriceFor { customerId: number, categoryId: number | null }
 

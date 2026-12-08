@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { day, euro, lineNet, priceText, quantity, UNITS } from '#shared/lib/erp'
+import { day, euro, lineNet, priceText, quantity, today, UNITS } from '#shared/lib/erp'
+import { effectivePrice, PRICE_HINTS, priceFor } from '#shared/lib/prices'
 import type { CatalogItem, Choice, TimeEntry } from '#shared/types/erp'
 
 // Time and services to bill later. Tick the open entries of one customer and turn them
@@ -8,7 +9,7 @@ useHead({ title: 'Zeiten · Cockpit' })
 interface Page {
   entries: TimeEntry[]
   orders: (Choice & { customerId: number })[]
-  customers: (Choice & { projectId: number | null })[]
+  customers: (Choice & { projectId: number | null, categoryId: number | null })[]
   projects: Choice[]
   catalog: CatalogItem[]
   smallBusiness: boolean
@@ -32,15 +33,35 @@ const customerItems = computed(() => (data.value?.customers ?? []).map(c => ({ v
 const projectItems = computed(() => [{ value: NONE, label: '– kein Projekt –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
 const orderItems = computed(() => [{ value: NONE, label: '– kein Auftrag –' }, ...(data.value?.orders ?? []).filter(o => String(o.customerId) === form.customerId).map(o => ({ value: String(o.id), label: o.name }))])
 const unitItems = Object.entries(UNITS).map(([value, label]) => ({ value, label }))
-const catalogItems = computed(() => (data.value?.catalog ?? []).map(c => ({ value: c.id, label: `${c.name} · ${euro(c.unitPriceCents)}` })))
+// An article's price comes from its price list (shared/lib/prices.ts), like on invoices:
+// customer price > category price > price for all > article price, for the day of the work.
+function priceOf(item: CatalogItem) {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(form.workDate) ? form.workDate : today('Europe/Berlin')
+  return effectivePrice(item, item.prices ?? [], priceFor(form.customerId, data.value?.customers ?? []), date)
+}
+const catalogItems = computed(() => (data.value?.catalog ?? []).map((c) => {
+  const price = priceOf(c)
+  return { value: c.id, label: `${c.name} · ${euro(price.unitPriceCents)}${PRICE_HINTS[price.source]}` }
+}))
 const pick = ref<number | undefined>(undefined)
+// The article taken last and the price it proposed. If customer or date change afterwards
+// (e.g. the article was picked before the customer), the price follows, unless it was typed over.
+const article = ref<{ item: CatalogItem, price: string } | null>(null)
 watch(pick, (id) => {
   const item = data.value?.catalog.find(c => c.id === id)
   if (item) {
-    Object.assign(form, { unit: item.unit, price: priceText(item.unitPriceCents), vatRate: data.value?.smallBusiness ? 0 : item.vatRate })
+    const price = priceText(priceOf(item).unitPriceCents)
+    Object.assign(form, { unit: item.unit, price, vatRate: data.value?.smallBusiness ? 0 : item.vatRate })
     if (form.description === '') form.description = item.name
+    article.value = { item, price }
     pick.value = undefined
   }
+})
+watch(() => [form.customerId, form.workDate], () => {
+  if (article.value === null || form.price !== article.value.price) return
+  const price = priceText(priceOf(article.value.item).unitPriceCents)
+  form.price = price
+  article.value = { ...article.value, price }
 })
 watch(() => form.customerId, (value) => {
   const customer = data.value?.customers.find(c => String(c.id) === value)
@@ -94,6 +115,8 @@ async function edit(e: TimeEntry) {
     orderId: e.orderId !== null ? String(e.orderId) : NONE, description: e.description, quantity: quantity(e.quantityMilli),
     unit: e.unit, price: priceText(e.unitPriceCents), vatRate: e.vatRate,
   })
+  // A stored entry keeps its price; only a newly picked article proposes one.
+  article.value = null
   editId.value = e.id
   auto.reset()
   document.getElementById('time-form')?.scrollIntoView({ behavior: 'smooth' })
