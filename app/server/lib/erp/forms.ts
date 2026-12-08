@@ -2,6 +2,8 @@ import { parseAmount } from '#shared/lib/costs'
 import type { ProjectShare } from '#shared/types/erp'
 import { cleanText, CURRENCIES, CUSTOMER_KINDS, INCOMING_CATEGORIES, isEmail, isoDate, isValidIban, isVatId, MAIL_SENDERS, MAIL_TEXT_FIELDS, type MailSenderField, type MailTextField, parsePercent, parseQuantity, SUBSCRIPTION_INTERVALS, euroParts, UNITS, VAT_RATES } from '#shared/lib/erp'
 import { isLanguage, type Language } from '#shared/lib/language'
+import { type PaymentConditions, skontoFromForm } from '#shared/lib/paymentTerms'
+import type { PriceInput } from '#shared/lib/prices'
 
 // Validation of the ERP's forms. Each function takes the request body and returns the
 // clean values or a German message for the user. Pure, unit tested.
@@ -38,9 +40,11 @@ function address(body: Body, required: boolean): { street: string | null, postco
 export interface CustomerInput {
   kind: string, name: string, contactName: string | null, street: string, postcode: string, city: string, country: string
   language: Language, email: string | null, vatId: string | null, projectId: number | null, note: string | null
+  paymentTermId: number | null
 }
 
-export function customerFromBody(body: Body, projectIds: number[]): CustomerInput | string {
+/** termIds: the payment terms a customer may get (active ones, plus the one it already has). */
+export function customerFromBody(body: Body, projectIds: number[], termIds: number[] = []): CustomerInput | string {
   const kind = String(field(body, 'kind') ?? '')
   if (!(kind in CUSTOMER_KINDS)) return 'Bitte wähle, ob der Kunde ein Unternehmen oder eine Privatperson ist.'
   const name = optional(body, 'name', 100)
@@ -56,7 +60,10 @@ export function customerFromBody(body: Body, projectIds: number[]): CustomerInpu
   // Missing (an older form) means German; anything else must be a known language.
   const language = field(body, 'language') ?? 'de'
   if (!isLanguage(language)) return 'Bitte wähle Deutsch oder Englisch als Sprache.'
+  const paymentTermId = idField(field(body, 'paymentTermId'))
+  if (paymentTermId === 'invalid' || (paymentTermId !== null && !termIds.includes(paymentTermId))) return 'Unbekannte Zahlungsbedingung.'
   return {
+    paymentTermId,
     kind, name, contactName: optional(body, 'contactName', 100), street: place.street!, postcode: place.postcode!, city: place.city!,
     country: place.country!, language, email, vatId: kind === 'business' ? vatId : null, projectId, note: optional(body, 'note', 255),
   }
@@ -79,6 +86,38 @@ export function catalogFromBody(body: Body, smallBusiness: boolean): CatalogInpu
   const intervalMonths = interval === undefined || interval === null || interval === '' || Number(interval) === 0 ? null : Number(interval)
   if (intervalMonths !== null && !(intervalMonths in SUBSCRIPTION_INTERVALS)) return 'Unbekannter Rhythmus.'
   return { name, description: cleanText(field(body, 'description'), 500, true), unit, unitPriceCents, vatRate, intervalMonths }
+}
+
+/** A price-list entry of an article (see shared/lib/prices.ts); customerIds are the known customers. */
+export function priceFromBody(body: Body, customerIds: number[]): PriceInput | string {
+  const customerId = idField(field(body, 'customerId'))
+  if (customerId === 'invalid' || (customerId !== null && !customerIds.includes(customerId))) return 'Unbekannter Kunde.'
+  const unitPriceCents = parseAmount(String(field(body, 'price') ?? ''))
+  if (unitPriceCents === null) return 'Der Preis muss ein Betrag wie 49,90 sein.'
+  const day = (key: string): string | null | 'invalid' => {
+    const value = field(body, key)
+    if (value === undefined || value === null || value === '') return null
+    return isoDate(value) ?? 'invalid'
+  }
+  const validFrom = day('validFrom')
+  if (validFrom === 'invalid') return 'Das Datum „gültig ab“ ist ungültig.'
+  const validUntil = day('validUntil')
+  if (validUntil === 'invalid') return 'Das Enddatum ist ungültig.'
+  if (validFrom !== null && validUntil !== null && validUntil < validFrom) return 'Das Enddatum liegt vor dem Startdatum.'
+  return { customerId, unitPriceCents, validFrom, validUntil, note: optional(body, 'note', 255) }
+}
+
+export interface PaymentTermInput extends PaymentConditions { name: string, isDefault: boolean }
+
+/** A payment term (Zahlungsbedingung): name, payment period, optional Skonto. */
+export function paymentTermFromBody(body: Body): PaymentTermInput | string {
+  const name = optional(body, 'name', 100)
+  if (name === null) return 'Bitte eine Bezeichnung eingeben, z. B. „14 Tage netto“.'
+  const paymentDays = Number(field(body, 'paymentDays'))
+  if (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 120) return 'Das Zahlungsziel muss zwischen 0 und 120 Tagen liegen.'
+  const skonto = skontoFromForm(field(body, 'skontoPercent'), field(body, 'skontoDays'), paymentDays)
+  if (typeof skonto === 'string') return skonto
+  return { name, paymentDays, ...skonto, isDefault: field(body, 'isDefault') === true }
 }
 
 export interface SettingsInput extends Record<MailSenderField | MailTextField, string | null> {

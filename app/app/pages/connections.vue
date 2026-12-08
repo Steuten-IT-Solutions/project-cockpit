@@ -5,9 +5,10 @@ useHead({ title: 'Verbundene Apps · Cockpit' })
 
 interface Connection { id: number, clientName: string, scope: string, createdAt: string, lastUsedAt: string | null }
 
-/** The rights of a connection in words; erp:draft is ticked on the consent page. */
+/** The rights of a connection in words; erp:draft and erp:catalog are ticked on the consent page. */
 function rights(scope: string): string {
-  return scope.split(' ').includes('erp:draft') ? 'lesen, Entwürfe anlegen' : 'lesen'
+  const scopes = scope.split(' ')
+  return ['lesen', scopes.includes('erp:draft') ? 'Entwürfe anlegen' : null, scopes.includes('erp:catalog') ? 'Artikel pflegen' : null].filter(v => v).join(', ')
 }
 
 const { data, refresh } = await useFetch<{ connections: Connection[] }>('/api/connections')
@@ -37,7 +38,7 @@ async function revoke(id: number) {
       Verbundene Apps
     </h1>
     <p class="text-sm text-muted">
-      Diese Programme dürfen über den MCP-Server die Daten des ERP mit deinen Rechten lesen und, wenn du es beim Verbinden erlaubt hast, Entwürfe anlegen. Neu verbindest du Claude unter
+      Diese Programme dürfen über den MCP-Server die Daten des ERP mit deinen Rechten lesen und, wenn du es beim Verbinden erlaubt hast, Entwürfe anlegen und Artikel pflegen. Neu verbindest du Claude unter
       Einstellungen → Connectors mit der Adresse <code class="text-highlighted">{{ useRequestURL().origin }}/mcp</code>.
     </p>
     <UAlert v-if="error" color="error" variant="subtle" :title="error" />

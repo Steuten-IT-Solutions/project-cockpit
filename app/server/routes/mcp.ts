@@ -1,5 +1,5 @@
 import { parseRoles } from '#shared/lib/access'
-import { bearerToken, hasScope, SCOPE_DRAFT, SCOPE_READ } from '../lib/mcp/oauth'
+import { bearerToken, hasScope, SCOPE_CATALOG, SCOPE_DRAFT, SCOPE_READ } from '../lib/mcp/oauth'
 import { ERRORS, handleMessage, PROTOCOL_VERSIONS, rpcError } from '../lib/mcp/protocol'
 import { TOOLS } from '../lib/mcp/registry'
 import { runTool, toolList } from '../lib/mcp/tools'
@@ -62,9 +62,11 @@ export default defineEventHandler(async (event) => {
     services: useErp(event),
     // Ticked on the consent page: the draft tools appear (server/lib/mcp/drafts.ts).
     drafts: hasScope(owner.scope, SCOPE_DRAFT),
+    // Ticked separately: the article tools appear.
+    catalog: hasScope(owner.scope, SCOPE_CATALOG),
   }
   const answer = await handleMessage(message, {
-    tools: toolList(TOOLS, context.user.roles, context.drafts),
+    tools: toolList(TOOLS, context.user.roles, context.drafts, context.catalog),
     call: async (name, args) => {
       if (await store.callsLastMinute(user.id) >= CALLS_PER_MINUTE) {
         return { ok: false, message: 'Zu viele Abfragen in kurzer Zeit. Bitte warte eine Minute.' }

@@ -165,7 +165,7 @@ export class SalesRepository {
   }
 
   /** An invoice draft from an issued order or an accepted quote. */
-  async toInvoice(id: number, invoices: InvoiceRepository, today: string, paymentDays: number, now: string): Promise<number> {
+  async toInvoice(id: number, invoices: InvoiceRepository, today: string, now: string): Promise<number> {
     return transaction(this.pool, async (db) => {
       await one(db, 'SELECT id FROM sales_documents WHERE id = ? FOR UPDATE', [id])
       const doc = await this.find(id, db)
@@ -173,11 +173,13 @@ export class SalesRepository {
       if (doc.invoiceId !== null) throw new InvoiceError(`Daraus wurde bereits eine Rechnung erstellt${doc.invoiceNumber ? ` (${doc.invoiceNumber})` : ''}.`)
       if (doc.kind === 'quote' && doc.status === 'rejected') throw new InvoiceError('Das Angebot wurde abgelehnt.')
       // The reference is written in the language of the customer the invoice goes to.
-      const customer = await new MasterData(db).customer(doc.customerId)
+      const master = new MasterData(db)
+      const customer = await master.customer(doc.customerId)
       const reference = NOTES.fromDocument(customer?.language ?? doc.language, doc.kind, doc.number!, doc.issueDate!)
       const invoiceId = await invoices.createDraft({
         customerId: doc.customerId, projectId: doc.projectId, deliveryDate: doc.deliveryDate !== null && doc.deliveryDate <= today ? doc.deliveryDate : today,
-        paymentDays, note: [reference, doc.note].filter(v => v).join('\n'),
+        // Payment period and Skonto from the customer's payment term.
+        ...await master.conditionsFor(doc.customerId), note: [reference, doc.note].filter(v => v).join('\n'),
         lines: doc.lines, source: { type: doc.kind, id },
       }, now, db)
       await exec(db, `UPDATE sales_documents SET invoice_id = ?, status = ?, updated_at = ? WHERE id = ?`, [invoiceId, doc.kind === 'order' ? 'invoiced' : 'accepted', now, id])

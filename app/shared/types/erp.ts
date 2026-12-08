@@ -58,6 +58,8 @@ export interface Customer {
   vatId: string | null
   projectId: number | null
   note: string | null
+  /** Own payment term (Zahlungsbedingung); null = the default term. */
+  paymentTermId: number | null
   archived: boolean
 }
 
@@ -71,6 +73,32 @@ export interface CatalogItem {
   /** Billing rhythm in months for recurring invoices (e.g. 12 for "Wartung jährlich"); null = none. */
   intervalMonths: number | null
   archived: boolean
+  /** The article's price list (migration 0042); only where a page needs it. */
+  prices?: CatalogPrice[]
+}
+
+/** A payment term (Zahlungsbedingung), see shared/lib/paymentTerms.ts. */
+export interface PaymentTerm {
+  id: number
+  name: string
+  paymentDays: number
+  skontoBp: number | null
+  skontoDays: number | null
+  isDefault: boolean
+  archived: boolean
+}
+
+/** A price-list entry of an article: for every customer (customerId null) or one, optionally limited in time. */
+export interface CatalogPrice {
+  id: number
+  catalogItemId: number
+  customerId: number | null
+  customerName: string | null
+  unitPriceCents: number
+  /** First and last day it applies (YYYY-MM-DD, inclusive); null = open. */
+  validFrom: string | null
+  validUntil: string | null
+  note: string | null
 }
 
 /** open: not yet due; overdue: due date passed; partial counts as open or overdue. */
@@ -90,7 +118,13 @@ export interface InvoiceSummary {
   netCents: number
   taxCents: number
   grossCents: number
+  /** Money received. */
   paidCents: number
+  /** Skonto the customer deducted with payments: settles the invoice without money. */
+  skontoPaidCents: number
+  /** The Skonto the invoice offers (basis points, days from the invoice date); null = none. */
+  skontoBp: number | null
+  skontoDays: number | null
   /** Gross sum of the Rechnungskorrekturen to this invoice. */
   creditedCents: number
   /** A 381 that corrects part of an invoice (Rechnungskorrektur) rather than cancelling it. */
@@ -105,7 +139,8 @@ export interface InvoiceSummary {
 }
 
 export interface InvoiceEvent { event: string, detail: string | null, createdAt: string }
-export interface Payment { id: number, paidOn: string, amountCents: number, note: string | null }
+/** skontoTaxCents: the output VAT the deducted Skonto removes (§ 17 UStG); part of skontoCents. */
+export interface Payment { id: number, paidOn: string, amountCents: number, skontoCents: number, skontoTaxCents: number, note: string | null }
 export interface Reminder { id: number, level: number, sentOn: string, newDueDate: string, recipient: string }
 
 export interface InvoiceDetail extends InvoiceSummary {

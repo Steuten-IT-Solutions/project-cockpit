@@ -206,7 +206,10 @@ final class InvoicePdf
         }
         $notes[] = $options['closing'] ?? ($invoice->type === Invoice::TYPE_CREDIT_NOTE
             ? $words->get('cancellationClosing', (string)$invoice->precedingNumber)
-            : ($invoice->nothingDue() ? $words->get('noPayment') : $words->get('payBy', $words->date($invoice->dueDate))));
+            : ($invoice->nothingDue() ? $words->get('noPayment') : ($invoice->hasSkonto()
+                ? $words->get('payBySkonto', $words->date($invoice->skontoDate()), $words->percent((int)$invoice->skontoBp),
+                    $words->money($invoice->grossTotal() - $invoice->skontoCents()), $words->date($invoice->dueDate))
+                : $words->get('payBy', $words->date($invoice->dueDate)))));
         $pdf->MultiCell(self::WIDTH, 5, self::t(implode("\n", $notes)), 0, 'L');
 
         // Footer with the seller's mandatory details, on the last page.

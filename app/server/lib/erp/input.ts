@@ -1,5 +1,6 @@
 import type { Pool } from 'mysql2/promise'
 import { isoDate, linesFromForm } from '#shared/lib/erp'
+import { skontoFromForm } from '#shared/lib/paymentTerms'
 import { customerFromBody, type CustomerInput, headFromBody, timeFromBody, type TimeInput } from './forms'
 import type { DraftInput } from './invoices'
 import type { MasterData } from './masterData'
@@ -20,11 +21,18 @@ export async function draftInput(master: MasterData, body: Body): Promise<DraftI
   if (typeof head === 'string') return head
   const deliveryDate = isoDate(body.deliveryDate)
   if (deliveryDate === null) return 'Bitte das Leistungsdatum angeben (§ 14 Abs. 4 Nr. 6 UStG).'
-  const paymentDays = Number(body.paymentDays ?? settings?.paymentDays ?? 14)
-  if (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 120) return 'Das Zahlungsziel muss zwischen 0 und 120 Tagen liegen.'
   const lines = linesFromForm(body.lines, settings?.smallBusiness ?? true)
   if (typeof lines === 'string') return lines
-  return { ...head, deliveryDate, paymentDays, lines }
+  // Without a payment period the customer's payment term decides (with its Skonto); with one,
+  // the Skonto fields of the form (empty: none).
+  if (body.paymentDays === undefined || body.paymentDays === null || body.paymentDays === '') {
+    return { ...head, deliveryDate, ...await master.conditionsFor(head.customerId), lines }
+  }
+  const paymentDays = Number(body.paymentDays)
+  if (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 120) return 'Das Zahlungsziel muss zwischen 0 und 120 Tagen liegen.'
+  const skonto = skontoFromForm(body.skontoPercent, body.skontoDays, paymentDays)
+  if (typeof skonto === 'string') return skonto
+  return { ...head, deliveryDate, paymentDays, ...skonto, lines }
 }
 
 /** A quote or an order (body.kind 'order'; anything else is a quote). */
@@ -52,5 +60,6 @@ export async function timeInput(master: MasterData, pool: Pool, body: Body): Pro
 
 /** A new customer. */
 export async function customerInput(master: MasterData, body: Body): Promise<CustomerInput | string> {
-  return customerFromBody(body, (await master.projects()).map(p => p.id))
+  const [projects, terms] = await Promise.all([master.projects(), master.paymentTerms(false)])
+  return customerFromBody(body, projects.map(p => p.id), terms.map(t => t.id))
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cockpit\Invoicing;
 
+use DateInterval;
 use DateTimeImmutable;
 use InvalidArgumentException;
 
@@ -26,6 +27,7 @@ final readonly class Invoice
     /**
      * @param list<InvoiceLine> $lines
      * @param ?string $exemptionReason printed reason for lines with 0 % when not a small business
+     * @param ?int $skontoBp cash discount (Skonto) in basis points (200 = 2 %) for payment within $skontoDays days of the issue date
      */
     public function __construct(
         public string $number,
@@ -43,6 +45,8 @@ final readonly class Invoice
         public ?string $note = null,
         public ?string $precedingNumber = null,
         public string $language = 'de',
+        public ?int $skontoBp = null,
+        public ?int $skontoDays = null,
     ) {
         if (!in_array($language, Texts::LANGUAGES, true)) {
             throw new InvalidArgumentException("Unknown language '$language'.");
@@ -61,6 +65,15 @@ final readonly class Invoice
         }
         if ($dueDate < $issueDate) {
             throw new InvalidArgumentException('The due date must not be before the issue date.');
+        }
+        if (($skontoBp === null) !== ($skontoDays === null)) {
+            throw new InvalidArgumentException('Skonto needs both a percentage and a number of days.');
+        }
+        if ($skontoBp !== null && ($skontoBp < 1 || $skontoBp > 9999)) {
+            throw new InvalidArgumentException('Skonto must be between 0.01 % and 99.99 %.');
+        }
+        if ($skontoDays !== null && ($skontoDays < 0 || $issueDate->add(new DateInterval("P{$skontoDays}D")) > $dueDate)) {
+            throw new InvalidArgumentException('The Skonto period must end on or before the due date.');
         }
         if ($seller->taxNumber === null && $seller->vatId === null) {
             throw new InvalidArgumentException('The seller needs a tax number or a VAT id (§ 14 Abs. 4 Nr. 2 UStG).');
@@ -125,6 +138,34 @@ final readonly class Invoice
     public function nothingDue(): bool
     {
         return $this->type === self::TYPE_INVOICE && $this->grossTotal() === 0;
+    }
+
+    /** Whether the invoice offers a cash discount (Skonto): only an invoice with something to pay. */
+    public function hasSkonto(): bool
+    {
+        return $this->type === self::TYPE_INVOICE && $this->skontoBp !== null && $this->skontoDays !== null && !$this->nothingDue();
+    }
+
+    /** Last day of the Skonto period: issue date plus the Skonto days. */
+    public function skontoDate(): DateTimeImmutable
+    {
+        return $this->issueDate->add(new DateInterval('P' . (int)$this->skontoDays . 'D'));
+    }
+
+    /** The Skonto on the gross amount, rounded half up to cents (same rule as app/shared/lib/paymentTerms.ts). */
+    public function skontoCents(): int
+    {
+        return intdiv($this->grossTotal() * (int)$this->skontoBp + 5000, 10000);
+    }
+
+    /**
+     * The Skonto as the German e-invoice convention writes it into the payment terms (BT-20,
+     * XRechnung BR-DE-18): "#SKONTO#TAGE=7#PROZENT=2.00#" in capitals, without spaces, ending
+     * with a line break. Receivers read it automatically; the days count from the issue date.
+     */
+    public function skontoTerm(): string
+    {
+        return sprintf("#SKONTO#TAGE=%d#PROZENT=%s#\n", (int)$this->skontoDays, number_format((int)$this->skontoBp / 100, 2, '.', ''));
     }
 
     /** EN 16931 VAT category code of a line. */

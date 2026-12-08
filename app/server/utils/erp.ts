@@ -126,12 +126,14 @@ export async function readDraft(event: H3Event): Promise<DraftInput> {
   return typeof draft === 'string' ? refuse(draft) : draft
 }
 
-/** Choices for the document editors: active customers, projects, the catalog, the tax rules. */
+/** Choices for the document editors: active customers, projects, the catalog with its price lists, the tax rules. */
 export async function editorData(event: H3Event) {
   const { master } = useErp(event)
-  const [customers, projects, catalog, settings] = await Promise.all([master.customers(false), master.projects(), master.catalog(false), master.settings()])
+  const [customers, projects, catalog, settings, paymentTerms] = await Promise.all([master.customers(false), master.projects(), master.catalogWithPrices(false), master.settings(), master.paymentTerms()])
   return {
-    customers: customers.map(c => ({ id: c.id, name: c.name, email: c.email, projectId: c.projectId, contactName: c.contactName })),
+    customers: customers.map(c => ({ id: c.id, name: c.name, email: c.email, projectId: c.projectId, contactName: c.contactName, paymentTermId: c.paymentTermId })),
+    // For the invoice form: a customer's payment term fills payment period and Skonto.
+    paymentTerms,
     projects,
     catalog,
     smallBusiness: settings?.smallBusiness ?? true,

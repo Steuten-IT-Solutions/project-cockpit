@@ -1,6 +1,8 @@
-import type { CatalogItem, Choice, CompanySettings, Customer } from '#shared/types/erp'
+import type { PaymentConditions } from '#shared/lib/paymentTerms'
+import type { PriceInput } from '#shared/lib/prices'
+import type { CatalogItem, CatalogPrice, Choice, CompanySettings, Customer, PaymentTerm } from '#shared/types/erp'
 import type { PartyDocument } from './engine'
-import type { CatalogInput, CustomerInput, SettingsInput } from './forms'
+import type { CatalogInput, CustomerInput, PaymentTermInput, SettingsInput } from './forms'
 import { exec, one, rows, type Sql } from './sql'
 import { type Language, languageOf } from '#shared/lib/language'
 
@@ -17,7 +19,9 @@ const SETTINGS_COLUMNS = `name, contact_name AS contactName, street, postcode, c
   logo IS NOT NULL AS hasLogo`
 
 const CUSTOMER_COLUMNS = `id, kind, name, contact_name AS contactName, street, postcode, city, country, language, email,
-  vat_id AS vatId, project_id AS projectId, note, archived_at IS NOT NULL AS archived`
+  vat_id AS vatId, project_id AS projectId, note, payment_term_id AS paymentTermId, archived_at IS NOT NULL AS archived`
+
+const TERM_COLUMNS = `id, name, days AS paymentDays, skonto_bp AS skontoBp, skonto_days AS skontoDays, is_default AS isDefault, archived_at IS NOT NULL AS archived`
 
 const CATALOG_COLUMNS = `id, name, description, unit, unit_price_cents AS unitPriceCents, vat_rate AS vatRate, interval_months AS intervalMonths, archived_at IS NOT NULL AS archived`
 
@@ -104,14 +108,14 @@ export class MasterData {
   }
 
   async addCustomer(c: CustomerInput, now: string): Promise<number> {
-    const result = await exec(this.db, `INSERT INTO customers (kind, name, contact_name, street, postcode, city, country, language, email, vat_id, project_id, note, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [c.kind, c.name, c.contactName, c.street, c.postcode, c.city, c.country, c.language, c.email, c.vatId, c.projectId, c.note, now])
+    const result = await exec(this.db, `INSERT INTO customers (kind, name, contact_name, street, postcode, city, country, language, email, vat_id, project_id, note, payment_term_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [c.kind, c.name, c.contactName, c.street, c.postcode, c.city, c.country, c.language, c.email, c.vatId, c.projectId, c.note, c.paymentTermId, now])
     return result.insertId
   }
 
   async updateCustomer(id: number, c: CustomerInput): Promise<void> {
     await exec(this.db, `UPDATE customers SET kind = ?, name = ?, contact_name = ?, street = ?, postcode = ?, city = ?, country = ?, language = ?,
-      email = ?, vat_id = ?, project_id = ?, note = ? WHERE id = ?`, [c.kind, c.name, c.contactName, c.street, c.postcode, c.city, c.country, c.language, c.email, c.vatId, c.projectId, c.note, id])
+      email = ?, vat_id = ?, project_id = ?, note = ?, payment_term_id = ? WHERE id = ?`, [c.kind, c.name, c.contactName, c.street, c.postcode, c.city, c.country, c.language, c.email, c.vatId, c.projectId, c.note, c.paymentTermId, id])
   }
 
   /** Customers are archived, not deleted: invoices keep referring to them. */
@@ -141,6 +145,79 @@ export class MasterData {
 
   async archiveCatalogItem(id: number, archived: boolean, now: string): Promise<boolean> {
     return (await exec(this.db, 'UPDATE catalog_items SET archived_at = ? WHERE id = ?', [archived ? now : null, id])).affectedRows > 0
+  }
+
+  /** Price-list entries, of one article or (without id) of all; oldest start first. */
+  async prices(catalogItemId?: number): Promise<CatalogPrice[]> {
+    return rows<CatalogPrice>(this.db, `SELECT p.id, p.catalog_item_id AS catalogItemId, p.customer_id AS customerId, c.name AS customerName,
+      p.unit_price_cents AS unitPriceCents, p.valid_from AS validFrom, p.valid_until AS validUntil, p.note
+      FROM catalog_prices p LEFT JOIN customers c ON c.id = p.customer_id
+      ${catalogItemId === undefined ? '' : 'WHERE p.catalog_item_id = ?'}
+      ORDER BY p.catalog_item_id, p.customer_id IS NOT NULL, c.name, p.valid_from, p.id`, catalogItemId === undefined ? [] : [catalogItemId])
+  }
+
+  /** The catalog with each article's price list (for the forms that propose prices). */
+  async catalogWithPrices(includeArchived = true): Promise<CatalogItem[]> {
+    const [items, prices] = await Promise.all([this.catalog(includeArchived), this.prices()])
+    return items.map(item => ({ ...item, prices: prices.filter(p => p.catalogItemId === item.id) }))
+  }
+
+  async addPrice(catalogItemId: number, p: PriceInput, now: string): Promise<number> {
+    return (await exec(this.db, `INSERT INTO catalog_prices (catalog_item_id, customer_id, unit_price_cents, valid_from, valid_until, note, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`, [catalogItemId, p.customerId, p.unitPriceCents, p.validFrom, p.validUntil, p.note, now])).insertId
+  }
+
+  /** false if the entry does not belong to this article (any more). */
+  async updatePrice(catalogItemId: number, id: number, p: PriceInput): Promise<boolean> {
+    return (await exec(this.db, `UPDATE catalog_prices SET customer_id = ?, unit_price_cents = ?, valid_from = ?, valid_until = ?, note = ?
+      WHERE id = ? AND catalog_item_id = ?`, [p.customerId, p.unitPriceCents, p.validFrom, p.validUntil, p.note, id, catalogItemId])).affectedRows > 0
+  }
+
+  /** Entries only propose prices, documents keep their own, so deleting one changes no document. */
+  async deletePrice(catalogItemId: number, id: number): Promise<boolean> {
+    return (await exec(this.db, 'DELETE FROM catalog_prices WHERE id = ? AND catalog_item_id = ?', [id, catalogItemId])).affectedRows > 0
+  }
+
+  async paymentTerms(includeArchived = true): Promise<PaymentTerm[]> {
+    const list = await rows<PaymentTerm>(this.db, `SELECT ${TERM_COLUMNS} FROM payment_terms ${includeArchived ? '' : 'WHERE archived_at IS NULL'} ORDER BY is_default DESC, days, name, id`)
+    return list.map(t => bool(t, 'isDefault', 'archived'))
+  }
+
+  async paymentTerm(id: number): Promise<PaymentTerm | null> {
+    const row = await one<PaymentTerm>(this.db, `SELECT ${TERM_COLUMNS} FROM payment_terms WHERE id = ?`, [id])
+    return row === null ? null : bool(row, 'isDefault', 'archived')
+  }
+
+  /** Saves a term (id null: a new one); a default term takes the mark from any other. */
+  async savePaymentTerm(id: number | null, t: PaymentTermInput, now: string): Promise<number> {
+    // Two statements without a transaction: at worst two terms are marked for a moment, and
+    // conditionsFor() then takes one of them; saving again settles it.
+    if (t.isDefault) await exec(this.db, 'UPDATE payment_terms SET is_default = 0 WHERE is_default = 1')
+    const values = [t.name, t.paymentDays, t.skontoBp, t.skontoDays, t.isDefault ? 1 : 0]
+    if (id === null) {
+      return (await exec(this.db, 'INSERT INTO payment_terms (name, days, skonto_bp, skonto_days, is_default, created_at) VALUES (?, ?, ?, ?, ?, ?)', [...values, now])).insertId
+    }
+    await exec(this.db, 'UPDATE payment_terms SET name = ?, days = ?, skonto_bp = ?, skonto_days = ?, is_default = ? WHERE id = ?', [...values, id])
+    return id
+  }
+
+  /** Archived terms are not offered any more; customers that have one fall back to the default. */
+  async archivePaymentTerm(id: number, archived: boolean, now: string): Promise<boolean> {
+    const sql = archived ? 'UPDATE payment_terms SET archived_at = ?, is_default = 0 WHERE id = ?' : 'UPDATE payment_terms SET archived_at = ? WHERE id = ?'
+    return (await exec(this.db, sql, [archived ? now : null, id])).affectedRows > 0
+  }
+
+  /**
+   * What a new invoice for a customer copies: the customer's own active term, else the
+   * default term, else the payment period from the settings without Skonto.
+   */
+  async conditionsFor(customerId: number | null): Promise<PaymentConditions> {
+    const row = await one<{ days: number, skontoBp: number | null, skontoDays: number | null }>(this.db,
+      `SELECT t.days, t.skonto_bp AS skontoBp, t.skonto_days AS skontoDays FROM payment_terms t
+      WHERE t.archived_at IS NULL AND (t.id = (SELECT payment_term_id FROM customers WHERE id = ?) OR t.is_default = 1)
+      ORDER BY t.is_default ASC LIMIT 1`, [customerId ?? 0])
+    if (row !== null) return { paymentDays: row.days, skontoBp: row.skontoBp, skontoDays: row.skontoBp === null ? null : row.skontoDays }
+    return { paymentDays: (await this.settings())?.paymentDays ?? 14, skontoBp: null, skontoDays: null }
   }
 
   async projects(): Promise<Choice[]> {

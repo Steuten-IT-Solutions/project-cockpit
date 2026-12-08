@@ -117,6 +117,9 @@ final class InvoicingTest extends TestCase
             'unknown unit' => fn () => new InvoiceLine('x', 1000, 'XYZ', 100),
             'zero quantity' => fn () => new InvoiceLine('x', 0, 'C62', 100),
             '16 percent' => fn () => new InvoiceLine('x', 1000, 'C62', 100, 16),
+            'Skonto without days' => fn () => new Invoice('R-1', $base->issueDate, $base->deliveryDate, $base->dueDate, $base->seller, $base->buyer, $base->lines, true, $base->iban, skontoBp: 200),
+            'Skonto after the due date' => fn () => new Invoice('R-1', $base->issueDate, $base->deliveryDate, $base->dueDate, $base->seller, $base->buyer, $base->lines, true, $base->iban, skontoBp: 200, skontoDays: 30),
+            'Skonto of 100 %' => fn () => new Invoice('R-1', $base->issueDate, $base->deliveryDate, $base->dueDate, $base->seller, $base->buyer, $base->lines, true, $base->iban, skontoBp: 10000, skontoDays: 7),
         ];
         foreach ($cases as $label => $make) {
             try {
@@ -201,6 +204,22 @@ final class InvoicingTest extends TestCase
         $plain = self::xpath(ZugferdXml::xml($samples['kleinunternehmer']));
         self::assertSame('20261115', $plain->evaluate('string(//ram:ActualDeliverySupplyChainEvent/ram:OccurrenceDateTime/udt:DateTimeString)'));
         self::assertSame(0.0, $plain->evaluate('count(//ram:BillingSpecifiedPeriod)'));
+    }
+
+    public function testWritesSkontoIntoThePaymentTerms(): void
+    {
+        $invoice = Samples::all()['skonto'];
+        self::assertTrue($invoice->hasSkonto());
+        self::assertSame('2026-11-27', $invoice->skontoDate()->format('Y-m-d'));
+        // 2 % of 619,00 €.
+        self::assertSame(1238, $invoice->skontoCents());
+        $xpath = self::xpath(ZugferdXml::xml($invoice));
+        $terms = $xpath->evaluate('string(//ram:SpecifiedTradePaymentTerms/ram:Description)');
+        self::assertSame("Zahlbar ohne Abzug bis 04.12.2026.\n#SKONTO#TAGE=7#PROZENT=2.00#\n", $terms);
+        self::assertSame('20261204', $xpath->evaluate('string(//ram:SpecifiedTradePaymentTerms/ram:DueDateDateTime/udt:DateTimeString)'));
+        // Without Skonto the terms stay a single sentence.
+        $plain = self::xpath(ZugferdXml::xml(Samples::all()['kleinunternehmer']));
+        self::assertStringNotContainsString('#SKONTO#', $plain->evaluate('string(//ram:SpecifiedTradePaymentTerms/ram:Description)'));
     }
 
     public function testRejectsHalfOrReversedPeriods(): void

@@ -47,6 +47,9 @@ export interface RenderDocument {
   logo?: { data: string, type: string } | null
   /** Language of every printed text, numbers and dates (src/Invoicing/Texts.php). */
   language: Language
+  /** Skonto in basis points for payment within skontoDays of the issue date (invoices only). */
+  skontoBp?: number
+  skontoDays?: number
 }
 
 /** The fields of an incoming e-invoice, see src/Invoicing/IncomingReader.php. */

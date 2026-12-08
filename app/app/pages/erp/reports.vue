@@ -10,7 +10,7 @@ interface Report {
   projects: { name: string, revenue: number, expenses: number }[]
   expensesGross: boolean
   categories: { category: string, gross: number }[]
-  totals: { invoicedNet: number, invoicedTax: number, received: number, expensesPaid: number, expensesInvoiced: number, paymentDifferences: number, openReceivables: number, openPayables: number }
+  totals: { invoicedNet: number, invoicedTax: number, skontoNet: number, skontoTax: number, received: number, expensesPaid: number, expensesInvoiced: number, paymentDifferences: number, openReceivables: number, openPayables: number }
   smallBusiness: { previousYearReceived: number, currentYearReceived: number, limits: { previousYear: number, currentYear: number } }
 }
 const year = ref<number | null>(null)
@@ -51,6 +51,12 @@ const sb = computed(() => data.value?.report.smallBusiness)
         </p>
         <p class="text-2xl font-semibold text-highlighted">
           {{ euro(data.report.totals.invoicedNet) }}
+        </p>
+        <p v-if="data.report.totals.skontoNet + data.report.totals.skontoTax > 0" class="mt-1 text-xs text-muted">
+          abzüglich Skonto {{ euro(data.report.totals.skontoNet) }} netto<template v-if="data.report.totals.skontoTax > 0">
+            und {{ euro(data.report.totals.skontoTax) }} Umsatzsteuer
+          </template>
+          (nach Zahlungsdatum, § 17 UStG)
         </p>
       </UCard>
       <UCard>

@@ -203,7 +203,7 @@ async function remove(s: Subscription) {
         <h3 class="font-medium text-highlighted">
           Positionen
         </h3>
-        <ErpLines v-model="form.lines" :catalog="data.catalog" :small-business="data.smallBusiness" @picked="picked" />
+        <ErpLines v-model="form.lines" :catalog="data.catalog" :small-business="data.smallBusiness" :customer-id="form.customerId" :day="form.nextDate" @picked="picked" />
         <div class="flex gap-2">
           <UButton type="submit" :loading="busy === 'save'">
             {{ editId !== null ? 'Speichern' : 'Anlegen' }}

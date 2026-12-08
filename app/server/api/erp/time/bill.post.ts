@@ -9,7 +9,6 @@ export default defineEventHandler(async (event) => {
   const raw = (await readObject(event)).ids
   const ids = Array.isArray(raw) ? raw.map(idField) : []
   if (ids.some(id => typeof id !== 'number')) refuse('Ungültige Auswahl.')
-  const paymentDays = (await erp.master.settings())?.paymentDays ?? 14
-  const invoiceId = await erpAction(() => new TimeRepository(erp.pool).bill(ids as number[], new InvoiceRepository(erp.pool), paymentDays, erp.now()))
+  const invoiceId = await erpAction(() => new TimeRepository(erp.pool).bill(ids as number[], new InvoiceRepository(erp.pool), erp.now()))
   return { invoiceId, message: 'Rechnungsentwurf angelegt.' }
 })

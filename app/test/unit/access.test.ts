@@ -57,7 +57,7 @@ describe('pages', () => {
   it('filter the navigation, the quick actions and the search', () => {
     const labels = (roles: Parameters<typeof navFor>[0]) => navFor(roles).flatMap(g => g.items.map(i => i.label))
     expect(labels(['super'])).toEqual(NAV_GROUPS.flatMap(g => g.items.map(i => i.label)))
-    expect(labels(['sales'])).toEqual(['Start', 'Rechnungen', 'Angebote & Aufträge', 'Wiederkehrend', 'Kunden', 'Artikel', 'Zeiten'])
+    expect(labels(['sales'])).toEqual(['Start', 'Rechnungen', 'Angebote & Aufträge', 'Wiederkehrend', 'Kunden', 'Artikel', 'Zahlungsbedingungen', 'Zeiten'])
     expect(labels(['purchasing'])).toEqual(['Start', 'Eingangsrechnungen', 'Lieferanten', 'Kosten'])
     expect(canOpen(['sales', 'purchasing'], SETTINGS_ITEM.to)).toBe(false)
     expect(quickActionsFor(['super'])).toEqual(QUICK_ACTIONS)
@@ -121,7 +121,7 @@ describe('apiArea', () => {
     expect(byArea.user).toEqual(['badges.get.ts', 'calendar/blocker.delete.ts', 'calendar/event.delete.ts', 'calendar/event.get.ts', 'calendar/event.put.ts', 'calendar/events.get.ts', 'calendar/events.post.ts', 'calendar/feed.delete.ts', 'calendar/feed.post.ts', 'calendar/index.get.ts', 'calendar/index.put.ts', 'calendar/sources/[id].delete.ts', 'calendar/sources/[id].put.ts', 'calendar/sources/[id]/unhide.post.ts', 'calendar/sources/index.post.ts', 'calendar/sync.post.ts', 'connections/[id]/revoke.post.ts', 'connections/index.get.ts', 'erp/overview.get.ts', 'erp/search.get.ts', 'oauth/consent.post.ts'])
     expect(byArea.purchasing).toEqual(expect.arrayContaining(['costs/index.get.ts', 'erp/incoming/[id]/file.get.ts', 'erp/mailbox/fetch.post.ts', 'erp/suppliers/index.post.ts']))
     expect(byArea.purchasing!.every(f => /^(costs|erp\/incoming|erp\/suppliers|erp\/mailbox\/fetch)/.test(f))).toBe(true)
-    expect(byArea.sales!.every(f => /^erp\/(invoices|sales|subscriptions|customers|catalog|time)\//.test(f))).toBe(true)
+    expect(byArea.sales!.every(f => /^erp\/(invoices|sales|subscriptions|customers|catalog|payment-terms|time)\//.test(f))).toBe(true)
     expect(byArea.super).toEqual(expect.arrayContaining(['dashboard.get.ts', 'erp/settings.put.ts', 'erp/report.get.ts', 'erp/export.get.ts',
       'erp/graph/index.put.ts', 'erp/mailbox/index.put.ts', 'erp/logo.post.ts', 'push/subscribe.post.ts', 'users/index.post.ts', 'users/[id]/invite.post.ts']))
     expect(files.length).toBe(Object.values(byArea).flat().length)
