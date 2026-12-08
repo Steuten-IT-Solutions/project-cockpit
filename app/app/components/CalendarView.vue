@@ -82,7 +82,8 @@ function times(e: CalendarDay['events'][number]): string {
           KW {{ weekNumber(monday) }}<span v-if="data?.mailbox"> · {{ data.mailbox }}</span>
         </p>
       </div>
-      <div class="flex items-center gap-1">
+      <!-- Wraps into a second row on phones instead of running past the edge. -->
+      <div class="flex flex-wrap items-center gap-1">
         <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-chevron-left" aria-label="Vorige Woche" @click="go(addDays(monday, -7))" />
         <UButton color="neutral" variant="outline" size="sm" @click="go(null)">
           Heute
