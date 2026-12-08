@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { today } from '#shared/lib/erp'
-import { addDays, dayLabel, mondayOf, weekLabel, weekNumber } from '#shared/lib/calendar'
+import { addDays, dayLabel, KIND_ICONS, mondayOf, weekLabel, weekNumber } from '#shared/lib/calendar'
 import type { CalendarDay, CalendarEvent } from '#shared/types/calendar'
 
 // "Mein Kalender" → Ansicht: one week of the user's own Microsoft 365 calendar. On a phone the
@@ -55,6 +55,9 @@ function openNew() {
   const date = todayDate.value >= monday.value && todayDate.value <= addDays(monday.value, 6) ? todayDate.value : monday.value
   dialogs.value?.openNew(date)
 }
+
+/** The icon of an appointment's kind (Teams, Telefon, …), if it has one. */
+const kindIcon = (kind: string | null) => (kind !== null && kind in KIND_ICONS ? KIND_ICONS[kind as keyof typeof KIND_ICONS] : null)
 
 /** Colors by Outlook's "Anzeigen als"; blockers of the sync are grey. */
 function tone(e: CalendarDay['events'][number]): string {
@@ -133,7 +136,7 @@ function times(e: CalendarDay['events'][number]): string {
               @click="openCard(e)"
             >
               <span class="block tabular-nums text-muted">{{ times(e) }}</span>
-              <span class="block break-words font-medium" :class="e.blockerOf ? 'text-muted' : 'text-highlighted'">{{ e.title }}</span>
+              <span class="flex items-start gap-1 break-words font-medium" :class="e.blockerOf ? 'text-muted' : 'text-highlighted'"><UIcon v-if="kindIcon(e.kind)" :name="kindIcon(e.kind)!" class="mt-0.5 size-3 shrink-0" :aria-label="e.kind ?? undefined" /><span class="min-w-0">{{ e.title }}</span></span>
               <span v-if="e.location" class="block truncate text-muted">{{ e.location }}</span>
               <span v-if="e.customer" class="flex items-center gap-1 text-muted"><UIcon name="i-lucide-user-round" class="size-3 shrink-0" /><span class="truncate">{{ e.customer.name }}</span></span>
             </button>

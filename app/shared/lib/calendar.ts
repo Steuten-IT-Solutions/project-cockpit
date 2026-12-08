@@ -62,3 +62,65 @@ export function periodLabel(start: string, end: string, allDay: boolean, zone: s
   if (endTime === '00:00' && endDay === addDays(startDay, 1)) return `${dayLabel(startDay)}, ${startTime}–24:00`
   return `${dayLabel(startDay)} ${startTime} – ${dayLabel(endDay)} ${endTime}`
 }
+
+/**
+ * The kind of an appointment ("Art"): how it takes place. Stored as an Outlook category of the
+ * same name, so it shows in Outlook too, can be set there, and a series passes it on to its
+ * appointments. An appointment has at most one of them.
+ */
+export const APPOINTMENT_KINDS = ['Teams', 'Telefon', 'Vor Ort', 'Sonstiges'] as const
+export type AppointmentKind = typeof APPOINTMENT_KINDS[number]
+
+export const KIND_ICONS: Record<AppointmentKind, string> = {
+  'Teams': 'i-lucide-video',
+  'Telefon': 'i-lucide-phone',
+  'Vor Ort': 'i-lucide-map-pin',
+  'Sonstiges': 'i-lucide-circle-ellipsis',
+}
+
+/** The kind among an appointment's categories, or null. */
+export function kindOf(categories: string[] | null | undefined): AppointmentKind | null {
+  return APPOINTMENT_KINDS.find(k => (categories ?? []).includes(k)) ?? null
+}
+
+/** The categories with the kind replaced (null: no kind); the user's other categories stay. */
+export function withKind(categories: string[], kind: AppointmentKind | null): string[] {
+  const others = categories.filter(c => !(APPOINTMENT_KINDS as readonly string[]).includes(c))
+  return kind === null ? others : [...others, kind]
+}
+
+/** A kind from a request body: undefined when not sent (leave it), null for none, NaN-like false for an unknown value. */
+export function parseKind(value: unknown): AppointmentKind | null | undefined | false {
+  if (value === undefined) return undefined
+  if (value === null || value === '') return null
+  return (APPOINTMENT_KINDS as readonly unknown[]).includes(value) ? value as AppointmentKind : false
+}
+
+/** What the location field holds for a kind: a phone number for "Telefon", an address for "Vor Ort". */
+export function locationLabel(kind: string | null): string {
+  if (kind === 'Telefon') return 'Telefonnummer'
+  if (kind === 'Vor Ort') return 'Adresse'
+  return 'Ort'
+}
+
+/**
+ * A link that opens the matching app for an appointment's location: for "Telefon" the phone app
+ * (tel:), for "Vor Ort" the maps app (a Google Maps address, which Android and iOS hand to the
+ * maps app and a desktop opens in the browser). Null when there is nothing to open, e.g. a text
+ * without digits for "Telefon".
+ */
+export function locationLink(kind: string | null, location: string | null): { href: string, icon: string, label: string } | null {
+  const text = location?.trim() ?? ''
+  if (text === '') return null
+  if (kind === 'Telefon') {
+    // Only "+" at the start and digits go into the link; spaces, slashes and dashes are for reading.
+    // "+49 (0) 2150": the (0) is not dialled with the country code.
+    const digits = text.replace(/\(0\)/g, '').replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '')
+    if (digits.replace('+', '').length < 3) return null
+    return { href: `tel:${digits}`, icon: 'i-lucide-phone', label: 'Anrufen' }
+  }
+  if (kind === 'Vor Ort') {
+    return { href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text)}`, icon: 'i-lucide-map-pin', label: 'In Karten öffnen' }
+  }
+  return null
+}

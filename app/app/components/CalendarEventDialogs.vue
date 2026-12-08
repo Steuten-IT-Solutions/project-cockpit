@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { addDays, localParts, periodLabel } from '#shared/lib/calendar'
+import { addDays, APPOINTMENT_KINDS, KIND_ICONS, localParts, locationLabel, locationLink, periodLabel } from '#shared/lib/calendar'
 import type { CalendarCustomer, CalendarEvent, CalendarEventDetail } from '#shared/types/calendar'
 
 // The card and the form of one appointment of the user's own Microsoft 365 calendar, used by
@@ -41,6 +41,7 @@ async function openCard(e: CalendarEvent) {
   }
 }
 const card = computed<CalendarEvent | null>(() => detail.value ?? selected.value)
+const cardLocationLink = computed(() => (card.value === null ? null : locationLink(card.value.kind, card.value.location)))
 
 // Customers: only for users who may open the customers (sales or super); the server checks it too.
 const access = useAccess()
@@ -86,7 +87,12 @@ const formOpen = ref(false)
 const editId = ref<string | null>(null)
 /** The appointment being changed belongs to a series ("Nicht im Kalender-Link" then applies to the whole series). */
 const editInSeries = ref(false)
+/** "Art" choices; NO_KIND stands for none (a select cannot hold null). */
+const NO_KIND = 'none'
+const kindItems = [{ label: 'Keine', value: NO_KIND }, ...APPOINTMENT_KINDS.map(k => ({ label: k, value: k, icon: KIND_ICONS[k] }))]
+const kindIcon = (kind: string | null) => (kind !== null && kind in KIND_ICONS ? KIND_ICONS[kind as keyof typeof KIND_ICONS] : undefined)
 const EMPTY = {
+  kind: NO_KIND as string,
   customerId: null as number | null,
   title: '', allDay: false, startDate: '', startTime: '09:00', endDate: '', endTime: '10:00', location: '', notes: '', showAs: 'busy', attendees: '', teams: false, feedExcluded: false,
   repeat: 'none', repeatInterval: 1, repeatDays: [] as string[], repeatEnd: 'never', repeatUntil: '', repeatCount: 10,
@@ -95,6 +101,8 @@ const form = reactive({ ...EMPTY, repeatDays: [] as string[] })
 /** Text and attendees as loaded: only what was changed is sent, so formatting and Teams details of an untouched text stay. */
 let loadedNotes = ''
 let loadedAttendees = ''
+/** The kind as loaded: sent only when changed. */
+let loadedKind = NO_KIND
 /** The customer as loaded: sent only when changed. */
 let loadedCustomerId: number | null = null
 /** The customer of the appointment being changed (for its name, should it be archived). */
@@ -123,6 +131,7 @@ function openNew(date: string, customer: CalendarCustomer | null = null) {
   loadedNotes = ''
   loadedAttendees = ''
   loadedCustomerId = null
+  loadedKind = NO_KIND
   editCustomer.value = customer
   void loadCustomers()
   Object.assign(form, { ...EMPTY, customerId: customer?.id ?? null, startDate: date, endDate: date, repeatDays: [weekdayOf(date)], repeatUntil: addDays(date, 90) })
@@ -138,11 +147,38 @@ function openEdit() {
   loadedNotes = e.notes ?? ''
   loadedAttendees = e.attendees.flatMap(a => a.address ? [a.address] : []).join(', ')
   loadedCustomerId = e.customer?.id ?? null
+  loadedKind = e.kind ?? NO_KIND
   editCustomer.value = e.customer
   void loadCustomers()
-  Object.assign(form, { ...EMPTY, customerId: loadedCustomerId, title: e.title === '(ohne Titel)' ? '' : e.title, allDay: e.allDay, startDate, startTime, endDate, endTime, location: e.location ?? '', notes: loadedNotes, showAs: e.showAs, attendees: loadedAttendees, feedExcluded: e.feedExcluded, repeatDays: [] })
+  Object.assign(form, { ...EMPTY, kind: loadedKind, customerId: loadedCustomerId, title: e.title === '(ohne Titel)' ? '' : e.title, allDay: e.allDay, startDate, startTime, endDate, endTime, location: e.location ?? '', notes: loadedNotes, showAs: e.showAs, attendees: loadedAttendees, feedExcluded: e.feedExcluded, repeatDays: [] })
   cardOpen.value = false
   formOpen.value = true
+}
+// A Teams meeting is of the kind "Teams" unless another kind was chosen, and a new appointment
+// of the kind "Teams" becomes a Teams meeting (Microsoft makes the link).
+watch(() => form.teams, (teams) => {
+  if (teams && form.kind === NO_KIND) form.kind = 'Teams'
+})
+watch(() => form.kind, (kind) => {
+  if (kind === 'Teams' && editId.value === null) form.teams = true
+  proposeAddress()
+})
+watch(() => form.customerId, () => proposeAddress())
+/** "Vor Ort" with a customer and no address yet: the customer's address is proposed. */
+function proposeAddress() {
+  if (form.kind !== 'Vor Ort' || form.location.trim() !== '' || form.customerId === null) return
+  const address = customerChoices.value?.find(c => c.id === form.customerId)?.address
+  if (address) form.location = address
+}
+/** Chooses the kind of the open card right away (also for invitations of others). */
+async function setCardKind(value: string) {
+  const e = detail.value
+  if (e === null || value === (e.kind ?? NO_KIND)) return
+  const kind = value === NO_KIND ? null : value
+  if (await run('card-kind', () => cockpitSend('PUT', `/api/calendar/event-kind?id=${encodeURIComponent(e.id)}`, { kind })) !== null) {
+    if (detail.value?.id === e.id) detail.value = { ...e, kind }
+    emit('changed')
+  }
 }
 /** Moving the start date moves the end date by as many days, so the length stays. */
 function setStartDate(value: string) {
@@ -160,6 +196,7 @@ async function save() {
     ...form,
     notes: editing && form.notes.trim() === loadedNotes.trim() ? undefined : form.notes,
     attendees: editing && form.attendees.trim() === loadedAttendees ? undefined : form.attendees,
+    kind: form.kind === loadedKind ? undefined : form.kind === NO_KIND ? null : form.kind,
     // Only sent when chosen or changed (and only by users who may link customers).
     customerId: !linksCustomers.value || (form.customerId ?? null) === loadedCustomerId ? undefined : form.customerId ?? null,
   }
@@ -225,6 +262,22 @@ defineExpose({ openCard, openNew })
             </UBadge>
           </div>
           <dl class="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5">
+            <template v-if="detail && !detail.blockerOf">
+              <dt class="text-muted">
+                Art
+              </dt>
+              <dd class="min-w-0">
+                <USelect
+                  :model-value="detail.kind ?? NO_KIND"
+                  :items="kindItems"
+                  :icon="kindIcon(detail.kind)"
+                  :loading="busy === 'card-kind'"
+                  aria-label="Art"
+                  class="w-full"
+                  @update:model-value="setCardKind(String($event))"
+                />
+              </dd>
+            </template>
             <template v-if="linksCustomers && detail && !detail.blockerOf">
               <dt class="text-muted">
                 Kunde
@@ -250,10 +303,16 @@ defineExpose({ openCard, openNew })
             </template>
             <template v-if="card.location">
               <dt class="text-muted">
-                Ort
+                {{ locationLabel(card.kind) }}
               </dt>
               <dd class="break-words">
-                {{ card.location }}
+                <!-- Telefon: opens the phone app; Vor Ort: the maps app. -->
+                <ULink v-if="cardLocationLink" :to="cardLocationLink.href" :target="cardLocationLink.href.startsWith('https:') ? '_blank' : undefined" rel="noopener" class="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline" :aria-label="`${cardLocationLink.label}: ${card.location}`">
+                  <UIcon :name="cardLocationLink.icon" class="size-4 shrink-0" />{{ card.location }}
+                </ULink>
+                <template v-else>
+                  {{ card.location }}
+                </template>
               </dd>
             </template>
             <template v-if="detail?.organizer">
@@ -277,9 +336,13 @@ defineExpose({ openCard, openNew })
               </dd>
             </template>
           </dl>
+          <!-- Opens the Teams app where it is installed (Teams links are app links), else Teams in the browser. -->
           <UButton v-if="detail?.joinUrl" :to="detail.joinUrl" target="_blank" rel="noopener" icon="i-lucide-video" color="primary" variant="soft">
-            Besprechung beitreten
+            In Teams beitreten
           </UButton>
+          <p v-else-if="detail && card.kind === 'Teams' && !card.blockerOf" class="text-xs text-muted">
+            Dieser Termin hat noch keinen Teams-Link. Bei eigenen Terminen: „Bearbeiten“ und speichern, dann fragt das Cockpit Microsoft nach einem; sonst in Outlook „Teams-Besprechung“ wählen.
+          </p>
           <p v-if="detail?.editable && detail.attendees.length > 0" class="text-xs text-muted">
             Änderungen und Löschen gehen an die Teilnehmer (als Aktualisierung bzw. Absage).
           </p>
@@ -354,8 +417,17 @@ defineExpose({ openCard, openNew })
               <UInput v-model="form.endTime" type="time" class="w-full" />
             </UFormField>
           </div>
-          <UFormField label="Ort">
-            <UInput v-model="form.location" :maxlength="255" class="w-full" />
+          <UFormField label="Art" :help="editInSeries || form.repeat !== 'none' ? 'Gilt für die ganze Serie. Steht in Outlook als Kategorie.' : 'Steht in Outlook als Kategorie.'">
+            <USelect v-model="form.kind" :items="kindItems" :icon="kindIcon(form.kind === NO_KIND ? null : form.kind)" class="w-full" />
+          </UFormField>
+          <UFormField v-if="form.kind !== 'Teams'" :label="locationLabel(form.kind === NO_KIND ? null : form.kind)">
+            <UInput
+              v-model="form.location"
+              :maxlength="255"
+              :type="form.kind === 'Telefon' ? 'tel' : 'text'"
+              :placeholder="form.kind === 'Telefon' ? '+49 …' : form.kind === 'Vor Ort' ? 'Straße, PLZ Ort' : undefined"
+              class="w-full"
+            />
           </UFormField>
           <UFormField v-if="linksCustomers" label="Kunde" :help="editInSeries || form.repeat !== 'none' ? 'Gilt für die ganze Serie. Bleibt im Cockpit, Outlook sieht ihn nicht.' : 'Bleibt im Cockpit, Outlook sieht ihn nicht.'">
             <USelectMenu

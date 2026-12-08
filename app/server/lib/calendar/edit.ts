@@ -1,3 +1,4 @@
+import { type AppointmentKind, parseKind } from '#shared/lib/calendar'
 import { localToUtc } from './ics'
 import { FEED_EXCLUDED } from './view'
 
@@ -29,6 +30,8 @@ export interface EventInput {
   repeat: Repeat | null
   /** Leave it out of the calendar address (for an appointment of a series: the whole series); null: leave as it is. */
   feedExcluded: boolean | null
+  /** "Art" (Teams, Telefon, Vor Ort, Sonstiges), null for none; undefined: leave as it is. */
+  kind?: AppointmentKind | null
 }
 
 export const REPEAT_TYPES = ['daily', 'weekly', 'monthly', 'yearly'] as const
@@ -93,8 +96,10 @@ export function parseEventInput(body: Record<string, unknown>): EventInput {
   if ((Date.parse(`${endDate}T12:00:00Z`) - Date.parse(`${startDate}T12:00:00Z`)) / 86400_000 > MAX_DAYS) {
     throw new EventInputError('Ein Termin darf höchstens ein Jahr dauern.')
   }
+  const kind = parseKind(body.kind)
+  if (kind === false) throw new EventInputError('Unbekannte Art des Termins.')
   return { title, allDay, startDate, startTime, endDate, endTime, location, notes, showAs, attendees: parseAttendees(body.attendees), teams: body.teams === true, repeat: parseRepeat(body, startDate),
-    feedExcluded: typeof body.feedExcluded === 'boolean' ? body.feedExcluded : null }
+    feedExcluded: typeof body.feedExcluded === 'boolean' ? body.feedExcluded : null, kind }
 }
 
 /** Addresses separated by commas, semicolons, spaces or lines; null when not sent. */
@@ -203,7 +208,8 @@ export function createFields(input: EventInput, zone: string): Record<string, un
   const fields = toGraph(input, zone)
   if (input.repeat !== null) fields.recurrence = recurrence(input.repeat, input.startDate, zone)
   if (input.teams) Object.assign(fields, { isOnlineMeeting: true, onlineMeetingProvider: 'teamsForBusiness' })
-  if (input.feedExcluded === true) fields.categories = [FEED_EXCLUDED]
+  const categories = [...(input.kind ? [input.kind] : []), ...(input.feedExcluded === true ? [FEED_EXCLUDED] : [])]
+  if (categories.length > 0) fields.categories = categories
   return fields
 }
 

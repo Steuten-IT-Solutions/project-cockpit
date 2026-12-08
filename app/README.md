@@ -221,6 +221,11 @@ The customer page lists the user's upcoming appointments of that customer (`GET
 /api/calendar/customer-events?customerId=`, next 365 days, series expanded through Graph's
 instances; links of appointments deleted in Outlook are removed) and opens the same card and form
 as the calendar (`components/CalendarEventDialogs.vue`), so they can be changed there too.
+Each appointment can have a kind ("Art": Teams, Telefon, Vor Ort, Sonstiges), stored as an Outlook
+category of that name (`APPOINTMENT_KINDS` in `shared/lib/calendar.ts`; for a series on the series,
+like "Nicht im Kalender-Link"; from the card also for invitations, `PUT /api/calendar/event-kind`).
+The location field then holds the phone number or address, and the card links it to the phone app
+(`tel:`) or maps (Google Maps address); "Teams" makes the appointment a Teams meeting.
 
 **Invoices without e-invoice data.** When such a file is entered, the form is filled with
 suggestions (`POST /api/erp/incoming/extract`). The text comes from the PDF itself (pdftotext)
