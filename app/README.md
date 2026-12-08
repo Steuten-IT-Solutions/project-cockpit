@@ -217,6 +217,10 @@ card, invitations of others included; `PUT /api/calendar/event-customer?id=`). T
 the cockpit (`calendar_event_customers`, migration 0046, `server/lib/calendar/customers.ts`),
 keyed by the Graph id; for an appointment of a series it is kept on the series. The week and the
 card show the customer's current name; users without the sales role see no customers.
+The customer page lists the user's upcoming appointments of that customer (`GET
+/api/calendar/customer-events?customerId=`, next 365 days, series expanded through Graph's
+instances; links of appointments deleted in Outlook are removed) and opens the same card and form
+as the calendar (`components/CalendarEventDialogs.vue`), so they can be changed there too.
 
 **Invoices without e-invoice data.** When such a file is entered, the form is filled with
 suggestions (`POST /api/erp/incoming/extract`). The text comes from the PDF itself (pdftotext)

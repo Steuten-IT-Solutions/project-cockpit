@@ -254,6 +254,8 @@ const salesLabel = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QU
 
       <!-- On phones the records come first, the form after them; side by side on wide screens. -->
       <div v-if="page" class="order-first space-y-4 lg:order-none">
+        <CustomerAppointments v-if="customer" :customer="{ id: customer.id, name: customer.name }" />
+
         <UCard>
           <template #header>
             <h2 class="font-semibold text-highlighted">
