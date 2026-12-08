@@ -16,19 +16,37 @@ const form = reactive({ id: null as number | null, name: '' })
 const formOpen = ref(false)
 const formError = ref<string | null>(null)
 
-function edit(c?: Row) {
+// An existing category saves itself shortly after each change; a new one has the "Anlegen" button.
+const auto = useAutoSave({
+  values: () => ({ ...form }),
+  save: async () => {
+    await cockpitSend('PUT', `/api/erp/customer-categories/${form.id}`, { name: form.name })
+  },
+  saved: refresh,
+  enabled: () => formOpen.value && form.id !== null,
+})
+
+async function edit(c?: Row) {
+  // Save the one open so far before showing another.
+  if (!await auto.flush()) return
   formError.value = null
   Object.assign(form, c ? { id: c.id, name: c.name } : { id: null, name: '' })
+  auto.reset()
   formOpen.value = true
 }
+async function close() {
+  if (await auto.flush()) formOpen.value = false
+}
 
-async function save() {
+async function create() {
+  if (form.id !== null) {
+    await auto.flush()
+    return
+  }
   formError.value = null
   busy.value = 'save'
   try {
-    const result = form.id === null
-      ? await cockpitSend<{ message: string }>('POST', '/api/erp/customer-categories', { name: form.name })
-      : await cockpitSend<{ message: string }>('PUT', `/api/erp/customer-categories/${form.id}`, { name: form.name })
+    const result = await cockpitSend<{ message: string }>('POST', '/api/erp/customer-categories', { name: form.name })
     useNotice().ok(result.message)
     formOpen.value = false
     await refresh()
@@ -93,7 +111,7 @@ async function archive(c: Row) {
           {{ form.id === null ? 'Neue Kundenkategorie' : 'Kundenkategorie umbenennen' }}
         </h2>
       </template>
-      <form class="space-y-3" @submit.prevent="save">
+      <form class="space-y-3" @submit.prevent="create">
         <UAlert v-if="formError" color="error" variant="subtle" :title="formError" role="alert" />
         <UFormField label="Name" required help="Nur für dich, z. B. „Privat“, „Verein“ oder „Firma“.">
           <UInput v-model="form.name" :maxlength="100" class="w-full" />
@@ -101,12 +119,18 @@ async function archive(c: Row) {
         <p class="text-xs text-muted">
           Archivierte Kategorien bietet das ERP nicht mehr an; Kunden und Preise, die sie schon haben, behalten sie.
         </p>
-        <div class="flex gap-2">
+        <div v-if="form.id === null" class="flex gap-2">
           <UButton type="submit" :loading="busy === 'save'">
-            Speichern
+            Anlegen
           </UButton>
           <UButton color="neutral" variant="ghost" @click="formOpen = false">
             Abbrechen
+          </UButton>
+        </div>
+        <div v-else class="flex flex-wrap items-center justify-between gap-2">
+          <AutoSaveStatus :auto="auto" />
+          <UButton color="neutral" variant="outline" @click="close">
+            Fertig
           </UButton>
         </div>
       </form>
