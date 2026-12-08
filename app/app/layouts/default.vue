@@ -3,7 +3,7 @@ import { activeNav, navFor, quickActionsFor, SETTINGS_ITEM } from '#shared/lib/n
 
 // Frame of every page. Wide screens (from 1024 px, Tailwind "lg"): a sidebar with all areas on
 // the left and a top bar with the search. Phones and tablets: a slim top bar and a tab bar at
-// the bottom (Start, Rechnungen, "+", Suche, Mehr), where the thumb reaches it.
+// the bottom (Start, Kalender, "+", Suche, Mehr), where the thumb reaches it.
 const session = useCockpitSession()
 const route = useRoute()
 const searchOpen = useSearchWindow()
@@ -36,14 +36,14 @@ function badge(to: string): { count: number, alarm: boolean } | null {
 }
 
 // The tab bar; the middle "+" and "Suche" are buttons, not links.
-// The second tab is the main list of the user's roles: invoices, else incoming invoices.
+// The second tab is the user's own calendar (every user has one); invoices are under "Mehr".
 const TABS = computed(() => [
   { to: '/', label: 'Start', icon: 'i-lucide-house' },
-  access.canOpen('/erp/invoices')
-    ? { to: '/erp/invoices', label: 'Rechnungen', icon: 'i-lucide-receipt-text' }
-    : { to: '/erp/incoming', label: 'Eingang', icon: 'i-lucide-inbox' },
+  { to: '/calendar', label: 'Kalender', icon: 'i-lucide-calendar-days' },
 ])
-const moreActive = computed(() => route.path === '/more' || (active.value !== null && !TABS.value.some(t => t.to === active.value)))
+/** "Mein Kalender" is not part of the sidebar's areas, so its tab also counts by the path itself. */
+const tabActive = (to: string) => active.value === to || route.path === to
+const moreActive = computed(() => route.path === '/more' || (active.value !== null && !TABS.value.some(t => tabActive(t.to))))
 
 async function logout() {
   busy.value = true
@@ -155,7 +155,7 @@ async function logout() {
       <nav class="fixed inset-x-0 bottom-0 z-30 border-t border-default bg-default/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" aria-label="Hauptnavigation">
         <ul class="mx-auto grid max-w-md grid-cols-5 items-end px-2 pt-1.5 pb-2 text-[11px]">
           <li v-for="tab in TABS" :key="tab.to">
-            <NuxtLink :to="tab.to" class="flex flex-col items-center gap-0.5 py-1" :class="active === tab.to ? 'font-semibold text-primary' : 'text-muted'" :aria-current="active === tab.to ? 'page' : undefined">
+            <NuxtLink :to="tab.to" class="flex flex-col items-center gap-0.5 py-1" :class="tabActive(tab.to) ? 'font-semibold text-primary' : 'text-muted'" :aria-current="tabActive(tab.to) ? 'page' : undefined">
               <span class="relative">
                 <UIcon :name="tab.icon" class="size-6" />
                 <!-- Start: the number of open tasks; other tabs: a red dot when something is urgent. -->

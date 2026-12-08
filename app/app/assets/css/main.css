@@ -33,3 +33,26 @@
   --color-ink-900: #111618;
   --color-ink-950: #0b0f10;
 }
+
+@layer base {
+  /*
+   * Phones: nothing may make the page wider than the screen. A grid's items are at least as wide
+   * as their content by default, so one long name in a truncated line (customer, contract) used
+   * to widen a whole one-column grid and the page with it; with min-width 0 the item takes the
+   * column's width and the text is cut with "…" as intended. Flex rows already use min-w-0.
+   */
+  .grid > * {
+    min-width: 0;
+  }
+
+  html {
+    /*
+     * A safety net should something still be too wide: no sideways scrolling of the whole page
+     * (that also moved the fixed bar at the bottom). "clip" keeps sticky elements working.
+     * overscroll-behavior: Android's stretch effect at the top and bottom of the page stretched
+     * the fixed bottom bar out of view; the installed app has no pull-to-refresh to lose.
+     */
+    overflow-x: clip;
+    overscroll-behavior-y: none;
+  }
+}
