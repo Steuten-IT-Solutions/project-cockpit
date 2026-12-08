@@ -35,7 +35,12 @@ function fill() {
   shares.value = shareForms(i.projects)
 }
 fill()
-watch(() => data.value?.invoice, fill)
+// Refilled only when another invoice is opened, not after each automatic save: the form already
+// shows what was saved, and refilling would undo what was typed meanwhile.
+watch(() => data.value?.invoice.id, () => {
+  fill()
+  auto.reset()
+})
 // A credit note or refund lowers the expenses; it may refer to an invoice of the same supplier.
 const isCredit = computed(() => data.value?.invoice.kind === 'credit')
 const kindItems = [{ value: 'invoice', label: 'Rechnung' }, { value: 'credit', label: 'Gutschrift / Erstattung' }]
@@ -58,9 +63,16 @@ const ibanChanged = computed(() => {
   return iban != null && data.value!.otherIbans.length > 0 && !data.value!.otherIbans.includes(iban)
 })
 
-async function save() {
-  if (await run('save', () => cockpitSend('PUT', `/api/erp/incoming/${id.value}`, { ...form, relatedId: form.relatedId === 'none' ? '' : form.relatedId, projects: sharesBody(shares.value) })) !== null) await refresh()
-}
+// Every change is saved shortly after it is made (no button); reloading afterwards updates the
+// gross amount, the split per project and the hints. A discarded invoice cannot be changed.
+const auto = useAutoSave({
+  values: () => ({ form: { ...form }, shares: shares.value }),
+  save: async () => {
+    await cockpitSend('PUT', `/api/erp/incoming/${id.value}`, { ...form, relatedId: form.relatedId === 'none' ? '' : form.relatedId, projects: sharesBody(shares.value) })
+  },
+  saved: refresh,
+  enabled: () => data.value !== undefined && data.value !== null && data.value.invoice.status !== 'discarded',
+})
 const paidOn = ref('')
 watch(() => data.value?.today, (t) => { paidOn.value = t ?? '' }, { immediate: true })
 // The amount actually debited, when the bank took a little more or less (fees, exchange).
@@ -150,7 +162,7 @@ v-if="ibanChanged" color="error" variant="subtle" icon="i-lucide-shield-alert"
             Angaben
           </h2>
         </template>
-        <form class="space-y-3" @submit.prevent="save">
+        <form class="space-y-3" @submit.prevent="auto.flush()">
           <div class="grid grid-cols-2 gap-3">
             <UFormField :label="form.kind === 'credit' ? 'Nummer der Gutschrift' : 'Rechnungsnummer'">
               <UInput v-model="form.number" :maxlength="60" class="w-full" :disabled="data.invoice.status === 'discarded'" />
@@ -202,9 +214,7 @@ v-if="ibanChanged" color="error" variant="subtle" icon="i-lucide-shield-alert"
               ({{ isCredit ? 'Gutschrift' : 'Rechnung' }} über {{ priceText((data.invoice.originalNetCents ?? 0) + (data.invoice.originalTaxCents ?? 0)) }} {{ data.invoice.currency }})
             </span>
           </p>
-          <UButton v-if="data.invoice.status !== 'discarded'" type="submit" :loading="busy === 'save'">
-            Speichern
-          </UButton>
+          <AutoSaveStatus v-if="data.invoice.status !== 'discarded'" :auto="auto" />
         </form>
       </UCard>
     </div>

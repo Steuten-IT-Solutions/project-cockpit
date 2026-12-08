@@ -4,7 +4,8 @@ import type { PartnerFigures } from '#shared/lib/masterData'
 import type { IncomingInvoice, Supplier } from '#shared/types/erp'
 
 // One supplier: its master data (editable), key figures and its incoming invoices.
-// ?id=new creates a supplier; after saving, the page switches to the new supplier's address.
+// ?id=new creates a supplier ("Anlegen"); then the page switches to the new supplier's address,
+// where every change is saved automatically.
 interface Page { supplier: Supplier, invoices: IncomingInvoice[], figures: PartnerFigures, today: string }
 const route = useRoute()
 const id = computed(() => String(route.query.id ?? 'new'))
@@ -27,26 +28,34 @@ function fill() {
     street: s?.street ?? '', postcode: s?.postcode ?? '', city: s?.city ?? '', country: s?.country ?? 'DE', note: s?.note ?? '',
   })
 }
-fill()
-watch(supplier, fill)
+// Refilled only when another supplier is opened, not after each automatic save (see customer.vue).
+watch(() => supplier.value?.id, () => {
+  fill()
+  auto.reset()
+})
 const formError = ref<string | null>(null)
 
-async function save() {
+// An existing supplier saves itself shortly after each change (no button).
+fill()
+const auto = useAutoSave({
+  values: () => ({ ...form }),
+  save: async () => {
+    await cockpitSend('PUT', `/api/erp/suppliers/${id.value}`, { ...form })
+  },
+  saved: refresh,
+  enabled: () => !isNew.value && supplier.value !== null,
+})
+
+// A new supplier is created with the "Anlegen" button; from then on it saves itself.
+async function create() {
   formError.value = null
   busy.value = 'save'
   try {
-    if (isNew.value) {
-      const result = await cockpitSend<{ id: number, message: string }>('POST', '/api/erp/suppliers', { ...form })
-      useNotice().ok(result.message)
-      await navigateTo(`/erp/supplier?id=${result.id}`, { replace: true })
-      // With immediate: false, useFetch does not load by itself when the address changes.
-      await refresh()
-    }
-    else {
-      const result = await cockpitSend<{ message: string }>('PUT', `/api/erp/suppliers/${id.value}`, { ...form })
-      useNotice().ok(result.message)
-      await refresh()
-    }
+    const result = await cockpitSend<{ id: number, message: string }>('POST', '/api/erp/suppliers', { ...form })
+    useNotice().ok(result.message)
+    await navigateTo(`/erp/supplier?id=${result.id}`, { replace: true })
+    // With immediate: false, useFetch does not load by itself when the address changes.
+    await refresh()
   }
   catch (e) {
     formError.value = errorMessage(e)
@@ -54,6 +63,10 @@ async function save() {
   finally {
     busy.value = null
   }
+}
+function submit() {
+  if (isNew.value) void create()
+  else void auto.flush()
 }
 
 const STATUS: Record<string, { label: string, color: 'info' | 'success' | 'neutral' }> = {
@@ -88,7 +101,7 @@ const overdue = (i: IncomingInvoice) => i.status === 'open' && i.dueDate !== nul
           </h2>
         </template>
         <UAlert v-if="formError" color="error" variant="subtle" :title="formError" class="mb-4" role="alert" />
-        <form class="space-y-3" @submit.prevent="save">
+        <form class="space-y-3" @submit.prevent="submit">
           <UFormField label="Name" required>
             <UInput v-model="form.name" :maxlength="100" class="w-full" />
           </UFormField>
@@ -123,9 +136,10 @@ const overdue = (i: IncomingInvoice) => i.status === 'open' && i.dueDate !== nul
           <UFormField label="Notiz" hint="optional">
             <UInput v-model="form.note" :maxlength="255" class="w-full" />
           </UFormField>
-          <UButton type="submit" :loading="busy === 'save'">
-            {{ isNew ? 'Anlegen' : 'Speichern' }}
+          <UButton v-if="isNew" type="submit" :loading="busy === 'save'">
+            Anlegen
           </UButton>
+          <AutoSaveStatus v-else :auto="auto" />
         </form>
       </UCard>
 

@@ -18,23 +18,41 @@ const form = reactive(empty())
 const formOpen = ref(false)
 const formError = ref<string | null>(null)
 
-function edit(t?: PaymentTerm) {
+const body = () => ({ ...form, paymentDays: Number(form.paymentDays) })
+// An existing term saves itself shortly after each change; a new one has the "Anlegen" button.
+const auto = useAutoSave({
+  values: () => ({ ...form }),
+  save: async () => {
+    await cockpitSend('PUT', `/api/erp/payment-terms/${form.id}`, body())
+  },
+  saved: refresh,
+  enabled: () => formOpen.value && form.id !== null,
+})
+
+async function edit(t?: PaymentTerm) {
+  // Save the one open so far before showing another.
+  if (!await auto.flush()) return
   formError.value = null
   Object.assign(form, t
     ? { id: t.id, name: t.name, paymentDays: String(t.paymentDays), skontoPercent: skontoPercentText(t.skontoBp),
         skontoDays: t.skontoDays === null ? '' : String(t.skontoDays), isDefault: t.isDefault }
     : empty())
+  auto.reset()
   formOpen.value = true
 }
+async function close() {
+  if (await auto.flush()) formOpen.value = false
+}
 
-async function save() {
+async function create() {
+  if (form.id !== null) {
+    await auto.flush()
+    return
+  }
   formError.value = null
   busy.value = 'save'
   try {
-    const body = { ...form, paymentDays: Number(form.paymentDays) }
-    const result = form.id === null
-      ? await cockpitSend<{ message: string }>('POST', '/api/erp/payment-terms', body)
-      : await cockpitSend<{ message: string }>('PUT', `/api/erp/payment-terms/${form.id}`, body)
+    const result = await cockpitSend<{ message: string }>('POST', '/api/erp/payment-terms', body())
     useNotice().ok(result.message)
     formOpen.value = false
     await refresh()
@@ -104,7 +122,7 @@ size="xs" color="neutral" variant="ghost" :icon="t.archived ? 'i-lucide-archive-
           {{ form.id === null ? 'Neue Zahlungsbedingung' : 'Zahlungsbedingung ändern' }}
         </h2>
       </template>
-      <form class="space-y-3" @submit.prevent="save">
+      <form class="space-y-3" @submit.prevent="create">
         <UAlert v-if="formError" color="error" variant="subtle" :title="formError" role="alert" />
         <UFormField label="Bezeichnung" required help="Nur für dich, z. B. „14 Tage netto“ oder „2 % Skonto 7 Tage“.">
           <UInput v-model="form.name" :maxlength="100" class="w-full" />
@@ -124,12 +142,18 @@ size="xs" color="neutral" variant="ghost" :icon="t.archived ? 'i-lucide-archive-
         <p class="text-xs text-muted">
           Änderungen gelten für neue Rechnungen. Entwürfe und ausgestellte Rechnungen behalten ihre Werte.
         </p>
-        <div class="flex gap-2">
+        <div v-if="form.id === null" class="flex gap-2">
           <UButton type="submit" :loading="busy === 'save'">
-            Speichern
+            Anlegen
           </UButton>
           <UButton color="neutral" variant="ghost" @click="formOpen = false">
             Abbrechen
+          </UButton>
+        </div>
+        <div v-else class="flex flex-wrap items-center justify-between gap-2">
+          <AutoSaveStatus :auto="auto" />
+          <UButton color="neutral" variant="outline" @click="close">
+            Fertig
           </UButton>
         </div>
       </form>

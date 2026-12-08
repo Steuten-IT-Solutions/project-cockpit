@@ -58,7 +58,10 @@ function fill() {
   form.lines = inv ? inv.lines.map(lineToForm) : []
 }
 fill()
-watch(() => data.value?.invoice?.id, fill)
+watch(() => data.value?.invoice?.id, () => {
+  fill()
+  auto.reset()
+})
 
 // The customer's contact person, printed below its name in the address.
 const contactName = computed(() => data.value?.customers.find(c => String(c.id) === form.customerId)?.contactName ?? null)
@@ -88,20 +91,27 @@ function payload() {
   }
 }
 
+// A saved draft saves itself shortly after each change (no button). A new one is created
+// with "Entwurf anlegen" (or by Vorschau/Festschreiben), then it switches to its own address.
+const auto = useAutoSave({
+  values: () => payload(),
+  save: async () => {
+    await cockpitSend('PUT', `/api/erp/invoices/${id.value}`, payload())
+  },
+  saved: refresh,
+  enabled: () => !isNew.value && invoice.value?.status === 'draft',
+})
+
+/** Makes sure the draft is stored as shown; its id, or null if that failed (the reason is shown). */
 async function save(): Promise<number | null> {
+  if (!isNew.value) return await auto.flush() ? Number(id.value) : null
   formError.value = null
   busy.value = 'save'
   try {
-    if (isNew.value) {
-      const result = await cockpitSend<{ id: number, message: string }>('POST', '/api/erp/invoices', payload())
-      useNotice().ok(result.message)
-      await navigateTo(`/erp/invoice?id=${result.id}`, { replace: true })
-      return result.id
-    }
-    const result = await cockpitSend<{ message: string }>('PUT', `/api/erp/invoices/${id.value}`, payload())
+    const result = await cockpitSend<{ id: number, message: string }>('POST', '/api/erp/invoices', payload())
     useNotice().ok(result.message)
-    await refresh()
-    return Number(id.value)
+    await navigateTo(`/erp/invoice?id=${result.id}`, { replace: true })
+    return result.id
   }
   catch (e) {
     formError.value = errorMessage(e)
@@ -133,6 +143,8 @@ async function finalize() {
 }
 
 async function removeDraft() {
+  // Unsaved changes of a draft that is being deleted need not be saved any more.
+  auto.reset()
   const result = await run('delete', () => cockpitSend<{ message: string }>('DELETE', `/api/erp/invoices/${id.value}`))
   if (result !== null) await navigateTo('/erp/invoices')
 }
@@ -256,7 +268,7 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
         :title="`Dieser Entwurf rechnet ${invoice.timeEntryIds.length} erfasste Zeit(en) ab. Löschst du ihn, sind sie wieder offen.`" />
       <UCard>
         <UAlert v-if="formError" color="error" variant="subtle" :title="formError" class="mb-4" role="alert" />
-        <form class="space-y-4" @submit.prevent="save">
+        <form class="space-y-4" @submit.prevent="save()">
           <div class="grid gap-3 md:grid-cols-2">
             <UFormField label="Kunde" required :help="form.customerId === '' ? undefined : contactName ? `Ansprechpartner: ${contactName}` : 'Kein Ansprechpartner hinterlegt (beim Kunden eintragen).'">
               <USelect v-model="form.customerId" :items="customerItems" placeholder="Kunde wählen" class="w-full" />
@@ -288,8 +300,9 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
           </h2>
           <ErpLines v-model="form.lines" :catalog="data.catalog" :small-business="data.smallBusiness" :customer-id="form.customerId" :customers="data.customers" :day="form.deliveryDate" periods />
           <div class="flex flex-wrap gap-2 border-t border-default pt-4">
-            <UButton type="submit" :loading="busy === 'save'">
-              Speichern
+            <AutoSaveStatus v-if="!isNew" :auto="auto" class="w-full" />
+            <UButton v-if="isNew" type="submit" :loading="busy === 'save'">
+              Entwurf anlegen
             </UButton>
             <UButton color="neutral" variant="outline" icon="i-lucide-eye" @click="preview">
               Vorschau (PDF)

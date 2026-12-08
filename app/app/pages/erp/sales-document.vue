@@ -38,27 +38,38 @@ function fill() {
   })
 }
 fill()
-watch(() => data.value?.document?.id, fill)
+watch(() => data.value?.document?.id, () => {
+  fill()
+  auto.reset()
+})
 // The customer's contact person, printed below its name in the address.
 const contactName = computed(() => data.value?.customers.find(c => String(c.id) === form.customerId)?.contactName ?? null)
 const customerItems = computed(() => (data.value?.customers ?? []).map(c => ({ value: String(c.id), label: c.name })))
 const projectItems = computed(() => [{ value: NONE, label: '– kein Projekt –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
 const formError = ref<string | null>(null)
 
+const body = () => ({ kind: kind.value, ...form, projectId: form.projectId === NONE ? '' : form.projectId })
+// A saved draft saves itself shortly after each change (no button). A new one is created
+// with "Entwurf anlegen" (or by Vorschau/Ausstellen), then it switches to its own address.
+const auto = useAutoSave({
+  values: body,
+  save: async () => {
+    await cockpitSend('PUT', `/api/erp/sales/${id.value}`, body())
+  },
+  saved: refresh,
+  enabled: () => !isNew.value && doc.value?.status === 'draft',
+})
+
+/** Makes sure the draft is stored as shown; its id, or null if that failed (the reason is shown). */
 async function save(): Promise<number | null> {
+  if (!isNew.value) return await auto.flush() ? Number(id.value) : null
   formError.value = null
   busy.value = 'save'
   try {
-    const body = { kind: kind.value, ...form, projectId: form.projectId === NONE ? '' : form.projectId }
-    if (isNew.value) {
-      const result = await cockpitSend<{ id: number, message: string }>('POST', '/api/erp/sales', body)
-      useNotice().ok(result.message)
-      await navigateTo(`/erp/sales-document?id=${result.id}`, { replace: true })
-      return result.id
-    }
-    useNotice().ok((await cockpitSend<{ message: string }>('PUT', `/api/erp/sales/${id.value}`, body)).message)
-    await refresh()
-    return Number(id.value)
+    const result = await cockpitSend<{ id: number, message: string }>('POST', '/api/erp/sales', body())
+    useNotice().ok(result.message)
+    await navigateTo(`/erp/sales-document?id=${result.id}`, { replace: true })
+    return result.id
   }
   catch (e) {
     formError.value = errorMessage(e)
@@ -82,6 +93,8 @@ async function issue() {
   if (saved !== null && await run('issue', () => cockpitPost(`/api/erp/sales/${saved}/issue`)) !== null) await refresh()
 }
 async function remove() {
+  // Unsaved changes of a draft that is being deleted need not be saved any more.
+  auto.reset()
   if (await run('delete', () => cockpitSend('DELETE', `/api/erp/sales/${id.value}`)) !== null) await navigateTo('/erp/sales')
 }
 
@@ -126,7 +139,7 @@ const { open: openFile, openTab, busy: fileBusy } = useOpenFile()
     <UCard v-if="doc === null || doc.status === 'draft'">
       <UAlert v-if="!data.hasSettings" color="warning" variant="subtle" title="Bitte trage zuerst deine Firmendaten unter Einstellungen ein." class="mb-4" />
       <UAlert v-if="formError" color="error" variant="subtle" :title="formError" class="mb-4" role="alert" />
-      <form class="space-y-4" @submit.prevent="save">
+      <form class="space-y-4" @submit.prevent="save()">
         <div class="grid gap-3 md:grid-cols-3">
           <UFormField label="Kunde" required :help="form.customerId === '' ? undefined : contactName ? `Ansprechpartner: ${contactName}` : 'Kein Ansprechpartner hinterlegt (beim Kunden eintragen).'">
             <USelect v-model="form.customerId" :items="customerItems" placeholder="Kunde wählen" class="w-full" />
@@ -146,8 +159,9 @@ const { open: openFile, openTab, busy: fileBusy } = useOpenFile()
         </UFormField>
         <ErpLines v-model="form.lines" :catalog="data.catalog" :small-business="data.smallBusiness" :customer-id="form.customerId" :customers="data.customers" :day="form.deliveryDate" />
         <div class="flex flex-wrap gap-2 border-t border-default pt-4">
-          <UButton type="submit" :loading="busy === 'save'">
-            Speichern
+          <AutoSaveStatus v-if="!isNew" :auto="auto" class="w-full" />
+          <UButton v-if="isNew" type="submit" :loading="busy === 'save'">
+            Entwurf anlegen
           </UButton>
           <UButton color="neutral" variant="outline" icon="i-lucide-eye" @click="preview">
             Vorschau (PDF)

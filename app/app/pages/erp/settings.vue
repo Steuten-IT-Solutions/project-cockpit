@@ -51,12 +51,27 @@ function fill() {
 }
 fill()
 
+// Company data, senders and texts save themselves shortly after each change (no button), once
+// they exist. The very first time (nothing stored yet) the "Speichern" button creates them.
 const error = ref<string | null>(null)
+const body = () => ({ ...form, paymentDays: Number(form.paymentDays) })
+const auto = useAutoSave({
+  values: body,
+  save: async () => {
+    await cockpitSend('PUT', '/api/erp/settings', body())
+  },
+  saved: refresh,
+  enabled: () => Boolean(data.value?.settings),
+})
 async function save() {
+  if (data.value?.settings) {
+    await auto.flush()
+    return
+  }
   error.value = null
   busy.value = 'save'
   try {
-    const result = await cockpitSend<{ message: string }>('PUT', '/api/erp/settings', { ...form, paymentDays: Number(form.paymentDays) })
+    const result = await cockpitSend<{ message: string }>('PUT', '/api/erp/settings', body())
     useNotice().ok(result.message)
     await refresh()
   }
@@ -229,7 +244,8 @@ async function removeLogo() {
       </UCard>
 
       <div class="lg:col-span-2">
-        <UButton type="submit" :loading="busy === 'save'">
+        <AutoSaveStatus v-if="data.settings" :auto="auto" />
+        <UButton v-else type="submit" :loading="busy === 'save'">
           Speichern
         </UButton>
       </div>
@@ -327,7 +343,8 @@ async function removeLogo() {
       </UCard>
 
       <div class="lg:col-span-2">
-        <UButton type="submit" :loading="busy === 'save'">
+        <AutoSaveStatus v-if="data.settings" :auto="auto" />
+        <UButton v-else type="submit" :loading="busy === 'save'">
           Speichern
         </UButton>
       </div>
