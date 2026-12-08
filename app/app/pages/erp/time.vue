@@ -50,13 +50,24 @@ watch(() => form.customerId, (value) => {
 function payload() {
   return { ...form, projectId: form.projectId === NONE ? '' : form.projectId, orderId: form.orderId === NONE ? '' : form.orderId }
 }
-async function save() {
+// An entry being edited saves itself shortly after each change; a new one has the "Erfassen" button.
+const auto = useAutoSave({
+  values: () => ({ ...form }),
+  save: async () => {
+    await cockpitSend('PUT', `/api/erp/time/${editId.value}`, payload())
+  },
+  saved: refresh,
+  enabled: () => editId.value !== null,
+})
+async function create() {
+  if (editId.value !== null) {
+    await auto.flush()
+    return
+  }
   error.value = null
   busy.value = 'save'
   try {
-    const result = editId.value === null
-      ? await cockpitSend<{ message: string }>('POST', '/api/erp/time', payload())
-      : await cockpitSend<{ message: string }>('PUT', `/api/erp/time/${editId.value}`, payload())
+    const result = await cockpitSend<{ message: string }>('POST', '/api/erp/time', payload())
     useNotice().ok(result.message)
     next()
     await refresh()
@@ -68,20 +79,37 @@ async function save() {
     busy.value = null
   }
 }
-function edit(e: TimeEntry) {
+/** "Fertig": saves what is still open and goes back to a new entry. */
+async function done() {
+  if (!await auto.flush()) return
+  next()
+  auto.reset()
+}
+async function edit(e: TimeEntry) {
+  // Save the entry open so far before showing another.
+  if (!await auto.flush()) return
+  error.value = null
   Object.assign(form, {
     workDate: e.workDate, customerId: String(e.customerId), projectId: e.projectId !== null ? String(e.projectId) : NONE,
     orderId: e.orderId !== null ? String(e.orderId) : NONE, description: e.description, quantity: quantity(e.quantityMilli),
     unit: e.unit, price: priceText(e.unitPriceCents), vatRate: e.vatRate,
   })
   editId.value = e.id
+  auto.reset()
   document.getElementById('time-form')?.scrollIntoView({ behavior: 'smooth' })
 }
 // The global search links here with ?edit=<id>.
 useEditFromQuery(() => data.value?.entries, edit)
 
 async function remove(e: TimeEntry) {
-  if (await run(`delete-${e.id}`, () => cockpitSend('DELETE', `/api/erp/time/${e.id}`)) !== null) await refresh()
+  if (await run(`delete-${e.id}`, () => cockpitSend('DELETE', `/api/erp/time/${e.id}`)) !== null) {
+    // The deleted entry can no longer be saved: back to a new one if it was open.
+    if (editId.value === e.id) {
+      next()
+      auto.reset()
+    }
+    await refresh()
+  }
 }
 
 const open = computed(() => (data.value?.entries ?? []).filter(e => e.invoiceId === null))
@@ -111,7 +139,7 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
         </h2>
       </template>
       <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-4" role="alert" />
-      <form class="space-y-3" @submit.prevent="save">
+      <form class="space-y-3" @submit.prevent="create">
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <UFormField label="Datum" required>
             <UInput v-model="form.workDate" type="date" class="w-full" />
@@ -146,12 +174,13 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
             <USelect v-model="pick" :items="catalogItems" placeholder="…" class="w-full" />
           </UFormField>
         </div>
-        <div class="flex gap-2">
-          <UButton type="submit" :loading="busy === 'save'">
-            {{ editId !== null ? 'Speichern' : 'Erfassen' }}
-          </UButton>
-          <UButton v-if="editId !== null" color="neutral" variant="ghost" @click="next">
-            Abbrechen
+        <UButton v-if="editId === null" type="submit" :loading="busy === 'save'">
+          Erfassen
+        </UButton>
+        <div v-else class="flex flex-wrap items-center justify-between gap-2">
+          <AutoSaveStatus :auto="auto" />
+          <UButton color="neutral" variant="outline" @click="done">
+            Fertig
           </UButton>
         </div>
       </form>

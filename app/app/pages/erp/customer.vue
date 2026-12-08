@@ -7,7 +7,8 @@ import { SALUTATIONS } from '#shared/lib/personName'
 import type { Choice, Customer, CustomerCategory, InvoiceSummary, PaymentTerm, SalesDocument, Subscription } from '#shared/types/erp'
 
 // One customer: its master data (editable), key figures, and everything that refers to it.
-// ?id=new creates a customer; after saving, the page switches to the new customer's address.
+// ?id=new creates a customer ("Anlegen"); then the page switches to the new customer's address,
+// where every change is saved automatically.
 interface Page {
   customer: Customer
   projects: Choice[]
@@ -45,8 +46,12 @@ function fill() {
     categoryId: c?.categoryId != null ? String(c.categoryId) : NONE,
   })
 }
-fill()
-watch(customer, fill)
+// Refilled only when another customer is opened, not after each automatic save: the form
+// already shows what was saved, and refilling would undo what was typed meanwhile.
+watch(() => customer.value?.id, () => {
+  fill()
+  auto.reset()
+})
 
 // Anrede: NONE = none given (e-mails then greet with the name, or "Sehr geehrte Damen und Herren").
 const salutationItems = [{ value: NONE, label: '– keine –' }, ...Object.entries(SALUTATIONS).map(([value, label]) => ({ value, label }))]
@@ -69,24 +74,33 @@ const categoryItems = computed(() => [
 ])
 const formError = ref<string | null>(null)
 
-async function save() {
+function body() {
+  return { ...form, salutation: form.salutation === NONE ? '' : form.salutation, contactSalutation: form.contactSalutation === NONE ? '' : form.contactSalutation,
+    projectId: form.projectId === NONE ? '' : form.projectId, paymentTermId: form.paymentTermId === NONE ? '' : form.paymentTermId,
+    categoryId: form.categoryId === NONE ? '' : form.categoryId }
+}
+
+// An existing customer saves itself shortly after each change (no button); reloading the
+// page data afterwards updates the title and the figures.
+fill()
+const auto = useAutoSave({
+  values: () => ({ ...form }),
+  save: async () => {
+    await cockpitSend('PUT', `/api/erp/customers/${id.value}`, body())
+  },
+  saved: refresh,
+  enabled: () => !isNew.value && customer.value !== null,
+})
+
+// A new customer is created with the "Anlegen" button; from then on it saves itself.
+async function create() {
   formError.value = null
   busy.value = 'save'
   try {
-    const body = { ...form, salutation: form.salutation === NONE ? '' : form.salutation, contactSalutation: form.contactSalutation === NONE ? '' : form.contactSalutation,
-      projectId: form.projectId === NONE ? '' : form.projectId, paymentTermId: form.paymentTermId === NONE ? '' : form.paymentTermId,
-      categoryId: form.categoryId === NONE ? '' : form.categoryId }
-    if (isNew.value) {
-      const result = await cockpitSend<{ id: number, message: string }>('POST', '/api/erp/customers', body)
-      useNotice().ok(result.message)
-      // Replace: "back" from the new customer leads to the list, not to an empty form.
-      await navigateTo(`/erp/customer?id=${result.id}`, { replace: true })
-    }
-    else {
-      const result = await cockpitSend<{ message: string }>('PUT', `/api/erp/customers/${id.value}`, body)
-      useNotice().ok(result.message)
-      await refresh()
-    }
+    const result = await cockpitSend<{ id: number, message: string }>('POST', '/api/erp/customers', body())
+    useNotice().ok(result.message)
+    // Replace: "back" from the new customer leads to the list, not to an empty form.
+    await navigateTo(`/erp/customer?id=${result.id}`, { replace: true })
   }
   catch (e) {
     formError.value = errorMessage(e)
@@ -94,6 +108,11 @@ async function save() {
   finally {
     busy.value = null
   }
+}
+// Enter in a field: create the new customer, or save an existing one right away.
+function submit() {
+  if (isNew.value) void create()
+  else void auto.flush()
 }
 
 async function archive() {
@@ -141,7 +160,7 @@ const salesLabel = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QU
           </h2>
         </template>
         <UAlert v-if="formError" color="error" variant="subtle" :title="formError" class="mb-4" role="alert" />
-        <form class="space-y-3" @submit.prevent="save">
+        <form class="space-y-3" @submit.prevent="submit">
           <UFormField label="Art">
             <USelect v-model="form.kind" :items="kindItems" class="w-full" />
           </UFormField>
@@ -226,9 +245,10 @@ const salesLabel = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QU
           <p v-if="!isNew" class="text-xs text-muted">
             Änderungen gelten für Entwürfe und neue Belege. Festgeschriebene Rechnungen behalten die Adresse, mit der sie ausgestellt wurden.
           </p>
-          <UButton type="submit" :loading="busy === 'save'">
-            {{ isNew ? 'Anlegen' : 'Speichern' }}
+          <UButton v-if="isNew" type="submit" :loading="busy === 'save'">
+            Anlegen
           </UButton>
+          <AutoSaveStatus v-else :auto="auto" />
         </form>
       </UCard>
 

@@ -3,8 +3,8 @@ import { day, euro, priceText, SUBSCRIPTION_INTERVALS, UNITS, VAT_RATES } from '
 import { priceState } from '#shared/lib/prices'
 import type { CatalogItem, CatalogPrice, Choice } from '#shared/types/erp'
 
-// One article (catalog item): its data, editable. ?id=new creates one; after saving, the page
-// switches to the new article's address.
+// One article (catalog item): its data, editable. ?id=new creates one ("Anlegen"); then the page
+// switches to the new article's address, where every change is saved automatically.
 const route = useRoute()
 const id = computed(() => String(route.query.id ?? 'new'))
 const isNew = computed(() => id.value === 'new')
@@ -26,28 +26,36 @@ function fill() {
     vatRate: c?.vatRate ?? (data.value?.smallBusiness === false ? 19 : 0), intervalMonths: c?.intervalMonths ?? 0,
   })
 }
-fill()
-watch(item, fill)
+// Refilled only when another article is opened, not after each automatic save (see customer.vue).
+watch(() => item.value?.id, () => {
+  fill()
+  auto.reset()
+})
 const unitItems = Object.entries(UNITS).map(([value, label]) => ({ value, label }))
 // Rhythm for recurring invoices: choosing the article there sets the interval (0 = none).
 const intervalItems = [{ value: 0, label: '– kein –' }, ...Object.entries(SUBSCRIPTION_INTERVALS).map(([value, label]) => ({ value: Number(value), label }))]
 const vatItems = computed(() => (data.value?.smallBusiness !== false ? [0] : [...VAT_RATES]).map(r => ({ value: r, label: `${r} %` })))
 const formError = ref<string | null>(null)
 
-async function save() {
+// An existing article saves itself shortly after each change (no button).
+fill()
+const auto = useAutoSave({
+  values: () => ({ ...form }),
+  save: async () => {
+    await cockpitSend('PUT', `/api/erp/catalog/${id.value}`, { ...form })
+  },
+  saved: refresh,
+  enabled: () => !isNew.value && item.value !== null,
+})
+
+// A new article is created with the "Anlegen" button; from then on it saves itself.
+async function create() {
   formError.value = null
   busy.value = 'save'
   try {
-    if (isNew.value) {
-      const result = await cockpitSend<{ id: number, message: string }>('POST', '/api/erp/catalog', { ...form })
-      useNotice().ok(result.message)
-      await navigateTo(`/erp/article?id=${result.id}`, { replace: true })
-    }
-    else {
-      const result = await cockpitSend<{ message: string }>('PUT', `/api/erp/catalog/${id.value}`, { ...form })
-      useNotice().ok(result.message)
-      await refresh()
-    }
+    const result = await cockpitSend<{ id: number, message: string }>('POST', '/api/erp/catalog', { ...form })
+    useNotice().ok(result.message)
+    await navigateTo(`/erp/article?id=${result.id}`, { replace: true })
   }
   catch (e) {
     formError.value = errorMessage(e)
@@ -55,6 +63,10 @@ async function save() {
   finally {
     busy.value = null
   }
+}
+function submit() {
+  if (isNew.value) void create()
+  else void auto.flush()
 }
 
 // Price list: prices that replace the article's price for every customer, a customer category or
@@ -87,27 +99,47 @@ const prices = computed(() => (data.value?.prices ?? []).map((p) => {
   return { ...p, state: STATES[state], expired: state === 'expired' }
 }))
 
-function editPrice(p?: CatalogPrice) {
+function priceBody() {
+  const idOf = (kind: string) => (priceForm.target.startsWith(`${kind}-`) ? Number(priceForm.target.slice(kind.length + 1)) : null)
+  const { target: _, ...rest } = priceForm
+  return { ...rest, customerId: idOf('customer'), categoryId: idOf('category') }
+}
+// An existing price saves itself after each change, like the article; a new one has a button.
+const priceAuto = useAutoSave({
+  values: () => ({ ...priceForm }),
+  save: async () => {
+    await cockpitSend('PUT', `/api/erp/catalog/${item.value?.id}/prices/${priceForm.id}`, priceBody())
+  },
+  saved: refresh,
+  enabled: () => priceFormOpen.value && priceForm.id !== null && item.value !== null,
+})
+
+async function editPrice(p?: CatalogPrice) {
+  // Save the price open so far before showing another one.
+  if (!await priceAuto.flush()) return
   priceError.value = null
   Object.assign(priceForm, {
     id: p?.id ?? null, target: p ? targetOf(p) : ALL, price: p ? priceText(p.unitPriceCents) : '',
     validFrom: p?.validFrom ?? '', validUntil: p?.validUntil ?? '', note: p?.note ?? '',
   })
+  priceAuto.reset()
   priceFormOpen.value = true
 }
+async function closePrice() {
+  if (await priceAuto.flush()) priceFormOpen.value = false
+}
 
-async function savePrice() {
+async function addPrice() {
   const c = item.value
   if (c === null) return
+  if (priceForm.id !== null) {
+    await priceAuto.flush()
+    return
+  }
   priceError.value = null
-  const idOf = (kind: string) => (priceForm.target.startsWith(`${kind}-`) ? Number(priceForm.target.slice(kind.length + 1)) : null)
-  const { target: _, ...rest } = priceForm
-  const body = { ...rest, customerId: idOf('customer'), categoryId: idOf('category') }
   busy.value = 'price'
   try {
-    const result = priceForm.id === null
-      ? await cockpitSend<{ message: string }>('POST', `/api/erp/catalog/${c.id}/prices`, body)
-      : await cockpitSend<{ message: string }>('PUT', `/api/erp/catalog/${c.id}/prices/${priceForm.id}`, body)
+    const result = await cockpitSend<{ message: string }>('POST', `/api/erp/catalog/${c.id}/prices`, priceBody())
     useNotice().ok(result.message)
     priceFormOpen.value = false
     await refresh()
@@ -123,7 +155,14 @@ async function savePrice() {
 async function deletePrice(p: CatalogPrice) {
   const c = item.value
   if (c === null) return
-  if (await run(`delete-${p.id}`, () => cockpitSend('DELETE', `/api/erp/catalog/${c.id}/prices/${p.id}`)) !== null) await refresh()
+  if (await run(`delete-${p.id}`, () => cockpitSend('DELETE', `/api/erp/catalog/${c.id}/prices/${p.id}`)) !== null) {
+    // The deleted price can no longer be saved: close it if it was open.
+    if (priceForm.id === p.id) {
+      priceAuto.reset()
+      priceFormOpen.value = false
+    }
+    await refresh()
+  }
 }
 
 async function archive() {
@@ -151,7 +190,7 @@ async function archive() {
     </div>
     <UCard class="max-w-2xl">
       <UAlert v-if="formError" color="error" variant="subtle" :title="formError" class="mb-4" role="alert" />
-      <form class="space-y-3" @submit.prevent="save">
+      <form class="space-y-3" @submit.prevent="submit">
         <UFormField label="Bezeichnung" required>
           <UInput v-model="form.name" :maxlength="150" class="w-full" />
         </UFormField>
@@ -175,9 +214,10 @@ async function archive() {
         <p v-if="!isNew" class="text-xs text-muted">
           Änderungen gelten für neue Positionen; bestehende Rechnungen und Angebote bleiben unverändert.
         </p>
-        <UButton type="submit" :loading="busy === 'save'">
-          {{ isNew ? 'Anlegen' : 'Speichern' }}
+        <UButton v-if="isNew" type="submit" :loading="busy === 'save'">
+          Anlegen
         </UButton>
+        <AutoSaveStatus v-else :auto="auto" />
       </form>
     </UCard>
 
@@ -222,7 +262,7 @@ async function archive() {
         </li>
       </ul>
 
-      <form v-if="priceFormOpen" class="mt-4 space-y-3 rounded-md border border-default p-3" @submit.prevent="savePrice">
+      <form v-if="priceFormOpen" class="mt-4 space-y-3 rounded-md border border-default p-3" @submit.prevent="addPrice">
         <UAlert v-if="priceError" color="error" variant="subtle" :title="priceError" role="alert" />
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <UFormField label="Gilt für">
@@ -246,12 +286,18 @@ async function archive() {
         <UFormField label="Notiz" hint="optional, nur für dich">
           <UInput v-model="priceForm.note" :maxlength="255" class="w-full" />
         </UFormField>
-        <div class="flex gap-2">
+        <div v-if="priceForm.id === null" class="flex gap-2">
           <UButton type="submit" :loading="busy === 'price'">
-            {{ priceForm.id === null ? 'Preis hinzufügen' : 'Preis speichern' }}
+            Preis hinzufügen
           </UButton>
           <UButton color="neutral" variant="ghost" @click="priceFormOpen = false">
             Abbrechen
+          </UButton>
+        </div>
+        <div v-else class="flex flex-wrap items-center justify-between gap-2">
+          <AutoSaveStatus :auto="priceAuto" />
+          <UButton color="neutral" variant="outline" @click="closePrice">
+            Fertig
           </UButton>
         </div>
       </form>

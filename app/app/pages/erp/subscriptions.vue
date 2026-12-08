@@ -46,7 +46,23 @@ const preview = computed(() => (form.maintenance && form.nextDate
   : null))
 const listed = computed(() => parseVariable(data.value?.variable?.value ?? ''))
 
-function edit(s: Subscription) {
+const body = () => ({ ...form, projectId: form.projectId === NONE ? '' : form.projectId })
+// A recurring invoice being edited saves itself shortly after each change; a new one has the
+// "Anlegen" button. The server answers with a note if the maintenance list in GitHub had to
+// change or could not be changed; only that is shown, not every "gespeichert".
+const auto = useAutoSave({
+  values: () => ({ ...form }),
+  save: async () => {
+    const result = await cockpitSend<{ message: string }>('PUT', `/api/erp/subscriptions/${editId.value}`, body())
+    if (result.message.includes('Wartungsliste')) useNotice().ok(result.message)
+  },
+  saved: refresh,
+  enabled: () => editId.value !== null,
+})
+
+async function edit(s: Subscription) {
+  // Save the one open so far before showing another.
+  if (!await auto.flush()) return
   Object.assign(form, {
     customerId: String(s.customerId), projectId: s.projectId !== null ? String(s.projectId) : NONE, name: s.name, intervalMonths: s.intervalMonths,
     nextDate: s.nextDate, endDate: s.endDate ?? '', note: s.note ?? '', active: s.active, maintenance: s.maintenance, renews: s.renews,
@@ -54,6 +70,7 @@ function edit(s: Subscription) {
   })
   editId.value = s.id
   error.value = null
+  auto.reset()
   document.getElementById('subscription-form')?.scrollIntoView({ behavior: 'smooth' })
 }
 // The global search links here with ?edit=<id>.
@@ -63,15 +80,21 @@ function reset() {
   Object.assign(form, empty())
   editId.value = null
   error.value = null
+  auto.reset()
 }
-async function save() {
+/** "Fertig": saves what is still open and goes back to a new one. */
+async function done() {
+  if (await auto.flush()) reset()
+}
+async function create() {
+  if (editId.value !== null) {
+    await auto.flush()
+    return
+  }
   error.value = null
   busy.value = 'save'
   try {
-    const body = { ...form, projectId: form.projectId === NONE ? '' : form.projectId }
-    const result = editId.value === null
-      ? await cockpitSend<{ message: string }>('POST', '/api/erp/subscriptions', body)
-      : await cockpitSend<{ message: string }>('PUT', `/api/erp/subscriptions/${editId.value}`, body)
+    const result = await cockpitSend<{ message: string }>('POST', '/api/erp/subscriptions', body())
     useNotice().ok(result.message)
     reset()
     await refresh()
@@ -168,7 +191,7 @@ async function remove(s: Subscription) {
         </h2>
       </template>
       <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-4" role="alert" />
-      <form class="space-y-4" @submit.prevent="save">
+      <form class="space-y-4" @submit.prevent="create">
         <div class="grid gap-3 md:grid-cols-3">
           <UFormField label="Name" required>
             <UInput v-model="form.name" :maxlength="100" placeholder="Wartungsvertrag" class="w-full" />
@@ -204,12 +227,13 @@ async function remove(s: Subscription) {
           Positionen
         </h3>
         <ErpLines v-model="form.lines" :catalog="data.catalog" :small-business="data.smallBusiness" :customer-id="form.customerId" :customers="data.customers" :day="form.nextDate" @picked="picked" />
-        <div class="flex gap-2">
-          <UButton type="submit" :loading="busy === 'save'">
-            {{ editId !== null ? 'Speichern' : 'Anlegen' }}
-          </UButton>
-          <UButton v-if="editId !== null" color="neutral" variant="ghost" @click="reset">
-            Abbrechen
+        <UButton v-if="editId === null" type="submit" :loading="busy === 'save'">
+          Anlegen
+        </UButton>
+        <div v-else class="flex flex-wrap items-center justify-between gap-2">
+          <AutoSaveStatus :auto="auto" />
+          <UButton color="neutral" variant="outline" @click="done">
+            Fertig
           </UButton>
         </div>
       </form>
