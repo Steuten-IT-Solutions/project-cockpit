@@ -1,6 +1,6 @@
 import type { CalendarCustomer, CalendarDay, CalendarEvent, CalendarEventDetail } from '#shared/types/calendar'
 import { customerOf } from './customers'
-import type { GraphClient } from '../graph/client'
+import { type GraphClient, GraphError } from '../graph/client'
 import { localToUtc } from './ics'
 
 // "Mein Kalender" → Ansicht: reads the appointments of the user's own Microsoft 365 calendar for
@@ -157,6 +157,44 @@ export async function readCalendar(client: GraphClient, mailbox: string, from: s
     path = next === undefined ? null : next.slice(next.indexOf('/v1.0/') + 5)
   }
   return events
+}
+
+/**
+ * The appointments behind a list of linked ids (single appointments or series) that touch the
+ * period between two UTC times ('YYYY-MM-DDTHH:MM:SSZ'): a single appointment when it overlaps the
+ * period, for a series its appointments in the period (Graph's instances). Ids Graph no longer
+ * knows (the appointment was deleted in Outlook) come back as `gone`, so their links can go too.
+ */
+export async function readLinked(client: GraphClient, mailbox: string, ids: string[], from: string, to: string): Promise<{ events: GraphEvent[], gone: string[] }> {
+  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink,seriesMasterId,type'
+  const base = `/users/${encodeURIComponent(mailbox)}/events`
+  const utc = (value: string) => value.slice(0, 19)
+  const events: GraphEvent[] = []
+  const gone: string[] = []
+  for (const id of ids) {
+    let event: GraphEvent & { type?: string | null }
+    try {
+      event = await client.json('GET', `${base}/${encodeURIComponent(id)}?$select=${select}`, undefined, { Prefer: 'outlook.timezone="UTC"' })
+    }
+    catch (e) {
+      if (e instanceof GraphError && (e.status === 404 || e.code === 'ErrorItemNotFound')) {
+        gone.push(id)
+        continue
+      }
+      throw e
+    }
+    if (event.type === 'seriesMaster') {
+      // The appointments of the series in the period, changed ones included; at most one page (200).
+      const data = await client.json<{ value: GraphEvent[] }>('GET', `${base}/${encodeURIComponent(id)}/instances?startDateTime=${from}&endDateTime=${to}&$select=${select}&$top=200`,
+        undefined, { Prefer: 'outlook.timezone="UTC"' })
+      events.push(...data.value.filter(e => utc(e.end.dateTime) > utc(from) && utc(e.start.dateTime) < utc(to)))
+    }
+    else if (utc(event.end.dateTime) > utc(from) && utc(event.start.dateTime) < utc(to)) {
+      events.push(event)
+    }
+  }
+  // An appointment can be linked itself and through its series; show it once.
+  return { events: [...new Map(events.map(e => [e.id, e])).values()], gone }
 }
 
 /** Local date and time of a UTC time in a zone: ['YYYY-MM-DD', 'HH:MM']. */

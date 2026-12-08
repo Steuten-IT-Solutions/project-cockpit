@@ -4,7 +4,7 @@ import { CalendarCustomers } from '../../server/lib/calendar/customers'
 import { parseEventInput, toGraph } from '../../server/lib/calendar/edit'
 import { readFeed, setFeedExcluded, toIcs } from '../../server/lib/calendar/feed'
 import { CalendarSync } from '../../server/lib/calendar/sync'
-import { readCalendar, readEvent, toDetail, toEvents } from '../../server/lib/calendar/view'
+import { readCalendar, readEvent, readLinked, toDetail, toEvents } from '../../server/lib/calendar/view'
 import { Crypto, deriveAppKey } from '../../server/lib/crypto'
 import { MicrosoftGraph } from '../../server/lib/graph/microsoft'
 import { CLIENT, type FakeMicrosoft, fakeMicrosoft, OBJECT, TENANT } from '../fakes/microsoft'
@@ -285,6 +285,28 @@ describe('Calendar sync', () => {
     await links.set(me, long, null, NOW_SQL)
     await links.remove(me, 'series-1')
     expect((await links.forEvents(me, [long, 'series-1'])).size).toBe(0)
+  })
+
+  it('finds the upcoming appointments of a customer, series included, and notices deleted ones', async () => {
+    const client = (await sync.client())!
+    const links = new CalendarCustomers(pool)
+    const at = (dateTime: string) => ({ dateTime, timeZone: 'UTC' })
+    const add = (id: string, start: string, more: Record<string, unknown> = {}) =>
+      fake.events.set(id, { id, subject: id, start: at(`${start}:00`), end: at(`${start.slice(0, 11)}23:00:00`), showAs: 'busy', sensitivity: 'normal', ...more })
+    add('past', '2026-12-01T09:00')
+    add('soon', '2026-12-10T09:00')
+    add('weekly', '2026-12-01T09:00', { type: 'seriesMaster' })
+    add('weekly-1', '2026-12-01T09:00', { type: 'occurrence', seriesMasterId: 'weekly' })
+    add('weekly-2', '2026-12-15T09:00', { type: 'occurrence', seriesMasterId: 'weekly' })
+    for (const id of ['past', 'soon', 'weekly', 'deleted']) await links.set(me, id, 31, NOW_SQL)
+    expect((await links.forCustomer(me, 31)).sort()).toEqual(['deleted', 'past', 'soon', 'weekly'])
+    expect(await links.forCustomer(me, 32)).toEqual([])
+    const found = await readLinked(client, MAILBOX, await links.forCustomer(me, 31), '2026-12-07T10:00:00Z', '2027-12-07T10:00:00Z')
+    expect(found.gone).toEqual(['deleted'])
+    const customers = await links.forEvents(me, found.events.flatMap(e => [e.id, e.seriesMasterId ?? '']))
+    expect(toEvents(found.events, new Map(), customers).map(e => [e.id, e.customer?.name])).toEqual([['soon', 'Acme GmbH'], ['weekly-2', 'Acme GmbH']])
+    for (const id of ['past', 'soon', 'weekly', 'weekly-1', 'weekly-2']) fake.events.delete(id)
+    for (const id of ['past', 'soon', 'weekly', 'deleted']) await links.remove(me, id)
   })
 
   it('reports missing rights at Microsoft per user, in German', async () => {

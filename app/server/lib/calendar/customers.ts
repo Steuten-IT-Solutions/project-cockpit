@@ -46,6 +46,13 @@ export class CalendarCustomers {
     return new Map(list.map(l => [l.eventId, { id: l.id, name: l.name }]))
   }
 
+  /** The appointments and series a user linked to a customer, newest links first (at most `limit`). */
+  async forCustomer(userId: number, customerId: number, limit = 100): Promise<string[]> {
+    const list = await rows<{ eventId: string }>(this.pool,
+      'SELECT event_id AS eventId FROM calendar_event_customers WHERE user_id = ? AND customer_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?', [userId, customerId, limit])
+    return list.map(l => l.eventId)
+  }
+
   /** Customers that can be chosen: the active ones, by name. */
   async choices(): Promise<CalendarCustomer[]> {
     return await rows<CalendarCustomer>(this.pool, 'SELECT id, name FROM customers WHERE archived_at IS NULL ORDER BY name, id')
