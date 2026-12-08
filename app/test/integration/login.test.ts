@@ -24,7 +24,7 @@ describe('login', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
     const cookie = response.headers.getSetCookie().join()
     expect(cookie).toContain('HttpOnly')
-    expect(cookie).toContain('SameSite=Strict')
+    expect(cookie).toContain('SameSite=Lax')
   })
 
   it('redirects pages to the login when logged out', async () => {
@@ -113,6 +113,17 @@ describe('login', () => {
     // 15 days without use: the remembered session ends too.
     await sql('UPDATE web_sessions SET seen_at = UTC_TIMESTAMP() - INTERVAL 15 DAY WHERE remember = 1')
     expect((await client.session()).user).toBeNull()
+  })
+
+  it('keeps the login when a page is opened from another site (installed app start on Android)', async () => {
+    const client = await loggedIn()
+    const before = client.cookie
+    // Android sends the start of the installed app as a cross-site navigation. With a Lax cookie
+    // the browser still sends it, so the server must recognise the user and keep the cookie.
+    const page = await client.request('/', { headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' } })
+    expect(page.status).toBe(200)
+    expect(client.cookie).toBe(before)
+    expect((await client.session()).user?.username).toBe(USER.username)
   })
 
   it('ends a remembered session 30 days after the login, even when it is used', async () => {
