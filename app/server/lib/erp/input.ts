@@ -60,6 +60,6 @@ export async function timeInput(master: MasterData, pool: Pool, body: Body): Pro
 
 /** A new customer. */
 export async function customerInput(master: MasterData, body: Body): Promise<CustomerInput | string> {
-  const [projects, terms] = await Promise.all([master.projects(), master.paymentTerms(false)])
-  return customerFromBody(body, projects.map(p => p.id), terms.map(t => t.id))
+  const [projects, terms, categories] = await Promise.all([master.projects(), master.paymentTerms(false), master.categories(false)])
+  return customerFromBody(body, projects.map(p => p.id), terms.map(t => t.id), categories.map(c => c.id))
 }

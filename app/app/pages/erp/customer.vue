@@ -3,7 +3,7 @@ import { CUSTOMER_KINDS, day, euro, INVOICE_STATES, ORDER_STATES, QUOTE_STATES, 
 import { LANGUAGES } from '#shared/lib/language'
 import type { PartnerFigures } from '#shared/lib/masterData'
 import { conditionsText } from '#shared/lib/paymentTerms'
-import type { Choice, Customer, InvoiceSummary, PaymentTerm, SalesDocument, Subscription } from '#shared/types/erp'
+import type { Choice, Customer, CustomerCategory, InvoiceSummary, PaymentTerm, SalesDocument, Subscription } from '#shared/types/erp'
 
 // One customer: its master data (editable), key figures, and everything that refers to it.
 // ?id=new creates a customer; after saving, the page switches to the new customer's address.
@@ -11,6 +11,7 @@ interface Page {
   customer: Customer
   projects: Choice[]
   paymentTerms: PaymentTerm[]
+  categories: CustomerCategory[]
   invoices: InvoiceSummary[]
   documents: Omit<SalesDocument, 'lines'>[]
   subscriptions: Subscription[]
@@ -20,8 +21,8 @@ interface Page {
 const route = useRoute()
 const id = computed(() => String(route.query.id ?? 'new'))
 const isNew = computed(() => id.value === 'new')
-// A new customer only needs the projects and payment terms for the form; the list endpoint has them.
-const { data, refresh, error } = await useFetch<Page | { projects: Choice[], paymentTerms: PaymentTerm[] }>(() => (isNew.value ? '/api/erp/customers' : `/api/erp/customers/${encodeURIComponent(id.value)}`))
+// A new customer only needs the projects, payment terms and categories for the form; the list endpoint has them.
+const { data, refresh, error } = await useFetch<Page | { projects: Choice[], paymentTerms: PaymentTerm[], categories: CustomerCategory[] }>(() => (isNew.value ? '/api/erp/customers' : `/api/erp/customers/${encodeURIComponent(id.value)}`))
 if (error.value?.statusCode === 404) {
   throw createError({ statusCode: 404, statusMessage: 'Diesen Kunden gibt es nicht.', fatal: true })
 }
@@ -31,7 +32,7 @@ useHead({ title: computed(() => `${customer.value?.name ?? 'Neuer Kunde'} · Coc
 const { busy, run } = useAction()
 
 const NONE = 'none'
-const form = reactive({ kind: 'business', name: '', contactName: '', street: '', postcode: '', city: '', country: 'DE', language: 'de', email: '', vatId: '', projectId: NONE, note: '', paymentTermId: NONE })
+const form = reactive({ kind: 'business', name: '', contactName: '', street: '', postcode: '', city: '', country: 'DE', language: 'de', email: '', vatId: '', projectId: NONE, note: '', paymentTermId: NONE, categoryId: NONE })
 function fill() {
   const c = customer.value
   Object.assign(form, {
@@ -39,6 +40,7 @@ function fill() {
     country: c?.country ?? 'DE', language: c?.language ?? 'de', email: c?.email ?? '', vatId: c?.vatId ?? '',
     projectId: c?.projectId != null ? String(c.projectId) : NONE, note: c?.note ?? '',
     paymentTermId: c?.paymentTermId != null ? String(c.paymentTermId) : NONE,
+    categoryId: c?.categoryId != null ? String(c.categoryId) : NONE,
   })
 }
 fill()
@@ -56,13 +58,19 @@ const termItems = computed(() => {
     ...terms.filter(t => !t.archived || String(t.id) === form.paymentTermId).map(t => ({ value: String(t.id), label: `${t.name} · ${conditionsText(t)}` })),
   ]
 })
+// Customer categories for category prices; archived ones only if the customer has one.
+const categoryItems = computed(() => [
+  { value: NONE, label: '– keine –' },
+  ...(data.value?.categories ?? []).filter(c => !c.archived || String(c.id) === form.categoryId).map(c => ({ value: String(c.id), label: c.name })),
+])
 const formError = ref<string | null>(null)
 
 async function save() {
   formError.value = null
   busy.value = 'save'
   try {
-    const body = { ...form, projectId: form.projectId === NONE ? '' : form.projectId, paymentTermId: form.paymentTermId === NONE ? '' : form.paymentTermId }
+    const body = { ...form, projectId: form.projectId === NONE ? '' : form.projectId, paymentTermId: form.paymentTermId === NONE ? '' : form.paymentTermId,
+      categoryId: form.categoryId === NONE ? '' : form.categoryId }
     if (isNew.value) {
       const result = await cockpitSend<{ id: number, message: string }>('POST', '/api/erp/customers', body)
       useNotice().ok(result.message)
@@ -169,6 +177,14 @@ const salesLabel = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QU
             <template #help>
               <NuxtLink to="/erp/payment-terms" class="underline">
                 Zahlungsbedingungen verwalten
+              </NuxtLink>
+            </template>
+          </UFormField>
+          <UFormField label="Kundenkategorie" hint="optional, für Preise je Kategorie">
+            <USelect v-model="form.categoryId" :items="categoryItems" class="w-full" />
+            <template #help>
+              <NuxtLink to="/erp/customer-categories" class="underline">
+                Kundenkategorien verwalten
               </NuxtLink>
             </template>
           </UFormField>

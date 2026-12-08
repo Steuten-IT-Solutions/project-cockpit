@@ -41,10 +41,14 @@ export interface CustomerInput {
   kind: string, name: string, contactName: string | null, street: string, postcode: string, city: string, country: string
   language: Language, email: string | null, vatId: string | null, projectId: number | null, note: string | null
   paymentTermId: number | null
+  categoryId: number | null
 }
 
-/** termIds: the payment terms a customer may get (active ones, plus the one it already has). */
-export function customerFromBody(body: Body, projectIds: number[], termIds: number[] = []): CustomerInput | string {
+/**
+ * termIds and categoryIds: the payment terms and customer categories a customer may get
+ * (active ones, plus the one it already has).
+ */
+export function customerFromBody(body: Body, projectIds: number[], termIds: number[] = [], categoryIds: number[] = []): CustomerInput | string {
   const kind = String(field(body, 'kind') ?? '')
   if (!(kind in CUSTOMER_KINDS)) return 'Bitte wähle, ob der Kunde ein Unternehmen oder eine Privatperson ist.'
   const name = optional(body, 'name', 100)
@@ -62,8 +66,10 @@ export function customerFromBody(body: Body, projectIds: number[], termIds: numb
   if (!isLanguage(language)) return 'Bitte wähle Deutsch oder Englisch als Sprache.'
   const paymentTermId = idField(field(body, 'paymentTermId'))
   if (paymentTermId === 'invalid' || (paymentTermId !== null && !termIds.includes(paymentTermId))) return 'Unbekannte Zahlungsbedingung.'
+  const categoryId = idField(field(body, 'categoryId'))
+  if (categoryId === 'invalid' || (categoryId !== null && !categoryIds.includes(categoryId))) return 'Unbekannte Kundenkategorie.'
   return {
-    paymentTermId,
+    paymentTermId, categoryId,
     kind, name, contactName: optional(body, 'contactName', 100), street: place.street!, postcode: place.postcode!, city: place.city!,
     country: place.country!, language, email, vatId: kind === 'business' ? vatId : null, projectId, note: optional(body, 'note', 255),
   }
@@ -88,10 +94,16 @@ export function catalogFromBody(body: Body, smallBusiness: boolean): CatalogInpu
   return { name, description: cleanText(field(body, 'description'), 500, true), unit, unitPriceCents, vatRate, intervalMonths }
 }
 
-/** A price-list entry of an article (see shared/lib/prices.ts); customerIds are the known customers. */
-export function priceFromBody(body: Body, customerIds: number[]): PriceInput | string {
+/**
+ * A price-list entry of an article (see shared/lib/prices.ts) for every customer, one customer
+ * category or one customer; customerIds and categoryIds are the known ones.
+ */
+export function priceFromBody(body: Body, customerIds: number[], categoryIds: number[] = []): PriceInput | string {
   const customerId = idField(field(body, 'customerId'))
   if (customerId === 'invalid' || (customerId !== null && !customerIds.includes(customerId))) return 'Unbekannter Kunde.'
+  const categoryId = idField(field(body, 'categoryId'))
+  if (categoryId === 'invalid' || (categoryId !== null && !categoryIds.includes(categoryId))) return 'Unbekannte Kundenkategorie.'
+  if (customerId !== null && categoryId !== null) return 'Ein Preis gilt entweder für einen Kunden oder für eine Kundenkategorie, nicht für beides.'
   const unitPriceCents = parseAmount(String(field(body, 'price') ?? ''))
   if (unitPriceCents === null) return 'Der Preis muss ein Betrag wie 49,90 sein.'
   const day = (key: string): string | null | 'invalid' => {
@@ -104,7 +116,13 @@ export function priceFromBody(body: Body, customerIds: number[]): PriceInput | s
   const validUntil = day('validUntil')
   if (validUntil === 'invalid') return 'Das Enddatum ist ungültig.'
   if (validFrom !== null && validUntil !== null && validUntil < validFrom) return 'Das Enddatum liegt vor dem Startdatum.'
-  return { customerId, unitPriceCents, validFrom, validUntil, note: optional(body, 'note', 255) }
+  return { customerId, categoryId, unitPriceCents, validFrom, validUntil, note: optional(body, 'note', 255) }
+}
+
+/** The name of a customer category, e.g. "Privat". */
+export function categoryFromBody(body: Body): { name: string } | string {
+  const name = optional(body, 'name', 100)
+  return name === null ? 'Bitte einen Namen eingeben, z. B. „Privat“ oder „Verein“.' : { name }
 }
 
 export interface PaymentTermInput extends PaymentConditions { name: string, isDefault: boolean }

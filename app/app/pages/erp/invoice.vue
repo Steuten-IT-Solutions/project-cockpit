@@ -286,7 +286,7 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
           <h2 class="font-semibold text-highlighted">
             Positionen
           </h2>
-          <ErpLines v-model="form.lines" :catalog="data.catalog" :small-business="data.smallBusiness" :customer-id="form.customerId" :day="form.deliveryDate" periods />
+          <ErpLines v-model="form.lines" :catalog="data.catalog" :small-business="data.smallBusiness" :customer-id="form.customerId" :customers="data.customers" :day="form.deliveryDate" periods />
           <div class="flex flex-wrap gap-2 border-t border-default pt-4">
             <UButton type="submit" :loading="busy === 'save'">
               Speichern

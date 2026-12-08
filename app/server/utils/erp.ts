@@ -131,7 +131,7 @@ export async function editorData(event: H3Event) {
   const { master } = useErp(event)
   const [customers, projects, catalog, settings, paymentTerms] = await Promise.all([master.customers(false), master.projects(), master.catalogWithPrices(false), master.settings(), master.paymentTerms()])
   return {
-    customers: customers.map(c => ({ id: c.id, name: c.name, email: c.email, projectId: c.projectId, contactName: c.contactName, paymentTermId: c.paymentTermId })),
+    customers: customers.map(c => ({ id: c.id, name: c.name, email: c.email, projectId: c.projectId, contactName: c.contactName, paymentTermId: c.paymentTermId, categoryId: c.categoryId })),
     // For the invoice form: a customer's payment term fills payment period and Skonto.
     paymentTerms,
     projects,

@@ -9,8 +9,8 @@ const route = useRoute()
 const id = computed(() => String(route.query.id ?? 'new'))
 const isNew = computed(() => id.value === 'new')
 // A new article needs only the tax setting (small business: always 0 %), which the list has.
-// An existing article also brings its price list, the customers to choose from and today.
-const { data, refresh, error } = await useFetch<{ item?: CatalogItem, smallBusiness: boolean, prices?: CatalogPrice[], customers?: Choice[], today?: string }>(() => (isNew.value ? '/api/erp/catalog' : `/api/erp/catalog/${encodeURIComponent(id.value)}`))
+// An existing article also brings its price list, the customers and categories to choose from and today.
+const { data, refresh, error } = await useFetch<{ item?: CatalogItem, smallBusiness: boolean, prices?: CatalogPrice[], customers?: Choice[], categories?: Choice[], today?: string }>(() => (isNew.value ? '/api/erp/catalog' : `/api/erp/catalog/${encodeURIComponent(id.value)}`))
 if (error.value?.statusCode === 404) {
   throw createError({ statusCode: 404, statusMessage: 'Diesen Artikel gibt es nicht.', fatal: true })
 }
@@ -57,14 +57,30 @@ async function save() {
   }
 }
 
-// Price list: prices that replace the article's price for every customer or for one, optionally
-// only from a start day and/or until an end day. Documents propose the price valid for their
+// Price list: prices that replace the article's price for every customer, a customer category or
+// one customer, optionally only from a start day and/or until an end day. Documents propose the price valid for their
 // customer on their date (shared/lib/prices.ts); what is already written stays as it is.
 const ALL = 'all'
-const priceForm = reactive({ id: null as number | null, customerId: ALL, price: '', validFrom: '', validUntil: '', note: '' })
+// target: whom the price is for, one select for both kinds: ALL, 'category-<id>' or 'customer-<id>'.
+const priceForm = reactive({ id: null as number | null, target: ALL, price: '', validFrom: '', validUntil: '', note: '' })
 const priceFormOpen = ref(false)
 const priceError = ref<string | null>(null)
-const customerItems = computed(() => [{ value: ALL, label: 'Alle Kunden' }, ...(data.value?.customers ?? []).map(c => ({ value: String(c.id), label: c.name }))])
+const targetItems = computed(() => [
+  { value: ALL, label: 'Alle Kunden' },
+  ...(data.value?.categories ?? []).map(c => ({ value: `category-${c.id}`, label: `Kategorie: ${c.name}` })),
+  ...(data.value?.customers ?? []).map(c => ({ value: `customer-${c.id}`, label: c.name })),
+])
+/** Whom an entry applies to, as shown in the list. */
+function targetLabel(p: CatalogPrice): string {
+  if (p.customerName !== null) return p.customerName
+  if (p.categoryName !== null) return `Kategorie ${p.categoryName}`
+  return 'Alle Kunden'
+}
+function targetOf(p: CatalogPrice): string {
+  if (p.customerId !== null) return `customer-${p.customerId}`
+  if (p.categoryId !== null) return `category-${p.categoryId}`
+  return ALL
+}
 const STATES = { active: { label: 'gilt', color: 'success' }, upcoming: { label: 'künftig', color: 'info' }, expired: { label: 'abgelaufen', color: 'neutral' } } as const
 const prices = computed(() => (data.value?.prices ?? []).map((p) => {
   const state = priceState(p, data.value?.today ?? '')
@@ -74,7 +90,7 @@ const prices = computed(() => (data.value?.prices ?? []).map((p) => {
 function editPrice(p?: CatalogPrice) {
   priceError.value = null
   Object.assign(priceForm, {
-    id: p?.id ?? null, customerId: p?.customerId != null ? String(p.customerId) : ALL, price: p ? priceText(p.unitPriceCents) : '',
+    id: p?.id ?? null, target: p ? targetOf(p) : ALL, price: p ? priceText(p.unitPriceCents) : '',
     validFrom: p?.validFrom ?? '', validUntil: p?.validUntil ?? '', note: p?.note ?? '',
   })
   priceFormOpen.value = true
@@ -84,7 +100,9 @@ async function savePrice() {
   const c = item.value
   if (c === null) return
   priceError.value = null
-  const body = { ...priceForm, customerId: priceForm.customerId === ALL ? null : Number(priceForm.customerId) }
+  const idOf = (kind: string) => (priceForm.target.startsWith(`${kind}-`) ? Number(priceForm.target.slice(kind.length + 1)) : null)
+  const { target: _, ...rest } = priceForm
+  const body = { ...rest, customerId: idOf('customer'), categoryId: idOf('category') }
   busy.value = 'price'
   try {
     const result = priceForm.id === null
@@ -175,9 +193,9 @@ async function archive() {
         </div>
       </template>
       <p class="mb-3 text-sm text-muted">
-        Hier legst du abweichende Preise fest, für alle Kunden oder nur für einen, auf Wunsch mit Start- und Enddatum.
+        Hier legst du abweichende Preise fest, für alle Kunden, für eine Kundenkategorie (z. B. „Privat“) oder nur für einen Kunden, auf Wunsch mit Start- und Enddatum.
         Wenn du den Artikel in eine Rechnung, ein Angebot, einen Auftrag oder eine wiederkehrende Rechnung übernimmst,
-        wird der Preis vorgeschlagen, der für diesen Kunden an diesem Tag gilt. Ein Kundenpreis geht vor einem Preis für alle Kunden;
+        wird der Preis vorgeschlagen, der für diesen Kunden an diesem Tag gilt. Ein Kundenpreis geht vor einem Kategoriepreis, der vor einem Preis für alle Kunden;
         gilt keiner, bleibt es bei {{ euro(item.unitPriceCents) }}.
       </p>
       <p v-if="prices.length === 0" class="text-sm text-muted">
@@ -187,7 +205,7 @@ async function archive() {
         <li v-for="p in prices" :key="p.id" class="flex flex-wrap items-center justify-between gap-2 py-2" :class="p.expired ? 'opacity-60' : ''">
           <div class="min-w-0">
             <p class="font-medium text-highlighted">
-              {{ p.customerName ?? 'Alle Kunden' }}
+              {{ targetLabel(p) }}
               <UBadge :color="p.state.color" variant="subtle" :label="p.state.label" class="ml-1 align-middle" />
             </p>
             <p class="text-xs text-muted">
@@ -198,8 +216,8 @@ async function archive() {
           </div>
           <div class="flex items-center gap-1">
             <strong class="mr-2 tabular-nums">{{ euro(p.unitPriceCents) }}</strong>
-            <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-pencil" :aria-label="`Preis für ${p.customerName ?? 'alle Kunden'} ändern`" @click="editPrice(p)" />
-            <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-trash-2" :loading="busy === `delete-${p.id}`" :aria-label="`Preis für ${p.customerName ?? 'alle Kunden'} löschen`" @click="deletePrice(p)" />
+            <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-pencil" :aria-label="`Preis für ${targetLabel(p)} ändern`" @click="editPrice(p)" />
+            <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-trash-2" :loading="busy === `delete-${p.id}`" :aria-label="`Preis für ${targetLabel(p)} löschen`" @click="deletePrice(p)" />
           </div>
         </li>
       </ul>
@@ -207,8 +225,13 @@ async function archive() {
       <form v-if="priceFormOpen" class="mt-4 space-y-3 rounded-md border border-default p-3" @submit.prevent="savePrice">
         <UAlert v-if="priceError" color="error" variant="subtle" :title="priceError" role="alert" />
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <UFormField label="Kunde">
-            <USelect v-model="priceForm.customerId" :items="customerItems" class="w-full" />
+          <UFormField label="Gilt für">
+            <USelect v-model="priceForm.target" :items="targetItems" class="w-full" />
+            <template #help>
+              <NuxtLink to="/erp/customer-categories" class="underline">
+                Kundenkategorien verwalten
+              </NuxtLink>
+            </template>
           </UFormField>
           <UFormField label="Preis (€)" required>
             <UInput v-model="priceForm.price" inputmode="decimal" placeholder="90,00" class="w-full" />

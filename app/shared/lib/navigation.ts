@@ -31,6 +31,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/erp/customers', label: 'Kunden', icon: 'i-lucide-users', also: ['/erp/customer'] },
       { to: '/erp/articles', label: 'Artikel', icon: 'i-lucide-package', also: ['/erp/article'] },
       { to: '/erp/payment-terms', label: 'Zahlungsbedingungen', icon: 'i-lucide-hand-coins' },
+      { to: '/erp/customer-categories', label: 'Kundenkategorien', icon: 'i-lucide-tags' },
     ],
   },
   {

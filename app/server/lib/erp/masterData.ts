@@ -1,6 +1,6 @@
 import type { PaymentConditions } from '#shared/lib/paymentTerms'
 import type { PriceInput } from '#shared/lib/prices'
-import type { CatalogItem, CatalogPrice, Choice, CompanySettings, Customer, PaymentTerm } from '#shared/types/erp'
+import type { CatalogItem, CatalogPrice, Choice, CompanySettings, Customer, CustomerCategory, PaymentTerm } from '#shared/types/erp'
 import type { PartyDocument } from './engine'
 import type { CatalogInput, CustomerInput, PaymentTermInput, SettingsInput } from './forms'
 import { exec, one, rows, type Sql } from './sql'
@@ -19,7 +19,7 @@ const SETTINGS_COLUMNS = `name, contact_name AS contactName, street, postcode, c
   logo IS NOT NULL AS hasLogo`
 
 const CUSTOMER_COLUMNS = `id, kind, name, contact_name AS contactName, street, postcode, city, country, language, email,
-  vat_id AS vatId, project_id AS projectId, note, payment_term_id AS paymentTermId, archived_at IS NOT NULL AS archived`
+  vat_id AS vatId, project_id AS projectId, note, payment_term_id AS paymentTermId, category_id AS categoryId, archived_at IS NOT NULL AS archived`
 
 const TERM_COLUMNS = `id, name, days AS paymentDays, skonto_bp AS skontoBp, skonto_days AS skontoDays, is_default AS isDefault, archived_at IS NOT NULL AS archived`
 
@@ -108,14 +108,14 @@ export class MasterData {
   }
 
   async addCustomer(c: CustomerInput, now: string): Promise<number> {
-    const result = await exec(this.db, `INSERT INTO customers (kind, name, contact_name, street, postcode, city, country, language, email, vat_id, project_id, note, payment_term_id, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [c.kind, c.name, c.contactName, c.street, c.postcode, c.city, c.country, c.language, c.email, c.vatId, c.projectId, c.note, c.paymentTermId, now])
+    const result = await exec(this.db, `INSERT INTO customers (kind, name, contact_name, street, postcode, city, country, language, email, vat_id, project_id, note, payment_term_id, category_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [c.kind, c.name, c.contactName, c.street, c.postcode, c.city, c.country, c.language, c.email, c.vatId, c.projectId, c.note, c.paymentTermId, c.categoryId, now])
     return result.insertId
   }
 
   async updateCustomer(id: number, c: CustomerInput): Promise<void> {
     await exec(this.db, `UPDATE customers SET kind = ?, name = ?, contact_name = ?, street = ?, postcode = ?, city = ?, country = ?, language = ?,
-      email = ?, vat_id = ?, project_id = ?, note = ?, payment_term_id = ? WHERE id = ?`, [c.kind, c.name, c.contactName, c.street, c.postcode, c.city, c.country, c.language, c.email, c.vatId, c.projectId, c.note, c.paymentTermId, id])
+      email = ?, vat_id = ?, project_id = ?, note = ?, payment_term_id = ?, category_id = ? WHERE id = ?`, [c.kind, c.name, c.contactName, c.street, c.postcode, c.city, c.country, c.language, c.email, c.vatId, c.projectId, c.note, c.paymentTermId, c.categoryId, id])
   }
 
   /** Customers are archived, not deleted: invoices keep referring to them. */
@@ -150,10 +150,11 @@ export class MasterData {
   /** Price-list entries, of one article or (without id) of all; oldest start first. */
   async prices(catalogItemId?: number): Promise<CatalogPrice[]> {
     return rows<CatalogPrice>(this.db, `SELECT p.id, p.catalog_item_id AS catalogItemId, p.customer_id AS customerId, c.name AS customerName,
+      p.category_id AS categoryId, k.name AS categoryName,
       p.unit_price_cents AS unitPriceCents, p.valid_from AS validFrom, p.valid_until AS validUntil, p.note
-      FROM catalog_prices p LEFT JOIN customers c ON c.id = p.customer_id
+      FROM catalog_prices p LEFT JOIN customers c ON c.id = p.customer_id LEFT JOIN customer_categories k ON k.id = p.category_id
       ${catalogItemId === undefined ? '' : 'WHERE p.catalog_item_id = ?'}
-      ORDER BY p.catalog_item_id, p.customer_id IS NOT NULL, c.name, p.valid_from, p.id`, catalogItemId === undefined ? [] : [catalogItemId])
+      ORDER BY p.catalog_item_id, p.customer_id IS NOT NULL, p.category_id IS NOT NULL, k.name, c.name, p.valid_from, p.id`, catalogItemId === undefined ? [] : [catalogItemId])
   }
 
   /** The catalog with each article's price list (for the forms that propose prices). */
@@ -163,19 +164,42 @@ export class MasterData {
   }
 
   async addPrice(catalogItemId: number, p: PriceInput, now: string): Promise<number> {
-    return (await exec(this.db, `INSERT INTO catalog_prices (catalog_item_id, customer_id, unit_price_cents, valid_from, valid_until, note, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`, [catalogItemId, p.customerId, p.unitPriceCents, p.validFrom, p.validUntil, p.note, now])).insertId
+    return (await exec(this.db, `INSERT INTO catalog_prices (catalog_item_id, customer_id, category_id, unit_price_cents, valid_from, valid_until, note, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [catalogItemId, p.customerId, p.categoryId, p.unitPriceCents, p.validFrom, p.validUntil, p.note, now])).insertId
   }
 
   /** false if the entry does not belong to this article (any more). */
   async updatePrice(catalogItemId: number, id: number, p: PriceInput): Promise<boolean> {
-    return (await exec(this.db, `UPDATE catalog_prices SET customer_id = ?, unit_price_cents = ?, valid_from = ?, valid_until = ?, note = ?
-      WHERE id = ? AND catalog_item_id = ?`, [p.customerId, p.unitPriceCents, p.validFrom, p.validUntil, p.note, id, catalogItemId])).affectedRows > 0
+    return (await exec(this.db, `UPDATE catalog_prices SET customer_id = ?, category_id = ?, unit_price_cents = ?, valid_from = ?, valid_until = ?, note = ?
+      WHERE id = ? AND catalog_item_id = ?`, [p.customerId, p.categoryId, p.unitPriceCents, p.validFrom, p.validUntil, p.note, id, catalogItemId])).affectedRows > 0
   }
 
   /** Entries only propose prices, documents keep their own, so deleting one changes no document. */
   async deletePrice(catalogItemId: number, id: number): Promise<boolean> {
     return (await exec(this.db, 'DELETE FROM catalog_prices WHERE id = ? AND catalog_item_id = ?', [id, catalogItemId])).affectedRows > 0
+  }
+
+  async categories(includeArchived = true): Promise<CustomerCategory[]> {
+    const list = await rows<CustomerCategory>(this.db, `SELECT id, name, archived_at IS NOT NULL AS archived FROM customer_categories
+      ${includeArchived ? '' : 'WHERE archived_at IS NULL'} ORDER BY name, id`)
+    return list.map(c => bool(c, 'archived'))
+  }
+
+  async category(id: number): Promise<CustomerCategory | null> {
+    const row = await one<CustomerCategory>(this.db, 'SELECT id, name, archived_at IS NOT NULL AS archived FROM customer_categories WHERE id = ?', [id])
+    return row === null ? null : bool(row, 'archived')
+  }
+
+  /** Saves a category (id null: a new one); its name is the only field. */
+  async saveCategory(id: number | null, name: string, now: string): Promise<number> {
+    if (id === null) return (await exec(this.db, 'INSERT INTO customer_categories (name, created_at) VALUES (?, ?)', [name, now])).insertId
+    await exec(this.db, 'UPDATE customer_categories SET name = ? WHERE id = ?', [name, id])
+    return id
+  }
+
+  /** Archived categories are not offered any more; customers and prices keep them, so their prices still apply. */
+  async archiveCategory(id: number, archived: boolean, now: string): Promise<boolean> {
+    return (await exec(this.db, 'UPDATE customer_categories SET archived_at = ? WHERE id = ?', [archived ? now : null, id])).affectedRows > 0
   }
 
   async paymentTerms(includeArchived = true): Promise<PaymentTerm[]> {

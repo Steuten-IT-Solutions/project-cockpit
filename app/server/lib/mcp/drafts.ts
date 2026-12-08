@@ -1,6 +1,6 @@
 import { CUSTOMER_KINDS, type Line, priceText, SUBSCRIPTION_INTERVALS, totals, UNITS, VAT_RATES } from '#shared/lib/erp'
 import { LANGUAGES } from '#shared/lib/language'
-import { catalogFromBody, priceFromBody } from '../erp/forms'
+import { catalogFromBody, categoryFromBody, priceFromBody } from '../erp/forms'
 import { customerInput, draftInput, salesInput, timeInput } from '../erp/input'
 import { InvoiceRepository } from '../erp/invoices'
 import type { ErpReader } from '../erp/overview'
@@ -181,6 +181,7 @@ const createCustomer: DraftTool = {
     email: { type: 'string', maxLength: 190 },
     vatId: { type: 'string', maxLength: 20, description: 'Optional: USt-IdNr. (nur bei Unternehmen).' },
     projectId: { ...ID, description: 'Optional: Projekt (id aus list_projects).' },
+    categoryId: { ...ID, description: 'Optional: Kundenkategorie (id aus list_customer_categories), z. B. Privat; für Preise je Kategorie.' },
     note: { type: 'string', maxLength: 255 },
   }, ['kind', 'name', 'street', 'postcode', 'city']),
   run: async (args, { services }) => {
@@ -256,22 +257,24 @@ const updateArticle: DraftTool = {
 
 const PRICE_FIELDS = {
   articleId: { ...ID, description: 'Artikel (id aus list_articles).' },
-  customerId: { type: ['integer', 'null'], minimum: 1, description: 'Optional: nur für diesen Kunden (id aus list_customers); leer oder null = für alle Kunden.' },
+  customerId: { type: ['integer', 'null'], minimum: 1, description: 'Optional: nur für diesen Kunden (id aus list_customers). Ohne customerId und categoryId gilt der Preis für alle Kunden.' },
+  categoryId: { type: ['integer', 'null'], minimum: 1, description: 'Optional: für alle Kunden dieser Kundenkategorie (id aus list_customer_categories); nicht zusammen mit customerId.' },
   price: { type: 'number', minimum: 0, description: 'Preis je Einheit in Euro (netto; als Kleinunternehmer ist das der Endpreis).' },
   validFrom: { ...dateSchema('Optional: gilt ab diesem Tag (einschließlich).'), type: ['string', 'null'] },
   validUntil: { ...dateSchema('Optional: Enddatum, gilt bis einschließlich diesem Tag.'), type: ['string', 'null'] },
   note: { type: 'string', maxLength: 255, description: 'Optionale Notiz, nur intern.' },
 }
 
-async function customerIds(services: ErpWriter): Promise<number[]> {
-  return (await services.master.customers()).map(c => c.id)
+async function targets(services: ErpWriter): Promise<[number[], number[]]> {
+  const [customers, categories] = await Promise.all([services.master.customers(), services.master.categories()])
+  return [customers.map(c => c.id), categories.map(c => c.id)]
 }
 
 const addArticlePrice: DraftTool = {
   name: 'add_article_price',
   title: 'Preis in Preisliste eintragen',
-  description: 'Trägt in die Preisliste eines Artikels einen abweichenden Preis ein, für alle Kunden oder einen Kunden, optional mit Start- und Enddatum. '
-    + 'Beim Übernehmen des Artikels in Rechnungen, Angebote, Aufträge und wiederkehrende Rechnungen schlägt das ERP dann diesen Preis vor (Kundenpreis vor Preis für alle).',
+  description: 'Trägt in die Preisliste eines Artikels einen abweichenden Preis ein, für alle Kunden, eine Kundenkategorie oder einen Kunden, optional mit Start- und Enddatum. '
+    + 'Beim Übernehmen des Artikels in Rechnungen, Angebote, Aufträge und wiederkehrende Rechnungen schlägt das ERP dann diesen Preis vor (Kundenpreis vor Kategoriepreis vor Preis für alle).',
   area: 'sales',
   writes: true,
   catalog: true,
@@ -280,7 +283,7 @@ const addArticlePrice: DraftTool = {
     const articleId = args.id('articleId')
     if (await services.master.catalogItem(articleId) === null) throw new ToolInputError('Diesen Artikel gibt es nicht.')
     const body = args.all()
-    const price = checked(priceFromBody({ ...body, price: germanNumber(body.price) }, await customerIds(services)))
+    const price = checked(priceFromBody({ ...body, price: germanNumber(body.price) }, ...await targets(services)))
     const id = await services.master.addPrice(articleId, price, services.now())
     return { created: 'article_price', id, articleId, ...withEuro({ unitPriceCents: price.unitPriceCents }), page: `/erp/article?id=${articleId}`, message: 'Preis gespeichert.' }
   },
@@ -302,9 +305,9 @@ const updateArticlePrice: DraftTool = {
     const body = args.all()
     const pick = (key: string, fallback: unknown) => (body[key] === undefined ? fallback : body[key])
     const price = checked(priceFromBody({
-      customerId: pick('customerId', current.customerId), price: body.price === undefined ? priceText(current.unitPriceCents) : germanNumber(body.price),
+      customerId: pick('customerId', current.customerId), categoryId: pick('categoryId', current.categoryId), price: body.price === undefined ? priceText(current.unitPriceCents) : germanNumber(body.price),
       validFrom: pick('validFrom', current.validFrom), validUntil: pick('validUntil', current.validUntil), note: pick('note', current.note),
-    }, await customerIds(services)))
+    }, ...await targets(services)))
     await services.master.updatePrice(articleId, priceId, price)
     return { updated: 'article_price', id: priceId, articleId, ...withEuro({ unitPriceCents: price.unitPriceCents }), validFrom: price.validFrom, validUntil: price.validUntil, message: 'Preis gespeichert.' }
   },
@@ -326,4 +329,23 @@ const deleteArticlePrice: DraftTool = {
   },
 }
 
-export const DRAFT_TOOLS: DraftTool[] = [createInvoiceDraft, createSalesDraft, addTimeEntry, createCustomer, createArticle, updateArticle, addArticlePrice, updateArticlePrice, deleteArticlePrice]
+const createCustomerCategory: DraftTool = {
+  name: 'create_customer_category',
+  title: 'Kundenkategorie anlegen',
+  description: 'Legt eine Kundenkategorie an (z. B. Privat, Verein), für Preise je Kategorie in der Preisliste. Vorher mit list_customer_categories prüfen, ob es sie schon gibt. '
+    + 'Kunden ordnet der Benutzer im Cockpit zu oder create_customer beim Anlegen.',
+  area: 'sales',
+  writes: true,
+  catalog: true,
+  inputSchema: objectSchema({ name: { type: 'string', maxLength: 100, description: 'Name der Kategorie.' } }, ['name']),
+  run: async (args, { services }) => {
+    const category = checked(categoryFromBody(args.all()))
+    if ((await services.master.categories()).some(c => c.name.toLowerCase() === category.name.toLowerCase())) throw new ToolInputError(`Die Kundenkategorie „${category.name}“ gibt es schon.`)
+    const id = await services.master.saveCategory(null, category.name, services.now())
+    return created('customer_category', id, '/erp/customer-categories', { name: category.name })
+  },
+}
+
+export const DRAFT_TOOLS: DraftTool[] = [
+  createInvoiceDraft, createSalesDraft, addTimeEntry, createCustomer, createArticle, updateArticle, addArticlePrice, updateArticlePrice, deleteArticlePrice, createCustomerCategory,
+]

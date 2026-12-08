@@ -68,7 +68,7 @@ async function answer(allow: boolean) {
         <UCheckbox
           v-model="catalog"
           label="Auch Artikel und Preislisten pflegen"
-          description="Artikel anlegen, ändern und archivieren, Preise in Preislisten eintragen, ändern und löschen. Bestehende Rechnungen und Angebote behalten ihre Preise."
+          description="Artikel anlegen, ändern und archivieren, Preise in Preislisten eintragen, ändern und löschen, Kundenkategorien anlegen. Bestehende Rechnungen und Angebote behalten ihre Preise."
         />
         <p class="text-sm text-muted">
           {{ catalog ? 'Andere bestehende Daten ändern oder löschen kann das Programm nicht.' : drafts ? 'Bestehende Daten ändern oder löschen kann das Programm nicht.' : 'Ändern kann das Programm nichts.' }}

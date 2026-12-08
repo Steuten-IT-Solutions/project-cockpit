@@ -1,6 +1,6 @@
 import { type Line, lineNet, openAmount, addDays, INVOICE_STATES, ORDER_STATES, QUOTE_STATES, SUBSCRIPTION_INTERVALS, UNITS } from '#shared/lib/erp'
 import { customerFigures, groupBy } from '#shared/lib/masterData'
-import { effectivePrice, priceState } from '#shared/lib/prices'
+import { effectivePrice, priceFor, priceState } from '#shared/lib/prices'
 import type { Choice, InvoiceSummary } from '#shared/types/erp'
 import { InvoiceRepository } from '../erp/invoices'
 import { erpOverview, type ErpReader, searchRecords } from '../erp/overview'
@@ -192,12 +192,15 @@ export const listCustomers: SalesTool = {
   run: async (args, { services }) => {
     const query = args.string('query')
     const archived = args.boolean('includeArchived') === true
-    const [customers, invoices, projects] = await Promise.all([services.master.customers(), new InvoiceRepository(services.pool).list(services.today()), services.master.projects()])
+    const [customers, invoices, projects, categories] = await Promise.all([
+      services.master.customers(), new InvoiceRepository(services.pool).list(services.today()), services.master.projects(), services.master.categories(),
+    ])
     const byCustomer = groupBy(invoices, i => i.customerId)
+    const categoryName = (id: number | null) => categories.find(k => k.id === id)?.name ?? null
     const project = projectNames(projects)
     const found = customers.filter(c => (archived || !c.archived) && matchesText([c.name, c.contactName, c.city, c.email, c.note], query))
     const { items, ...paging } = page(found, args)
-    return withEuro({ ...paging, customers: items.map(c => ({ ...c, projectName: project(c.projectId), figures: customerFigures(byCustomer.get(c.id) ?? []) })) })
+    return withEuro({ ...paging, customers: items.map(c => ({ ...c, projectName: project(c.projectId), categoryName: categoryName(c.categoryId), figures: customerFigures(byCustomer.get(c.id) ?? []) })) })
   },
 }
 
@@ -246,13 +249,16 @@ export const listArticles: SalesTool = {
     const archived = args.boolean('includeArchived') === true
     const customerId = args.int('customerId', { min: 1 })
     const day = args.date('date') ?? services.today()
-    const found = (await services.master.catalogWithPrices()).filter(a => (archived || !a.archived) && matchesText([a.name, a.description], query))
+    const [catalog, customers] = await Promise.all([services.master.catalogWithPrices(), services.master.customers()])
+    const found = catalog.filter(a => (archived || !a.archived) && matchesText([a.name, a.description], query))
+    // The customer's category decides category prices (shared/lib/prices.ts).
+    const customer = customerId === null ? null : priceFor(customerId, customers)
     const { items, ...paging } = page(found, args)
     return withEuro({
       ...paging,
       priceDate: day,
       articles: items.map((a) => {
-        const effective = effectivePrice(a, a.prices ?? [], customerId, day)
+        const effective = effectivePrice(a, a.prices ?? [], customer, day)
         return {
           ...a,
           unitLabel: UNITS[a.unit] ?? a.unit,
@@ -310,4 +316,19 @@ export const listProjects: SalesTool = {
   run: async (_args, { services }) => ({ projects: await services.master.projects() }),
 }
 
-export const SALES_TOOLS: SalesTool[] = [overviewTool, searchTool, listProjects, listInvoices, getInvoice, listSalesDocuments, getSalesDocument, listSubscriptions, listCustomers, getCustomer, listArticles, listTimeEntries]
+export const listCustomerCategories: SalesTool = {
+  name: 'list_customer_categories',
+  title: 'Kundenkategorien auflisten',
+  description: 'Die Kundenkategorien (z. B. Privat, Verein) mit der Zahl ihrer aktiven Kunden. Die Preisliste eines Artikels kann Preise je Kategorie haben (Kundenpreis vor Kategoriepreis vor Preis für alle).',
+  area: 'sales',
+  inputSchema: objectSchema({ includeArchived: { type: 'boolean', description: 'Auch archivierte Kategorien.' } }),
+  run: async (args, { services }) => {
+    const archived = args.boolean('includeArchived') === true
+    const [categories, customers] = await Promise.all([services.master.categories(), services.master.customers(false)])
+    return {
+      categories: categories.filter(c => archived || !c.archived).map(c => ({ ...c, customers: customers.filter(x => x.categoryId === c.id).length })),
+    }
+  },
+}
+
+export const SALES_TOOLS: SalesTool[] = [overviewTool, searchTool, listProjects, listInvoices, getInvoice, listSalesDocuments, getSalesDocument, listSubscriptions, listCustomers, getCustomer, listCustomerCategories, listArticles, listTimeEntries]
