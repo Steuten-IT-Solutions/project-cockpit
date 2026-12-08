@@ -153,7 +153,7 @@ const addTimeEntry: DraftTool = {
     description: { type: 'string', maxLength: 500, description: 'Was gemacht wurde.' },
     quantity: { ...NUMBER, description: 'Menge, z. B. 1.5 Stunden.' },
     unit: UNIT,
-    price: { type: 'number', minimum: 0, description: 'Preis je Einheit netto in Euro.' },
+    price: { type: 'number', minimum: 0, description: 'Preis je Einheit netto in Euro. Für einen Artikel den Preis aus list_articles mit customerId und date (effectivePriceCents) nehmen: er berücksichtigt Kunden-, Kategorie- und Sonderpreise.' },
     vatRate: VAT,
   }, ['workDate', 'customerId', 'description', 'quantity', 'unit', 'price', 'vatRate']),
   run: async (args, { services }) => {

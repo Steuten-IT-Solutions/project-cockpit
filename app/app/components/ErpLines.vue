@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { parseAmount } from '#shared/lib/costs'
 import { euro, type Line, lineFromForm, type LineForm, lineNet, parsePercent, parseQuantity, priceText, today, totals, UNITS, VAT_RATES } from '#shared/lib/erp'
-import { effectivePrice, priceFor } from '#shared/lib/prices'
+import { effectivePrice, PRICE_HINTS, priceFor } from '#shared/lib/prices'
 import type { CatalogItem } from '#shared/types/erp'
 
 // The positions of an invoice, quote, order or recurring invoice. The totals are
@@ -28,8 +28,7 @@ function priceOf(item: CatalogItem) {
 }
 const catalogItems = computed(() => props.catalog.map((c) => {
   const price = priceOf(c)
-  const hint = { customer: ' (Kundenpreis)', category: ' (Kategoriepreis)', list: ' (Preisliste)', article: '' }[price.source]
-  return { value: c.id, label: `${c.name} · ${euro(price.unitPriceCents)}${hint}` }
+  return { value: c.id, label: `${c.name} · ${euro(price.unitPriceCents)}${PRICE_HINTS[price.source]}` }
 }))
 const pick = ref<number | undefined>(undefined)
 
