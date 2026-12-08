@@ -1,5 +1,6 @@
 import { type Line, lineNet, openAmount, addDays, INVOICE_STATES, ORDER_STATES, QUOTE_STATES, SUBSCRIPTION_INTERVALS, UNITS } from '#shared/lib/erp'
 import { customerFigures, groupBy } from '#shared/lib/masterData'
+import { effectivePrice, priceState } from '#shared/lib/prices'
 import type { Choice, InvoiceSummary } from '#shared/types/erp'
 import { InvoiceRepository } from '../erp/invoices'
 import { erpOverview, type ErpReader, searchRecords } from '../erp/overview'
@@ -230,19 +231,38 @@ export const getCustomer: SalesTool = {
 export const listArticles: SalesTool = {
   name: 'list_articles',
   title: 'Artikel auflisten',
-  description: 'Die Artikel (Leistungen und Produkte) mit Einheit, Preis, Umsatzsteuersatz und Abrechnungsrhythmus. Standardmäßig ohne archivierte.',
+  description: 'Die Artikel (Leistungen und Produkte) mit Einheit, Preis, Umsatzsteuersatz, Abrechnungsrhythmus und Preisliste (abweichende Preise für alle oder einen Kunden, optional mit Start- und Enddatum). '
+    + 'Mit customerId und/oder date steht in effectivePriceCents der Preis, den das ERP für diesen Kunden an diesem Tag vorschlägt. Standardmäßig ohne archivierte.',
   area: 'sales',
   inputSchema: objectSchema({
     query: { type: 'string', description: 'Text in Name oder Beschreibung.' },
     includeArchived: { type: 'boolean', description: 'Auch archivierte Artikel.' },
+    customerId: { type: 'integer', minimum: 1, description: 'Optional: Kunde (id aus list_customers), für dessen Preis.' },
+    date: dateSchema('Optional: Tag, für den der Preis gelten soll (Standard: heute).'),
     ...PAGING,
   }),
   run: async (args, { services }) => {
     const query = args.string('query')
     const archived = args.boolean('includeArchived') === true
-    const found = (await services.master.catalog()).filter(a => (archived || !a.archived) && matchesText([a.name, a.description], query))
+    const customerId = args.int('customerId', { min: 1 })
+    const day = args.date('date') ?? services.today()
+    const found = (await services.master.catalogWithPrices()).filter(a => (archived || !a.archived) && matchesText([a.name, a.description], query))
     const { items, ...paging } = page(found, args)
-    return withEuro({ ...paging, articles: items.map(a => ({ ...a, unitLabel: UNITS[a.unit] ?? a.unit, intervalLabel: a.intervalMonths === null ? null : SUBSCRIPTION_INTERVALS[a.intervalMonths] ?? null })) })
+    return withEuro({
+      ...paging,
+      priceDate: day,
+      articles: items.map((a) => {
+        const effective = effectivePrice(a, a.prices ?? [], customerId, day)
+        return {
+          ...a,
+          unitLabel: UNITS[a.unit] ?? a.unit,
+          intervalLabel: a.intervalMonths === null ? null : SUBSCRIPTION_INTERVALS[a.intervalMonths] ?? null,
+          effectivePriceCents: effective.unitPriceCents,
+          effectivePriceSource: effective.source,
+          prices: (a.prices ?? []).map(p => ({ ...p, state: priceState(p, day) })),
+        }
+      }),
+    })
   },
 }
 

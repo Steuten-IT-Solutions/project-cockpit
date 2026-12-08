@@ -49,7 +49,7 @@ const showArchived = computed({ get: () => state.archived === '1', set: (v: bool
             </template>
             <template #aside>
               <strong class="tabular-nums">{{ euro(c.unitPriceCents) }}</strong>
-              <span class="text-xs text-muted">je {{ UNITS[c.unit] }}<template v-if="!data.smallBusiness"> · {{ c.vatRate }} %</template></span>
+              <span class="text-xs text-muted">je {{ UNITS[c.unit] }}<template v-if="!data.smallBusiness"> · {{ c.vatRate }} %</template><template v-if="c.prices?.length"> · {{ c.prices.length === 1 ? '1 Sonderpreis' : `${c.prices.length} Sonderpreise` }}</template></span>
             </template>
           </RecordRow>
         </li>

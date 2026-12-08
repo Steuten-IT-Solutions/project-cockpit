@@ -13,14 +13,19 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 export const SCOPE_READ = 'erp:read'
 /** Also create drafts (invoices, quotes, orders, time entries, customers). Only if the user ticks it on the consent page. */
 export const SCOPE_DRAFT = 'erp:draft'
-export const SCOPES = [SCOPE_READ, SCOPE_DRAFT] as const
+/**
+ * Also create and change articles and their price lists. A box of its own on the consent page,
+ * because unlike drafts it changes existing records; connections made before it existed lack it.
+ */
+export const SCOPE_CATALOG = 'erp:catalog'
+export const SCOPES = [SCOPE_READ, SCOPE_DRAFT, SCOPE_CATALOG] as const
 
 /**
  * The scope a connection gets. The user decides on the consent page, whatever the program
- * asked for: drafts only when ticked there.
+ * asked for: drafts and articles only when ticked there.
  */
-export function grantedScope(drafts: boolean): string {
-  return drafts ? `${SCOPE_READ} ${SCOPE_DRAFT}` : SCOPE_READ
+export function grantedScope(drafts: boolean, catalog = false): string {
+  return [SCOPE_READ, ...(drafts ? [SCOPE_DRAFT] : []), ...(catalog ? [SCOPE_CATALOG] : [])].join(' ')
 }
 
 /** Whether a granted scope (space separated) contains a scope. */

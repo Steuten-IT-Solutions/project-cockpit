@@ -71,6 +71,21 @@ export interface CatalogItem {
   /** Billing rhythm in months for recurring invoices (e.g. 12 for "Wartung jährlich"); null = none. */
   intervalMonths: number | null
   archived: boolean
+  /** The article's price list (migration 0042); only where a page needs it. */
+  prices?: CatalogPrice[]
+}
+
+/** A price-list entry of an article: for every customer (customerId null) or one, optionally limited in time. */
+export interface CatalogPrice {
+  id: number
+  catalogItemId: number
+  customerId: number | null
+  customerName: string | null
+  unitPriceCents: number
+  /** First and last day it applies (YYYY-MM-DD, inclusive); null = open. */
+  validFrom: string | null
+  validUntil: string | null
+  note: string | null
 }
 
 /** open: not yet due; overdue: due date passed; partial counts as open or overdue. */

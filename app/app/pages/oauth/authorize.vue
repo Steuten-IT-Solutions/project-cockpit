@@ -21,6 +21,8 @@ const error = ref<string | null>(null)
 const busy = ref(false)
 // Off by default: reading is enough for questions; drafts only when the user wants them.
 const drafts = ref(false)
+// Also off by default: unlike drafts, this changes existing articles and price lists.
+const catalog = ref(false)
 
 watch(data, async (check) => {
   if (check?.redirect !== undefined) await navigateTo(check.redirect, { external: true })
@@ -32,7 +34,7 @@ async function answer(allow: boolean) {
   error.value = null
   try {
     const query = new URLSearchParams(Object.entries(route.query).map(([k, v]) => [k, String(v ?? '')])).toString()
-    const result = await cockpitPost<{ redirect: string }>('/api/oauth/consent', { query, allow, drafts: allow && drafts.value })
+    const result = await cockpitPost<{ redirect: string }>('/api/oauth/consent', { query, allow, drafts: allow && drafts.value, catalog: allow && catalog.value })
     await navigateTo(result.redirect, { external: true })
   }
   catch (e) {
@@ -63,8 +65,13 @@ async function answer(allow: boolean) {
           label="Auch Entwürfe anlegen"
           description="Rechnungs-, Angebots- und Auftragsentwürfe, Zeiten und Kunden. Fertigstellen, versenden, stornieren und Zahlungen buchen geht weiterhin nur hier im Cockpit."
         />
+        <UCheckbox
+          v-model="catalog"
+          label="Auch Artikel und Preislisten pflegen"
+          description="Artikel anlegen, ändern und archivieren, Preise in Preislisten eintragen, ändern und löschen. Bestehende Rechnungen und Angebote behalten ihre Preise."
+        />
         <p class="text-sm text-muted">
-          {{ drafts ? 'Bestehende Daten ändern oder löschen kann das Programm nicht.' : 'Ändern kann das Programm nichts.' }}
+          {{ catalog ? 'Andere bestehende Daten ändern oder löschen kann das Programm nicht.' : drafts ? 'Bestehende Daten ändern oder löschen kann das Programm nicht.' : 'Ändern kann das Programm nichts.' }}
           Nach dem Erlauben geht es zurück zu {{ data.client.redirectHost }}.
           Die Verbindung kannst du jederzeit unter „Mehr“ → „Verbundene Apps“ trennen.
         </p>

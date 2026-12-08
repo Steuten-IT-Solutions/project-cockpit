@@ -1,5 +1,6 @@
-import { CUSTOMER_KINDS, type Line, totals, UNITS, VAT_RATES } from '#shared/lib/erp'
+import { CUSTOMER_KINDS, type Line, priceText, SUBSCRIPTION_INTERVALS, totals, UNITS, VAT_RATES } from '#shared/lib/erp'
 import { LANGUAGES } from '#shared/lib/language'
+import { catalogFromBody, priceFromBody } from '../erp/forms'
 import { customerInput, draftInput, salesInput, timeInput } from '../erp/input'
 import { InvoiceRepository } from '../erp/invoices'
 import type { ErpReader } from '../erp/overview'
@@ -8,11 +9,13 @@ import { TimeRepository } from '../erp/timeEntries'
 import { dateSchema, withEuro } from './shape'
 import { objectSchema, type ToolDef, ToolInputError } from './tools'
 
-// The tools that write, all of them on the sales side (role Verkauf). They only create things
-// that are still open to change in the browser: drafts of invoices, quotes and orders, time
-// entries and customers. Finalizing, sending, cancelling and payments stay in the browser on
-// purpose, so nothing reaches a customer or the books without the user looking at it.
-// The input goes through the same checks as the ERP's forms (server/lib/erp/input.ts).
+// The tools that write, all of them on the sales side (role Verkauf). They only create or change
+// things that are still open to change in the browser: drafts of invoices, quotes and orders,
+// time entries, customers, and the articles with their price lists (which only propose prices;
+// documents keep the price they were written with). Finalizing, sending, cancelling and payments
+// stay in the browser on purpose, so nothing reaches a customer or the books without the user
+// looking at it. The input goes through the same checks as the ERP's forms (server/lib/erp/input.ts,
+// server/lib/erp/forms.ts).
 
 /** The ERP of the request; writing also needs the current time (UTC). */
 export interface ErpWriter extends ErpReader {
@@ -185,4 +188,140 @@ const createCustomer: DraftTool = {
   },
 }
 
-export const DRAFT_TOOLS: DraftTool[] = [createInvoiceDraft, createSalesDraft, addTimeEntry, createCustomer]
+const ARTICLE_FIELDS = {
+  name: { type: 'string', maxLength: 150, description: 'Bezeichnung, wie sie auf Rechnungen steht.' },
+  description: { type: 'string', maxLength: 500, description: 'Optionale Beschreibung (leerer Text entfernt sie).' },
+  unit: UNIT,
+  price: { type: 'number', minimum: 0, description: 'Preis je Einheit in Euro (netto; als Kleinunternehmer ist das der Endpreis), höchstens zwei Nachkommastellen.' },
+  vatRate: VAT,
+  intervalMonths: { type: 'integer', enum: [0, ...Object.keys(SUBSCRIPTION_INTERVALS).map(Number)], description: `Abrechnungsrhythmus für wiederkehrende Rechnungen in Monaten (${Object.entries(SUBSCRIPTION_INTERVALS).map(([k, v]) => `${k} = ${v}`).join(', ')}), 0 = keiner.` },
+}
+
+/** The article as the form check expects it; missing fields keep the current values. */
+function articleBody(args: Record<string, unknown>, current?: { name: string, description: string | null, unit: string, unitPriceCents: number, vatRate: number, intervalMonths: number | null }) {
+  const pick = <T>(key: string, fallback: T) => (args[key] === undefined ? fallback : args[key])
+  return {
+    name: pick('name', current?.name),
+    description: pick('description', current?.description ?? ''),
+    unit: pick('unit', current?.unit ?? 'HUR'),
+    price: args.price === undefined ? (current ? priceText(current.unitPriceCents) : undefined) : germanNumber(args.price),
+    vatRate: pick('vatRate', current?.vatRate ?? 0),
+    intervalMonths: pick('intervalMonths', current?.intervalMonths ?? 0),
+  }
+}
+
+const createArticle: DraftTool = {
+  name: 'create_article',
+  title: 'Artikel anlegen',
+  description: 'Legt einen neuen Artikel (Leistung oder Produkt) an. Vorher mit list_articles prüfen, ob es ihn schon gibt.',
+  area: 'sales',
+  writes: true,
+  catalog: true,
+  inputSchema: objectSchema(ARTICLE_FIELDS, ['name', 'unit', 'price', 'vatRate']),
+  run: async (args, { services }) => {
+    const settings = await services.master.settings()
+    const item = checked(catalogFromBody(articleBody(args.all()), settings?.smallBusiness ?? true))
+    const id = await services.master.addCatalogItem(item, services.now())
+    return created('article', id, '/erp/article', withEuro({ name: item.name, unitPriceCents: item.unitPriceCents }))
+  },
+}
+
+const updateArticle: DraftTool = {
+  name: 'update_article',
+  title: 'Artikel ändern',
+  description: 'Ändert einen Artikel; nur die angegebenen Felder ändern sich. Bestehende Rechnungen, Angebote und wiederkehrende Rechnungen behalten ihre Positionen. '
+    + 'archived true archiviert ihn (er wird nicht mehr zur Auswahl angeboten), false holt ihn zurück.',
+  area: 'sales',
+  writes: true,
+  catalog: true,
+  inputSchema: objectSchema({
+    articleId: { ...ID, description: 'Artikel (id aus list_articles).' },
+    ...ARTICLE_FIELDS,
+    archived: { type: 'boolean', description: 'Optional: archivieren (true) oder wieder aktivieren (false).' },
+  }, ['articleId']),
+  run: async (args, { services }) => {
+    const id = args.id('articleId')
+    const current = await services.master.catalogItem(id)
+    if (current === null) throw new ToolInputError('Diesen Artikel gibt es nicht.')
+    const settings = await services.master.settings()
+    const item = checked(catalogFromBody(articleBody(args.all(), current), settings?.smallBusiness ?? true))
+    await services.master.updateCatalogItem(id, item)
+    const archived = args.boolean('archived')
+    if (archived !== null) await services.master.archiveCatalogItem(id, archived, services.now())
+    return { updated: 'article', id, ...withEuro({ name: item.name, unitPriceCents: item.unitPriceCents }), archived: archived ?? current.archived, page: `/erp/article?id=${id}`, message: 'Artikel gespeichert.' }
+  },
+}
+
+const PRICE_FIELDS = {
+  articleId: { ...ID, description: 'Artikel (id aus list_articles).' },
+  customerId: { type: ['integer', 'null'], minimum: 1, description: 'Optional: nur für diesen Kunden (id aus list_customers); leer oder null = für alle Kunden.' },
+  price: { type: 'number', minimum: 0, description: 'Preis je Einheit in Euro (netto; als Kleinunternehmer ist das der Endpreis).' },
+  validFrom: { ...dateSchema('Optional: gilt ab diesem Tag (einschließlich).'), type: ['string', 'null'] },
+  validUntil: { ...dateSchema('Optional: Enddatum, gilt bis einschließlich diesem Tag.'), type: ['string', 'null'] },
+  note: { type: 'string', maxLength: 255, description: 'Optionale Notiz, nur intern.' },
+}
+
+async function customerIds(services: ErpWriter): Promise<number[]> {
+  return (await services.master.customers()).map(c => c.id)
+}
+
+const addArticlePrice: DraftTool = {
+  name: 'add_article_price',
+  title: 'Preis in Preisliste eintragen',
+  description: 'Trägt in die Preisliste eines Artikels einen abweichenden Preis ein, für alle Kunden oder einen Kunden, optional mit Start- und Enddatum. '
+    + 'Beim Übernehmen des Artikels in Rechnungen, Angebote, Aufträge und wiederkehrende Rechnungen schlägt das ERP dann diesen Preis vor (Kundenpreis vor Preis für alle).',
+  area: 'sales',
+  writes: true,
+  catalog: true,
+  inputSchema: objectSchema(PRICE_FIELDS, ['articleId', 'price']),
+  run: async (args, { services }) => {
+    const articleId = args.id('articleId')
+    if (await services.master.catalogItem(articleId) === null) throw new ToolInputError('Diesen Artikel gibt es nicht.')
+    const body = args.all()
+    const price = checked(priceFromBody({ ...body, price: germanNumber(body.price) }, await customerIds(services)))
+    const id = await services.master.addPrice(articleId, price, services.now())
+    return { created: 'article_price', id, articleId, ...withEuro({ unitPriceCents: price.unitPriceCents }), page: `/erp/article?id=${articleId}`, message: 'Preis gespeichert.' }
+  },
+}
+
+const updateArticlePrice: DraftTool = {
+  name: 'update_article_price',
+  title: 'Preis in Preisliste ändern',
+  description: 'Ändert einen Eintrag der Preisliste (id aus list_articles, prices[].id); nur die angegebenen Felder ändern sich, null leert ein optionales Feld.',
+  area: 'sales',
+  writes: true,
+  catalog: true,
+  inputSchema: objectSchema({ priceId: { ...ID, description: 'Eintrag der Preisliste.' }, ...PRICE_FIELDS }, ['articleId', 'priceId']),
+  run: async (args, { services }) => {
+    const articleId = args.id('articleId')
+    const priceId = args.id('priceId')
+    const current = (await services.master.prices(articleId)).find(p => p.id === priceId)
+    if (current === undefined) throw new ToolInputError('Diesen Eintrag gibt es in der Preisliste des Artikels nicht.')
+    const body = args.all()
+    const pick = (key: string, fallback: unknown) => (body[key] === undefined ? fallback : body[key])
+    const price = checked(priceFromBody({
+      customerId: pick('customerId', current.customerId), price: body.price === undefined ? priceText(current.unitPriceCents) : germanNumber(body.price),
+      validFrom: pick('validFrom', current.validFrom), validUntil: pick('validUntil', current.validUntil), note: pick('note', current.note),
+    }, await customerIds(services)))
+    await services.master.updatePrice(articleId, priceId, price)
+    return { updated: 'article_price', id: priceId, articleId, ...withEuro({ unitPriceCents: price.unitPriceCents }), validFrom: price.validFrom, validUntil: price.validUntil, message: 'Preis gespeichert.' }
+  },
+}
+
+const deleteArticlePrice: DraftTool = {
+  name: 'delete_article_price',
+  title: 'Preis aus Preisliste löschen',
+  description: 'Löscht einen Eintrag der Preisliste. Bereits geschriebene Dokumente behalten ihre Preise. Um einen Preis nur auslaufen zu lassen, besser mit update_article_price ein Enddatum setzen.',
+  area: 'sales',
+  writes: true,
+  catalog: true,
+  inputSchema: objectSchema({ articleId: PRICE_FIELDS.articleId, priceId: { ...ID, description: 'Eintrag der Preisliste.' } }, ['articleId', 'priceId']),
+  run: async (args, { services }) => {
+    const articleId = args.id('articleId')
+    const priceId = args.id('priceId')
+    if (!await services.master.deletePrice(articleId, priceId)) throw new ToolInputError('Diesen Eintrag gibt es in der Preisliste des Artikels nicht.')
+    return { deleted: 'article_price', id: priceId, articleId, message: 'Preis gelöscht.' }
+  },
+}
+
+export const DRAFT_TOOLS: DraftTool[] = [createInvoiceDraft, createSalesDraft, addTimeEntry, createCustomer, createArticle, updateArticle, addArticlePrice, updateArticlePrice, deleteArticlePrice]

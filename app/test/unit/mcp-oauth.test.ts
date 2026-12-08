@@ -106,6 +106,8 @@ describe('scopes', () => {
   it('grants drafts only when ticked', () => {
     expect(grantedScope(false)).toBe('erp:read')
     expect(grantedScope(true)).toBe('erp:read erp:draft')
+    expect(grantedScope(false, true)).toBe('erp:read erp:catalog')
+    expect(grantedScope(true, true)).toBe('erp:read erp:draft erp:catalog')
     expect(hasScope('erp:read erp:draft', 'erp:draft')).toBe(true)
     expect(hasScope('erp:read', 'erp:draft')).toBe(false)
     expect(hasScope('erp:readx', 'erp:read')).toBe(false)

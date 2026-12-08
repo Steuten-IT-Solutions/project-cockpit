@@ -5,7 +5,9 @@ import type { ContentItem, ToolInfo, ToolOutcome } from './protocol'
 // and the role check. Each tool names the area of the ERP it reads (shared/lib/access.ts), so
 // a user with the role Verkauf gets only the sales tools, exactly like the pages in the browser.
 // Most tools only read. The few that write (writes: true) only create drafts, and only for a
-// connection the user allowed to do so on the consent page (scope erp:draft).
+// connection the user allowed to do so on the consent page (scope erp:draft). The article tools
+// (catalog: true) also change existing articles and price lists; they need a box of their own
+// on the consent page (scope erp:catalog).
 
 /** Who calls, and the services a tool may use (the ERP's repositories, given by the route). */
 export interface ToolContext<S> {
@@ -13,12 +15,16 @@ export interface ToolContext<S> {
   services: S
   /** Whether this connection may create drafts (scope erp:draft); missing means no. */
   drafts?: boolean
+  /** Whether this connection may change articles and price lists (scope erp:catalog); missing means no. */
+  catalog?: boolean
 }
 
 export interface ToolDef<S> extends ToolInfo {
   area: Area
   /** Creates something (always a draft or a new record, never a change of a finished document). */
   writes?: true
+  /** Creates or changes articles and price lists: needs scope erp:catalog instead of erp:draft. */
+  catalog?: true
   run: (args: Args, context: ToolContext<S>) => Promise<Record<string, unknown> | WithContent>
 }
 
@@ -30,22 +36,27 @@ export class WithContent {
 /** A wrong argument; the message goes back to Claude, so it can try again. */
 export class ToolInputError extends Error {}
 
-/** Whether a user with these roles may use the tool on a connection with or without drafts. */
-function usable<S>(tool: ToolDef<S>, roles: Role[], drafts: boolean): boolean {
-  return canAccess(roles, tool.area) && (tool.writes !== true || drafts)
+/** Whether a user with these roles may use the tool on a connection with or without drafts and articles. */
+function usable<S>(tool: ToolDef<S>, roles: Role[], drafts: boolean, catalog: boolean): boolean {
+  if (!canAccess(roles, tool.area)) return false
+  if (tool.catalog === true) return catalog
+  return tool.writes !== true || drafts
 }
 
 /**
  * The tools the roles and the connection open, as tools/list shows them. The annotations tell
  * Claude which tools only read; it then asks the user before a tool that writes.
  */
-export function toolList<S>(tools: ToolDef<S>[], roles: Role[], drafts = false): ToolInfo[] {
-  return tools.filter(t => usable(t, roles, drafts)).map(t => ({
+export function toolList<S>(tools: ToolDef<S>[], roles: Role[], drafts = false, catalog = false): ToolInfo[] {
+  return tools.filter(t => usable(t, roles, drafts, catalog)).map(t => ({
     name: t.name,
     title: t.title,
     description: t.description,
     inputSchema: t.inputSchema,
-    annotations: t.writes === true
+    annotations: t.catalog === true
+      // Changes or deletes existing articles and prices, so destructive: Claude asks first.
+      ? { title: t.title, readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
+      : t.writes === true
       // Creating twice makes two drafts, so not idempotent; nothing existing is changed, so not destructive.
       ? { title: t.title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
       : { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -58,7 +69,7 @@ export function toolList<S>(tools: ToolDef<S>[], roles: Role[], drafts = false):
  */
 export async function runTool<S>(tools: ToolDef<S>[], name: string, raw: Record<string, unknown>, context: ToolContext<S>): Promise<ToolOutcome> {
   const tool = tools.find(t => t.name === name)
-  if (tool === undefined || !usable(tool, context.user.roles, context.drafts === true)) return { ok: false, message: `Unbekanntes Tool: ${name}` }
+  if (tool === undefined || !usable(tool, context.user.roles, context.drafts === true, context.catalog === true)) return { ok: false, message: `Unbekanntes Tool: ${name}` }
   try {
     const result = await tool.run(new Args(raw), context)
     return result instanceof WithContent ? { ok: true, data: result.data, content: result.content } : { ok: true, data: result }

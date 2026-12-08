@@ -2,6 +2,7 @@ import { parseAmount } from '#shared/lib/costs'
 import type { ProjectShare } from '#shared/types/erp'
 import { cleanText, CURRENCIES, CUSTOMER_KINDS, INCOMING_CATEGORIES, isEmail, isoDate, isValidIban, isVatId, MAIL_SENDERS, MAIL_TEXT_FIELDS, type MailSenderField, type MailTextField, parsePercent, parseQuantity, SUBSCRIPTION_INTERVALS, euroParts, UNITS, VAT_RATES } from '#shared/lib/erp'
 import { isLanguage, type Language } from '#shared/lib/language'
+import type { PriceInput } from '#shared/lib/prices'
 
 // Validation of the ERP's forms. Each function takes the request body and returns the
 // clean values or a German message for the user. Pure, unit tested.
@@ -79,6 +80,25 @@ export function catalogFromBody(body: Body, smallBusiness: boolean): CatalogInpu
   const intervalMonths = interval === undefined || interval === null || interval === '' || Number(interval) === 0 ? null : Number(interval)
   if (intervalMonths !== null && !(intervalMonths in SUBSCRIPTION_INTERVALS)) return 'Unbekannter Rhythmus.'
   return { name, description: cleanText(field(body, 'description'), 500, true), unit, unitPriceCents, vatRate, intervalMonths }
+}
+
+/** A price-list entry of an article (see shared/lib/prices.ts); customerIds are the known customers. */
+export function priceFromBody(body: Body, customerIds: number[]): PriceInput | string {
+  const customerId = idField(field(body, 'customerId'))
+  if (customerId === 'invalid' || (customerId !== null && !customerIds.includes(customerId))) return 'Unbekannter Kunde.'
+  const unitPriceCents = parseAmount(String(field(body, 'price') ?? ''))
+  if (unitPriceCents === null) return 'Der Preis muss ein Betrag wie 49,90 sein.'
+  const day = (key: string): string | null | 'invalid' => {
+    const value = field(body, key)
+    if (value === undefined || value === null || value === '') return null
+    return isoDate(value) ?? 'invalid'
+  }
+  const validFrom = day('validFrom')
+  if (validFrom === 'invalid') return 'Das Datum „gültig ab“ ist ungültig.'
+  const validUntil = day('validUntil')
+  if (validUntil === 'invalid') return 'Das Enddatum ist ungültig.'
+  if (validFrom !== null && validUntil !== null && validUntil < validFrom) return 'Das Enddatum liegt vor dem Startdatum.'
+  return { customerId, unitPriceCents, validFrom, validUntil, note: optional(body, 'note', 255) }
 }
 
 export interface SettingsInput extends Record<MailSenderField | MailTextField, string | null> {

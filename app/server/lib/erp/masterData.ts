@@ -1,4 +1,5 @@
-import type { CatalogItem, Choice, CompanySettings, Customer } from '#shared/types/erp'
+import type { PriceInput } from '#shared/lib/prices'
+import type { CatalogItem, CatalogPrice, Choice, CompanySettings, Customer } from '#shared/types/erp'
 import type { PartyDocument } from './engine'
 import type { CatalogInput, CustomerInput, SettingsInput } from './forms'
 import { exec, one, rows, type Sql } from './sql'
@@ -141,6 +142,37 @@ export class MasterData {
 
   async archiveCatalogItem(id: number, archived: boolean, now: string): Promise<boolean> {
     return (await exec(this.db, 'UPDATE catalog_items SET archived_at = ? WHERE id = ?', [archived ? now : null, id])).affectedRows > 0
+  }
+
+  /** Price-list entries, of one article or (without id) of all; oldest start first. */
+  async prices(catalogItemId?: number): Promise<CatalogPrice[]> {
+    return rows<CatalogPrice>(this.db, `SELECT p.id, p.catalog_item_id AS catalogItemId, p.customer_id AS customerId, c.name AS customerName,
+      p.unit_price_cents AS unitPriceCents, p.valid_from AS validFrom, p.valid_until AS validUntil, p.note
+      FROM catalog_prices p LEFT JOIN customers c ON c.id = p.customer_id
+      ${catalogItemId === undefined ? '' : 'WHERE p.catalog_item_id = ?'}
+      ORDER BY p.catalog_item_id, p.customer_id IS NOT NULL, c.name, p.valid_from, p.id`, catalogItemId === undefined ? [] : [catalogItemId])
+  }
+
+  /** The catalog with each article's price list (for the forms that propose prices). */
+  async catalogWithPrices(includeArchived = true): Promise<CatalogItem[]> {
+    const [items, prices] = await Promise.all([this.catalog(includeArchived), this.prices()])
+    return items.map(item => ({ ...item, prices: prices.filter(p => p.catalogItemId === item.id) }))
+  }
+
+  async addPrice(catalogItemId: number, p: PriceInput, now: string): Promise<number> {
+    return (await exec(this.db, `INSERT INTO catalog_prices (catalog_item_id, customer_id, unit_price_cents, valid_from, valid_until, note, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`, [catalogItemId, p.customerId, p.unitPriceCents, p.validFrom, p.validUntil, p.note, now])).insertId
+  }
+
+  /** false if the entry does not belong to this article (any more). */
+  async updatePrice(catalogItemId: number, id: number, p: PriceInput): Promise<boolean> {
+    return (await exec(this.db, `UPDATE catalog_prices SET customer_id = ?, unit_price_cents = ?, valid_from = ?, valid_until = ?, note = ?
+      WHERE id = ? AND catalog_item_id = ?`, [p.customerId, p.unitPriceCents, p.validFrom, p.validUntil, p.note, id, catalogItemId])).affectedRows > 0
+  }
+
+  /** Entries only propose prices, documents keep their own, so deleting one changes no document. */
+  async deletePrice(catalogItemId: number, id: number): Promise<boolean> {
+    return (await exec(this.db, 'DELETE FROM catalog_prices WHERE id = ? AND catalog_item_id = ?', [id, catalogItemId])).affectedRows > 0
   }
 
   async projects(): Promise<Choice[]> {

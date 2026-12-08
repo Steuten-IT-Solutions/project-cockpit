@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { parseAmount } from '#shared/lib/costs'
-import { euro, type Line, lineFromForm, type LineForm, lineNet, parsePercent, parseQuantity, priceText, totals, UNITS, VAT_RATES } from '#shared/lib/erp'
+import { euro, type Line, lineFromForm, type LineForm, lineNet, parsePercent, parseQuantity, priceText, today, totals, UNITS, VAT_RATES } from '#shared/lib/erp'
+import { effectivePrice } from '#shared/lib/prices'
 import type { CatalogItem } from '#shared/types/erp'
 
 // The positions of an invoice, quote, order or recurring invoice. The totals are
@@ -9,19 +10,30 @@ import type { CatalogItem } from '#shared/types/erp'
 const lines = defineModel<LineForm[]>({ required: true })
 // periods: show the service period of each line (invoices only; quotes, orders and recurring
 // invoices do not store one, the recurring invoice sets it when it creates the draft).
-const props = defineProps<{ catalog: CatalogItem[], smallBusiness: boolean, periods?: boolean }>()
+// customerId and day choose the article's price from its price list (shared/lib/prices.ts):
+// the customer of the document (empty: none yet) and its date (empty: today).
+const props = defineProps<{ catalog: CatalogItem[], smallBusiness: boolean, periods?: boolean, customerId?: number | string | null, day?: string | null }>()
 // The recurring invoice takes the article's rhythm from this.
 const emit = defineEmits<{ picked: [item: CatalogItem] }>()
 
 const unitItems = Object.entries(UNITS).map(([value, label]) => ({ value, label }))
 const vatItems = computed(() => (props.smallBusiness ? [0] : [...VAT_RATES]).map(rate => ({ value: rate, label: `${rate} %` })))
-const catalogItems = computed(() => props.catalog.map(c => ({ value: c.id, label: `${c.name} · ${euro(c.unitPriceCents)}` })))
+function priceOf(item: CatalogItem) {
+  const id = Number(props.customerId)
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(props.day ?? '') ? props.day! : today('Europe/Berlin')
+  return effectivePrice(item, item.prices ?? [], Number.isInteger(id) && id > 0 ? id : null, date)
+}
+const catalogItems = computed(() => props.catalog.map((c) => {
+  const price = priceOf(c)
+  const hint = price.source === 'customer' ? ' (Kundenpreis)' : price.source === 'list' ? ' (Preisliste)' : ''
+  return { value: c.id, label: `${c.name} · ${euro(price.unitPriceCents)}${hint}` }
+}))
 const pick = ref<number | undefined>(undefined)
 
 function add(item?: CatalogItem) {
   const vat = props.smallBusiness ? 0 : (item?.vatRate ?? 19)
   lines.value.push(item
-    ? { name: item.name, description: item.description ?? '', quantity: '1', unit: item.unit, price: priceText(item.unitPriceCents), vatRate: vat, discount: '' }
+    ? { name: item.name, description: item.description ?? '', quantity: '1', unit: item.unit, price: priceText(priceOf(item).unitPriceCents), vatRate: vat, discount: '' }
     : { name: '', description: '', quantity: '1', unit: 'HUR', price: '', vatRate: vat, discount: '' })
 }
 
