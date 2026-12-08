@@ -3,6 +3,7 @@ import { CUSTOMER_KINDS, day, euro, INVOICE_STATES, ORDER_STATES, QUOTE_STATES, 
 import { LANGUAGES } from '#shared/lib/language'
 import type { PartnerFigures } from '#shared/lib/masterData'
 import { conditionsText } from '#shared/lib/paymentTerms'
+import { SALUTATIONS } from '#shared/lib/personName'
 import type { Choice, Customer, CustomerCategory, InvoiceSummary, PaymentTerm, SalesDocument, Subscription } from '#shared/types/erp'
 
 // One customer: its master data (editable), key figures, and everything that refers to it.
@@ -32,11 +33,12 @@ useHead({ title: computed(() => `${customer.value?.name ?? 'Neuer Kunde'} · Coc
 const { busy, run } = useAction()
 
 const NONE = 'none'
-const form = reactive({ kind: 'business', name: '', contactName: '', street: '', postcode: '', city: '', country: 'DE', language: 'de', email: '', vatId: '', projectId: NONE, note: '', paymentTermId: NONE, categoryId: NONE })
+const form = reactive({ kind: 'business', name: '', salutation: NONE, firstName: '', lastName: '', contactSalutation: NONE, contactFirstName: '', contactLastName: '', street: '', postcode: '', city: '', country: 'DE', language: 'de', email: '', vatId: '', projectId: NONE, note: '', paymentTermId: NONE, categoryId: NONE })
 function fill() {
   const c = customer.value
   Object.assign(form, {
-    kind: c?.kind ?? 'business', name: c?.name ?? '', contactName: c?.contactName ?? '', street: c?.street ?? '', postcode: c?.postcode ?? '', city: c?.city ?? '',
+    kind: c?.kind ?? 'business', name: c?.kind === 'private' ? '' : c?.name ?? '', salutation: c?.salutation ?? NONE, firstName: c?.firstName ?? '', lastName: c?.lastName ?? '',
+    contactSalutation: c?.contactSalutation ?? NONE, contactFirstName: c?.contactFirstName ?? '', contactLastName: c?.contactLastName ?? '', street: c?.street ?? '', postcode: c?.postcode ?? '', city: c?.city ?? '',
     country: c?.country ?? 'DE', language: c?.language ?? 'de', email: c?.email ?? '', vatId: c?.vatId ?? '',
     projectId: c?.projectId != null ? String(c.projectId) : NONE, note: c?.note ?? '',
     paymentTermId: c?.paymentTermId != null ? String(c.paymentTermId) : NONE,
@@ -46,6 +48,8 @@ function fill() {
 fill()
 watch(customer, fill)
 
+// Anrede: NONE = none given (e-mails then greet with the name, or "Sehr geehrte Damen und Herren").
+const salutationItems = [{ value: NONE, label: '– keine –' }, ...Object.entries(SALUTATIONS).map(([value, label]) => ({ value, label }))]
 const kindItems = Object.entries(CUSTOMER_KINDS).map(([value, label]) => ({ value, label }))
 const languageItems = Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }))
 const projectItems = computed(() => [{ value: NONE, label: '– keins –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
@@ -69,7 +73,8 @@ async function save() {
   formError.value = null
   busy.value = 'save'
   try {
-    const body = { ...form, projectId: form.projectId === NONE ? '' : form.projectId, paymentTermId: form.paymentTermId === NONE ? '' : form.paymentTermId,
+    const body = { ...form, salutation: form.salutation === NONE ? '' : form.salutation, contactSalutation: form.contactSalutation === NONE ? '' : form.contactSalutation,
+      projectId: form.projectId === NONE ? '' : form.projectId, paymentTermId: form.paymentTermId === NONE ? '' : form.paymentTermId,
       categoryId: form.categoryId === NONE ? '' : form.categoryId }
     if (isNew.value) {
       const result = await cockpitSend<{ id: number, message: string }>('POST', '/api/erp/customers', body)
@@ -140,12 +145,39 @@ const salesLabel = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QU
           <UFormField label="Art">
             <USelect v-model="form.kind" :items="kindItems" class="w-full" />
           </UFormField>
-          <UFormField :label="form.kind === 'business' ? 'Firma' : 'Name'" required>
-            <UInput v-model="form.name" :maxlength="100" class="w-full" />
-          </UFormField>
-          <UFormField v-if="form.kind === 'business'" label="Ansprechpartner" hint="optional">
-            <UInput v-model="form.contactName" :maxlength="100" class="w-full" />
-          </UFormField>
+          <template v-if="form.kind === 'business'">
+            <UFormField label="Firma" required>
+              <UInput v-model="form.name" :maxlength="100" class="w-full" />
+            </UFormField>
+            <!-- The contact person: printed in the address block and greeted in e-mails ({anrede}). -->
+            <fieldset class="space-y-3">
+              <legend class="mb-1 text-sm font-medium text-default">
+                Ansprechpartner <span class="font-normal text-muted">(optional)</span>
+              </legend>
+              <div class="grid gap-3 sm:grid-cols-[8rem_1fr_1fr]">
+                <UFormField label="Anrede">
+                  <USelect v-model="form.contactSalutation" :items="salutationItems" class="w-full" />
+                </UFormField>
+                <UFormField label="Vorname">
+                  <UInput v-model="form.contactFirstName" :maxlength="100" autocomplete="off" class="w-full" />
+                </UFormField>
+                <UFormField label="Nachname">
+                  <UInput v-model="form.contactLastName" :maxlength="100" autocomplete="off" class="w-full" />
+                </UFormField>
+              </div>
+            </fieldset>
+          </template>
+          <div v-else class="grid gap-3 sm:grid-cols-[8rem_1fr_1fr]">
+            <UFormField label="Anrede">
+              <USelect v-model="form.salutation" :items="salutationItems" class="w-full" />
+            </UFormField>
+            <UFormField label="Vorname">
+              <UInput v-model="form.firstName" :maxlength="100" autocomplete="off" class="w-full" />
+            </UFormField>
+            <UFormField label="Nachname" required>
+              <UInput v-model="form.lastName" :maxlength="100" autocomplete="off" class="w-full" />
+            </UFormField>
+          </div>
           <UFormField label="Straße und Hausnummer" required>
             <UInput v-model="form.street" :maxlength="100" class="w-full" />
           </UFormField>

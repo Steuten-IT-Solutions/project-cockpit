@@ -18,7 +18,8 @@ const SETTINGS_COLUMNS = `name, contact_name AS contactName, street, postcode, c
   mail_text_quote_en AS mailTextQuoteEn, mail_text_order_en AS mailTextOrderEn, exemption_reason_en AS exemptionReasonEn,
   logo IS NOT NULL AS hasLogo`
 
-const CUSTOMER_COLUMNS = `id, kind, name, contact_name AS contactName, street, postcode, city, country, language, email,
+const CUSTOMER_COLUMNS = `id, kind, name, salutation, first_name AS firstName, last_name AS lastName, contact_name AS contactName,
+  contact_salutation AS contactSalutation, contact_first_name AS contactFirstName, contact_last_name AS contactLastName, street, postcode, city, country, language, email,
   vat_id AS vatId, project_id AS projectId, note, payment_term_id AS paymentTermId, category_id AS categoryId, archived_at IS NOT NULL AS archived`
 
 const TERM_COLUMNS = `id, name, days AS paymentDays, skonto_bp AS skontoBp, skonto_days AS skontoDays, is_default AS isDefault, archived_at IS NOT NULL AS archived`
@@ -89,7 +90,7 @@ export class MasterData {
   }
 
   async customers(includeArchived = true): Promise<Customer[]> {
-    const list = await rows<Customer>(this.db, `SELECT ${CUSTOMER_COLUMNS} FROM customers ${includeArchived ? '' : 'WHERE archived_at IS NULL'} ORDER BY name, id`)
+    const list = await rows<Customer>(this.db, `SELECT ${CUSTOMER_COLUMNS} FROM customers ${includeArchived ? '' : 'WHERE archived_at IS NULL'} ORDER BY COALESCE(last_name, name), first_name, id`)
     return list.map(c => ({ ...bool(c, 'archived'), language: languageOf(c.language) }))
   }
 
@@ -108,14 +109,20 @@ export class MasterData {
   }
 
   async addCustomer(c: CustomerInput, now: string): Promise<number> {
-    const result = await exec(this.db, `INSERT INTO customers (kind, name, contact_name, street, postcode, city, country, language, email, vat_id, project_id, note, payment_term_id, category_id, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [c.kind, c.name, c.contactName, c.street, c.postcode, c.city, c.country, c.language, c.email, c.vatId, c.projectId, c.note, c.paymentTermId, c.categoryId, now])
+    const result = await exec(this.db, `INSERT INTO customers (kind, name, salutation, first_name, last_name, contact_name, contact_salutation,
+      contact_first_name, contact_last_name, street, postcode, city, country, language, email, vat_id, project_id, note, payment_term_id, category_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [c.kind, c.name, c.salutation, c.firstName, c.lastName, c.contactName,
+      c.contactSalutation, c.contactFirstName, c.contactLastName, c.street, c.postcode, c.city, c.country, c.language, c.email, c.vatId, c.projectId,
+      c.note, c.paymentTermId, c.categoryId, now])
     return result.insertId
   }
 
   async updateCustomer(id: number, c: CustomerInput): Promise<void> {
-    await exec(this.db, `UPDATE customers SET kind = ?, name = ?, contact_name = ?, street = ?, postcode = ?, city = ?, country = ?, language = ?,
-      email = ?, vat_id = ?, project_id = ?, note = ?, payment_term_id = ?, category_id = ? WHERE id = ?`, [c.kind, c.name, c.contactName, c.street, c.postcode, c.city, c.country, c.language, c.email, c.vatId, c.projectId, c.note, c.paymentTermId, c.categoryId, id])
+    await exec(this.db, `UPDATE customers SET kind = ?, name = ?, salutation = ?, first_name = ?, last_name = ?, contact_name = ?,
+      contact_salutation = ?, contact_first_name = ?, contact_last_name = ?, street = ?, postcode = ?, city = ?, country = ?, language = ?,
+      email = ?, vat_id = ?, project_id = ?, note = ?, payment_term_id = ?, category_id = ? WHERE id = ?`, [c.kind, c.name, c.salutation, c.firstName,
+      c.lastName, c.contactName, c.contactSalutation, c.contactFirstName, c.contactLastName, c.street, c.postcode, c.city, c.country, c.language,
+      c.email, c.vatId, c.projectId, c.note, c.paymentTermId, c.categoryId, id])
   }
 
   /** Customers are archived, not deleted: invoices keep referring to them. */

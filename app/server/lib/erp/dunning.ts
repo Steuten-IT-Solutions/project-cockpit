@@ -1,5 +1,6 @@
 import { addDays, openAmount, REMINDER_DAYS, reminderText } from '#shared/lib/erp'
 import { DOCUMENT_NAMES, dateIn, languageOf, REMINDER_TITLES } from '#shared/lib/language'
+import type { PersonName } from '#shared/lib/personName'
 import type { CompanySettings, InvoiceDetail } from '#shared/types/erp'
 import { InvoiceError } from './invoices'
 
@@ -9,7 +10,8 @@ import { InvoiceError } from './invoices'
 
 export interface ReminderDraft { level: number, title: string, newDueDate: string, openCents: number, subject: string, text: string }
 
-export function nextReminder(invoice: InvoiceDetail, settings: CompanySettings | null, today: string): ReminderDraft {
+/** person: whom the text greets (the customer's addressee()); null = "Sehr geehrte Damen und Herren". */
+export function nextReminder(invoice: InvoiceDetail, settings: CompanySettings | null, today: string, person: PersonName | null = null): ReminderDraft {
   if (invoice.status !== 'final' || invoice.type !== '380') throw new InvoiceError('Nur festgeschriebene Rechnungen können angemahnt werden.')
   if (invoice.state === 'cancelled') throw new InvoiceError('Die Rechnung ist storniert.')
   if (invoice.state === 'paid') throw new InvoiceError('Die Rechnung ist bezahlt.')
@@ -26,7 +28,7 @@ export function nextReminder(invoice: InvoiceDetail, settings: CompanySettings |
   const language = languageOf(invoice.language)
   const text = reminderText({
     level, number: invoice.number!, issueDate: invoice.issueDate!, dueDate: invoice.dueDate!, openCents, newDueDate,
-    sellerName: settings.name, iban: settings.iban, contactName: settings.contactName,
+    sellerName: settings.name, iban: settings.iban, contactName: settings.contactName, person,
   }, language)
   const subject = `${REMINDER_TITLES[language][level]}: ${DOCUMENT_NAMES[language].invoice} ${invoice.number} – ${settings.name}`
   return { level, title, newDueDate, openCents, subject, text }

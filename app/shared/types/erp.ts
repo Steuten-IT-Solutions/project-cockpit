@@ -1,5 +1,6 @@
 import type { Line } from '../lib/erp'
 import type { Language } from '../lib/language'
+import type { Salutation } from '../lib/personName'
 
 // What the ERP's API answers (server/api/erp) and the pages show. Amounts in cents,
 // quantities in thousandths, dates 'YYYY-MM-DD', timestamps UTC 'YYYY-MM-DD HH:MM:SS'.
@@ -46,8 +47,17 @@ export interface CompanySettings {
 export interface Customer {
   id: number
   kind: string
+  /** Full name as printed: the company, or first and last name of a private customer. */
   name: string
+  /** Private customers only (null for companies). */
+  salutation: Salutation | null
+  firstName: string | null
+  lastName: string | null
+  /** Full name of a company's contact person, as printed; built from the three fields below. */
   contactName: string | null
+  contactSalutation: Salutation | null
+  contactFirstName: string | null
+  contactLastName: string | null
   street: string
   postcode: string
   city: string

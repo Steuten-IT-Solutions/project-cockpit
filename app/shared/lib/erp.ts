@@ -1,5 +1,6 @@
 import { parseAmount } from './costs'
 import { decimal } from './format'
+import { greeting, type PersonName } from './personName'
 import { dateIn, DEFAULT_MAIL_TEXTS, type DocumentKind, documentWord, type Language, moneyIn, ourDocumentIn, REMINDER_TITLES } from './language'
 
 // Rules of the ERP shared by the pages (live totals while typing) and the server (the
@@ -397,7 +398,7 @@ export const REMINDER_LEVELS: Record<number, string> = REMINDER_TITLES.de
 export const REMINDER_DAYS = 10
 
 /** Text of a reminder e-mail (formal "Sie" towards customers in German). */
-export function reminderText(r: { level: number, number: string, issueDate: string, dueDate: string, openCents: number, newDueDate: string, sellerName: string, iban: string, contactName: string | null }, language: Language = 'de'): string {
+export function reminderText(r: { level: number, number: string, issueDate: string, dueDate: string, openCents: number, newDueDate: string, sellerName: string, iban: string, contactName: string | null, person?: PersonName | null }, language: Language = 'de'): string {
   const d = (date: string) => dateIn(language, date)
   const signature = [r.contactName ?? r.sellerName, r.contactName !== null ? r.sellerName : '']
   if (language === 'en') {
@@ -405,7 +406,7 @@ export function reminderText(r: { level: number, number: string, issueDate: stri
       ? `This may have escaped your attention: our invoice ${r.number} of ${d(r.issueDate)} was due on ${d(r.dueDate)}, and we have not yet received your payment.`
       : `Despite our ${r.level === 2 ? 'payment reminder' : 'first reminder'}, we have not yet received payment of our invoice ${r.number} of ${d(r.issueDate)} (due on ${d(r.dueDate)}).`
     return [
-      'Dear Sir or Madam,',
+      greeting('en', r.person ?? null),
       '',
       opening,
       '',
@@ -424,7 +425,7 @@ export function reminderText(r: { level: number, number: string, issueDate: stri
     ? `sicher ist es Ihrer Aufmerksamkeit entgangen: Unsere Rechnung ${r.number} vom ${d(r.issueDate)} war am ${d(r.dueDate)} fällig, ein Zahlungseingang ist bei uns bisher nicht verzeichnet.`
     : `leider konnten wir zu unserer Rechnung ${r.number} vom ${d(r.issueDate)} (fällig am ${d(r.dueDate)}) trotz ${r.level === 2 ? 'unserer Zahlungserinnerung' : 'unserer Mahnung'} noch keinen Zahlungseingang feststellen.`
   return [
-    'Sehr geehrte Damen und Herren,',
+    greeting('de', r.person ?? null),
     '',
     opening,
     '',
@@ -443,17 +444,20 @@ export function reminderText(r: { level: number, number: string, issueDate: stri
 export const DEFAULT_MAIL_TEXT = DEFAULT_MAIL_TEXTS.de
 
 /**
- * Fills {unser_dokument}, {dokument}, {nummer}, {betrag}, {faellig} and {absender} into
- * the mail text, in the language of the document: "unsere Rechnung … 135,00 €" or
+ * Fills {anrede}, {unser_dokument}, {dokument}, {nummer}, {betrag}, {faellig} and {absender}
+ * into the mail text, in the language of the document: "unsere Rechnung … 135,00 €" or
  * "our invoice … €135.00". The placeholders keep their German names in both languages.
+ * {anrede} is the opening line for the customer's person (see greeting()), e.g.
+ * "Sehr geehrter Herr Müller," or "Sehr geehrte Damen und Herren,".
  */
-export function mailText(template: string | null, values: { kind: DocumentKind, language: Language, number: string, grossCents: number, dueDate: string | null, sender: string }): string {
+export function mailText(template: string | null, values: { kind: DocumentKind, language: Language, number: string, grossCents: number, dueDate: string | null, sender: string, person?: PersonName | null }): string {
   const l = values.language
   const map: Record<string, string> = {
+    anrede: greeting(l, values.person ?? null),
     unser_dokument: ourDocumentIn(l, values.kind), dokument: documentWord(l, values.kind), nummer: values.number, betrag: moneyIn(l, values.grossCents),
     faellig: dateIn(l, values.dueDate), absender: values.sender,
   }
-  return (template ?? DEFAULT_MAIL_TEXTS[l]).replace(/\{(unser_dokument|dokument|nummer|betrag|faellig|absender)\}/g, (_, key: string) => map[key]!)
+  return (template ?? DEFAULT_MAIL_TEXTS[l]).replace(/\{(anrede|unser_dokument|dokument|nummer|betrag|faellig|absender)\}/g, (_, key: string) => map[key]!)
 }
 
 /** Billing period of a recurring invoice: from the date to the day before the next one. */

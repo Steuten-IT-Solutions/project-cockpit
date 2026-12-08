@@ -1,5 +1,6 @@
 import { mailText, textFor } from '#shared/lib/erp'
 import { DOCUMENT_NAMES, mailSubject } from '#shared/lib/language'
+import { addressee } from '#shared/lib/personName'
 import { InvoiceRepository } from '../../../../lib/erp/invoices'
 import { recipient, sendDocument } from '../../../../lib/erp/sending'
 
@@ -17,13 +18,15 @@ export default defineEventHandler(async (event) => {
     const file = await repository.file(id, 'pdf')
     if (invoice.status !== 'final' || file === null) refuse('Bitte schreibe die Rechnung zuerst fest.')
     const to = recipient(body.to, invoice.customerEmail)
-    const settings = await erp.master.settings()
+    const [settings, customer] = await Promise.all([erp.master.settings(), erp.master.customer(invoice.customerId)])
     const document = invoice.type !== '381' ? 'invoice' : invoice.correction ? 'correction' : 'cancellation'
     // Sender and text are shared by cancellations and corrections.
     const kind = invoice.type === '381' ? 'cancellation' : 'invoice'
     // Text and subject in the language the invoice was issued in; the message below is the cockpit's (German).
     const language = invoice.language
-    const text = mailText(textFor(settings, kind, language), { kind: document, language, number: file.number, grossCents: invoice.grossCents, dueDate: invoice.dueDate, sender: settings?.contactName ?? settings?.name ?? '' })
+    const text = mailText(textFor(settings, kind, language), { kind: document, language, number: file.number, grossCents: invoice.grossCents, dueDate: invoice.dueDate, sender: settings?.contactName ?? settings?.name ?? '',
+      // {anrede}: greets the customer's person as stored now (the invoice itself keeps its frozen address).
+      person: customer === null ? null : addressee(customer) })
     await sendDocument(erp.mail, settings, kind, to, mailSubject(language, document, file.number, settings?.name ?? ''), text, [{ filename: `${file.number}.pdf`, contentType: 'application/pdf', content: file.content }])
     await repository.event(erp.pool, id, 'sent', to, erp.now())
     return { message: `${DOCUMENT_NAMES.de[document]} ${file.number} an ${to} gesendet.` }

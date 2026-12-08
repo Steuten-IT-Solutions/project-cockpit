@@ -252,6 +252,25 @@ describe('forms', () => {
     expect(customerFromBody({ ...body, language: 'fr' }, [])).toBe('Bitte wähle Deutsch oder Englisch als Sprache.')
   })
 
+  it('keeps first and last name of private customers and contact persons', () => {
+    const place = { street: 'Weg 1', postcode: '48143', city: 'Münster' }
+    // A private customer: the full name is built from first and last name; company fields stay empty.
+    expect(customerFromBody({ ...place, kind: 'private', name: 'alt', salutation: 'ms', firstName: ' Erika ', lastName: 'Mustermann', contactLastName: 'X' }, []))
+      .toMatchObject({ name: 'Erika Mustermann', salutation: 'ms', firstName: 'Erika', lastName: 'Mustermann', contactName: null, contactLastName: null })
+    expect(customerFromBody({ ...place, kind: 'private', firstName: 'Erika', lastName: '' }, [])).toBe('Bitte einen Nachnamen eingeben.')
+    expect(customerFromBody({ ...place, kind: 'private', salutation: 'dr', lastName: 'Mustermann' }, [])).toBe('Bitte wähle als Anrede Herr, Frau oder keine.')
+    // Older callers send only the full name: split at the last space.
+    expect(customerFromBody({ ...place, kind: 'private', name: 'Max von Müller' }, [])).toMatchObject({ name: 'Max von Müller', firstName: 'Max von', lastName: 'Müller', salutation: null })
+    // A company keeps its one name; the contact person has their own three fields.
+    const company = { ...place, kind: 'business', name: 'Kunde GmbH', firstName: 'X', lastName: 'Y' }
+    expect(customerFromBody({ ...company, contactSalutation: 'mr', contactFirstName: 'Markus', contactLastName: 'Reiners' }, []))
+      .toMatchObject({ name: 'Kunde GmbH', firstName: null, lastName: null, contactName: 'Markus Reiners', contactSalutation: 'mr', contactFirstName: 'Markus', contactLastName: 'Reiners' })
+    expect(customerFromBody({ ...company, contactName: 'Markus Reiners' }, [])).toMatchObject({ contactName: 'Markus Reiners', contactFirstName: 'Markus', contactLastName: 'Reiners' })
+    expect(customerFromBody({ ...company, contactFirstName: 'Markus', contactLastName: '' }, [])).toBe('Bitte auch den Nachnamen des Ansprechpartners eingeben.')
+    // A salutation without a contact person is not kept.
+    expect(customerFromBody({ ...company, contactSalutation: 'mr', contactFirstName: '', contactLastName: '' }, [])).toMatchObject({ contactName: null, contactSalutation: null })
+  })
+
   it('requires the mandatory invoice details of the company', () => {
     const body = { name: 'Steuten IT Solutions', street: 'Weg 1', postcode: '48143', city: 'Münster', vatId: 'DE463748776', iban: 'DE89 3704 0044 0532 0130 00', paymentDays: 14, smallBusiness: true }
     expect(settingsFromBody(body)).toMatchObject({ iban: 'DE89370400440532013000', smallBusiness: true })

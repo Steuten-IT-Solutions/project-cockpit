@@ -1,5 +1,6 @@
 import { CUSTOMER_KINDS, type Line, priceText, SUBSCRIPTION_INTERVALS, totals, UNITS, VAT_RATES } from '#shared/lib/erp'
 import { LANGUAGES } from '#shared/lib/language'
+import { SALUTATIONS } from '#shared/lib/personName'
 import { catalogFromBody, categoryFromBody, priceFromBody } from '../erp/forms'
 import { customerInput, draftInput, salesInput, timeInput } from '../erp/input'
 import { InvoiceRepository } from '../erp/invoices'
@@ -163,6 +164,9 @@ const addTimeEntry: DraftTool = {
   },
 }
 
+// Salutation of a person: mr = Herr, ms = Frau; leave out if unknown (e-mails then greet without one).
+const SALUTATION = { type: 'string', enum: Object.keys(SALUTATIONS), description: 'Privatperson: Anrede, mr = Herr, ms = Frau (optional, nicht raten).' }
+
 const createCustomer: DraftTool = {
   name: 'create_customer',
   title: 'Kunden anlegen',
@@ -171,8 +175,14 @@ const createCustomer: DraftTool = {
   writes: true,
   inputSchema: objectSchema({
     kind: { type: 'string', enum: Object.keys(CUSTOMER_KINDS), description: 'business = Unternehmen, private = Privatperson.' },
-    name: { type: 'string', maxLength: 100, description: 'Firmen- oder Personenname.' },
-    contactName: { type: 'string', maxLength: 100, description: 'Optional: Ansprechpartner.' },
+    name: { type: 'string', maxLength: 100, description: 'Firmenname (bei business Pflicht). Bei private statt firstName/lastName möglich: wird am letzten Leerzeichen in Vor- und Nachname geteilt.' },
+    salutation: SALUTATION,
+    firstName: { type: 'string', maxLength: 100, description: 'Privatperson: Vorname (optional).' },
+    lastName: { type: 'string', maxLength: 100, description: 'Privatperson: Nachname (Pflicht, wenn name fehlt).' },
+    contactSalutation: { ...SALUTATION, description: 'Unternehmen: Anrede des Ansprechpartners (optional).' },
+    contactFirstName: { type: 'string', maxLength: 100, description: 'Unternehmen: Vorname des Ansprechpartners (optional).' },
+    contactLastName: { type: 'string', maxLength: 100, description: 'Unternehmen: Nachname des Ansprechpartners.' },
+    contactName: { type: 'string', maxLength: 100, description: 'Unternehmen: Ansprechpartner als ganzer Name, statt contactFirstName/contactLastName; wird am letzten Leerzeichen geteilt.' },
     street: { type: 'string', maxLength: 100 },
     postcode: { type: 'string', maxLength: 10, description: 'In Deutschland fünf Ziffern.' },
     city: { type: 'string', maxLength: 100 },
@@ -183,7 +193,7 @@ const createCustomer: DraftTool = {
     projectId: { ...ID, description: 'Optional: Projekt (id aus list_projects).' },
     categoryId: { ...ID, description: 'Optional: Kundenkategorie (id aus list_customer_categories), z. B. Privat; für Preise je Kategorie.' },
     note: { type: 'string', maxLength: 255 },
-  }, ['kind', 'name', 'street', 'postcode', 'city']),
+  }, ['kind', 'street', 'postcode', 'city']),
   run: async (args, { services }) => {
     const customer = checked(await customerInput(services.master, args.all()))
     const id = await services.master.addCustomer(customer, services.now())

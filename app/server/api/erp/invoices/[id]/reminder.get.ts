@@ -1,3 +1,4 @@
+import { addressee } from '#shared/lib/personName'
 import { nextReminder } from '../../../../lib/erp/dunning'
 import { InvoiceRepository } from '../../../../lib/erp/invoices'
 
@@ -7,5 +8,8 @@ export default defineEventHandler(async (event) => {
   const erp = useErp(event)
   const invoice = await new InvoiceRepository(erp.pool).find(idParam(event), erp.today())
   if (invoice === null) throw createError({ statusCode: 404, statusMessage: 'Die Rechnung existiert nicht.' })
-  return erpAction(async () => ({ ...nextReminder(invoice, await erp.master.settings(), erp.today()), to: invoice.customerEmail }))
+  return erpAction(async () => {
+    const [settings, customer] = await Promise.all([erp.master.settings(), erp.master.customer(invoice.customerId)])
+    return { ...nextReminder(invoice, settings, erp.today(), customer === null ? null : addressee(customer)), to: invoice.customerEmail }
+  })
 })
