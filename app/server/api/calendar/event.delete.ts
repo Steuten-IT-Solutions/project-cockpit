@@ -11,9 +11,11 @@ export default defineEventHandler(async (event) => {
   if (series && detail.seriesId === null) refuse('Der Termin gehört zu keiner Serie.')
   try {
     await client.call('DELETE', `/users/${encodeURIComponent(mailbox)}/events/${encodeURIComponent(series ? detail.seriesId! : id)}`)
-    return { message: series ? 'Serie gelöscht.' : 'Termin gelöscht.' }
   }
   catch (e) {
     refuse(graphProblem(e))
   }
+  // The customer link goes with it (for one appointment of a series the series keeps its customer).
+  await useCalendarCustomers(event).remove(user.id, series ? detail.seriesId! : id)
+  return { message: series ? 'Serie gelöscht.' : 'Termin gelöscht.' }
 })

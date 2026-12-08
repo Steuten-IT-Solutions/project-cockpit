@@ -1,6 +1,8 @@
 import { type EventInput, EventInputError, parseEventInput, toGraph } from '../../lib/calendar/edit'
 import { setFeedExcluded } from '../../lib/calendar/feed'
 import { graphProblem } from '../../lib/graph/microsoft'
+import { linkId } from '../../lib/calendar/customers'
+import { utc } from '../../lib/time'
 
 // Changes one of the user's own appointments: PUT /api/calendar/event?id=…. Blockers and other
 // people's invitations are refused (see ownEditableEvent). The text is only replaced when the
@@ -17,6 +19,7 @@ export default defineEventHandler(async (event) => {
     if (e instanceof EventInputError) refuse(e.message)
     throw e
   }
+  const customerId = await chosenCustomer(event, user, body)
   const { mailbox, client, id, detail } = await ownEditableEvent(event, user.id)
   const events = `/users/${encodeURIComponent(mailbox)}/events`
   try {
@@ -24,9 +27,15 @@ export default defineEventHandler(async (event) => {
     if (input.feedExcluded !== null && input.feedExcluded !== detail.feedExcluded) {
       await setFeedExcluded(client, mailbox, detail.seriesId ?? id, detail.seriesId !== null, input.feedExcluded)
     }
-    return { message: 'Termin gespeichert.' }
   }
   catch (e) {
     refuse(graphProblem(e))
   }
+  if (customerId !== undefined) {
+    // For an appointment of a series the customer belongs to the whole series (like "Nicht im Kalender-Link").
+    const links = useCalendarCustomers(event)
+    await links.set(user.id, linkId(id, detail.seriesId), customerId, utc())
+    if (customerId === null) await links.remove(user.id, id)
+  }
+  return { message: 'Termin gespeichert.' }
 })

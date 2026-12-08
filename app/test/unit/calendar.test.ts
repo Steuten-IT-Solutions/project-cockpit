@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { customerOf, linkId, parseCustomerId } from '../../server/lib/calendar/customers'
 import { busyTimes, IcsError, localToUtc, MAX_BUSY } from '../../server/lib/calendar/ics'
 import { type Blocker, blockerText, contentHash, normalizeUrl, plan, syncSummary } from '../../server/lib/calendar/sync'
 import { bodyText, type GraphEvent, midnightUtc, toDays, toDetail, toEvents } from '../../server/lib/calendar/view'
@@ -224,9 +225,34 @@ describe('calendar view', () => {
       g('c', '2026-12-08T08:00:00', '2026-12-08T09:00:00', { isCancelled: true }),
     ], new Map([['b', 'Privat']]))
     expect(events).toEqual([
-      { id: 'a', title: '(ohne Titel)', start: '2026-12-08 08:00:00', end: '2026-12-08 09:00:00', allDay: false, showAs: 'busy', location: null, link: 'https://outlook.office365.com/owa/?itemid=1', blockerOf: null },
-      { id: 'b', title: 'b', start: '2026-12-08 10:00:00', end: '2026-12-08 11:00:00', allDay: false, showAs: 'busy', location: 'Büro', link: null, blockerOf: 'Privat' },
+      { id: 'a', title: '(ohne Titel)', start: '2026-12-08 08:00:00', end: '2026-12-08 09:00:00', allDay: false, showAs: 'busy', location: null, link: 'https://outlook.office365.com/owa/?itemid=1', blockerOf: null, customer: null },
+      { id: 'b', title: 'b', start: '2026-12-08 10:00:00', end: '2026-12-08 11:00:00', allDay: false, showAs: 'busy', location: 'Büro', link: null, blockerOf: 'Privat', customer: null },
     ])
+  })
+
+  it('shows the customer of an appointment or of its series, never on blockers', () => {
+    const acme = { id: 7, name: 'Acme GmbH' }
+    const meier = { id: 8, name: 'Erika Meier' }
+    const links = new Map([['single', acme], ['series', meier], ['blocker', acme]])
+    const events = toEvents([
+      g('single', '2026-12-08T08:00:00', '2026-12-08T09:00:00'),
+      g('occurrence', '2026-12-08T09:00:00', '2026-12-08T10:00:00', { seriesMasterId: 'series' }),
+      g('other', '2026-12-08T10:00:00', '2026-12-08T11:00:00'),
+      g('blocker', '2026-12-08T11:00:00', '2026-12-08T12:00:00'),
+    ], new Map([['blocker', 'Privat']]), links)
+    expect(events.map(e => [e.id, e.customer?.name ?? null])).toEqual([['single', 'Acme GmbH'], ['occurrence', 'Erika Meier'], ['other', null], ['blocker', null]])
+    // A link of the appointment itself comes before the series'.
+    expect(customerOf(new Map([['x', acme], ['series', meier]]), 'x', 'series')).toEqual(acme)
+    expect(customerOf(links, 'none', null)).toBeNull()
+    expect(linkId('occurrence', 'series')).toBe('series')
+    expect(linkId('single', null)).toBe('single')
+  })
+
+  it('reads the chosen customer of a form', () => {
+    expect(parseCustomerId(undefined)).toBeUndefined()
+    expect([null, '', 0].map(parseCustomerId)).toEqual([null, null, null])
+    expect([7, '7'].map(parseCustomerId)).toEqual([7, 7])
+    expect([-1, 1.5, 'x', {}].map(parseCustomerId).every(Number.isNaN)).toBe(true)
   })
 
   it('puts events on the local days they touch', () => {

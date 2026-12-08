@@ -1,4 +1,5 @@
-import type { CalendarDay, CalendarEvent, CalendarEventDetail } from '#shared/types/calendar'
+import type { CalendarCustomer, CalendarDay, CalendarEvent, CalendarEventDetail } from '#shared/types/calendar'
+import { customerOf } from './customers'
 import type { GraphClient } from '../graph/client'
 import { localToUtc } from './ics'
 
@@ -23,6 +24,8 @@ export interface GraphEvent {
   location?: { displayName?: string | null } | null
   webLink?: string | null
   categories?: string[] | null
+  /** For an appointment of a series: the id of the series itself. */
+  seriesMasterId?: string | null
 }
 
 /** One appointment with the fields of the card. */
@@ -34,8 +37,6 @@ export interface GraphEventDetail extends GraphEvent {
   isOrganizer?: boolean
   /** singleInstance, occurrence (of a series), exception (changed occurrence) or seriesMaster. */
   type?: string | null
-  /** For an appointment of a series: the id of the series itself. */
-  seriesMasterId?: string | null
 }
 
 /**
@@ -58,15 +59,16 @@ function sqlTime(value: string): string {
  * The appointments for the page, sorted by start. Cancelled ones are left out. Blockers the
  * cockpit made itself are marked with the name of the calendar they stand for.
  * @param blockers event id → name of the calendar the blocker stands for
+ * @param customers appointment or series id → linked customer (server/lib/calendar/customers.ts)
  */
-export function toEvents(list: GraphEvent[], blockers: Map<string, string>): CalendarEvent[] {
+export function toEvents(list: GraphEvent[], blockers: Map<string, string>, customers: Map<string, CalendarCustomer> = new Map()): CalendarEvent[] {
   return list
     .filter(e => e.isCancelled !== true)
-    .map(e => toEvent(e, blockers))
+    .map(e => toEvent(e, blockers, customers))
     .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))
 }
 
-function toEvent(e: GraphEvent, blockers: Map<string, string>): CalendarEvent {
+function toEvent(e: GraphEvent, blockers: Map<string, string>, customers: Map<string, CalendarCustomer>): CalendarEvent {
   return {
     id: e.id,
     title: e.subject?.trim() || '(ohne Titel)',
@@ -78,6 +80,8 @@ function toEvent(e: GraphEvent, blockers: Map<string, string>): CalendarEvent {
     // Only links to Outlook on the web are passed on, nothing else Graph might put there.
     link: typeof e.webLink === 'string' && e.webLink.startsWith('https://outlook.office365.com/') ? e.webLink : null,
     blockerOf: blockers.get(e.id) ?? null,
+    // Blockers stand for appointments elsewhere; they never belong to a customer.
+    customer: blockers.has(e.id) ? null : customerOf(customers, e.id, e.seriesMasterId),
   }
 }
 
@@ -111,10 +115,10 @@ function joinUrl(value: string | null | undefined): string | null {
 const RESPONSES: Record<string, string> = { accepted: 'zugesagt', declined: 'abgesagt', tentativelyAccepted: 'mit Vorbehalt', organizer: 'Organisator', none: 'keine Antwort', notResponded: 'keine Antwort' }
 
 /** The appointment for the card. */
-export function toDetail(e: GraphEventDetail, blockers: Map<string, string>, blockerSeries: Set<string> = new Set()): CalendarEventDetail {
+export function toDetail(e: GraphEventDetail, blockers: Map<string, string>, blockerSeries: Set<string> = new Set(), customers: Map<string, CalendarCustomer> = new Map()): CalendarEventDetail {
   const person = (p: { name?: string | null, address?: string | null } | undefined) => p?.name?.trim() || p?.address?.trim() || null
   return {
-    ...toEvent(e, blockers),
+    ...toEvent(e, blockers, customers),
     notes: bodyText(e.body),
     organizer: person(e.organizer?.emailAddress),
     attendees: (e.attendees ?? []).slice(0, MAX_ATTENDEES).flatMap((a) => {
@@ -144,7 +148,7 @@ export async function readEvent(client: GraphClient, mailbox: string, id: string
  */
 export async function readCalendar(client: GraphClient, mailbox: string, from: string, to: string): Promise<GraphEvent[]> {
   const events: GraphEvent[] = []
-  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink'
+  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink,seriesMasterId'
   let path: string | null = `/users/${encodeURIComponent(mailbox)}/calendarView?startDateTime=${from}&endDateTime=${to}&$select=${select}&$orderby=start/dateTime&$top=200`
   for (let page = 0; path !== null && page < PAGE_LIMIT; page++) {
     const data: { 'value': GraphEvent[], '@odata.nextLink'?: string } = await client.json('GET', path)

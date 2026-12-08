@@ -11,7 +11,9 @@ export default defineEventHandler(async (event) => {
   if (typeof id !== 'string' || id === '' || id.length > 512) refuse('Ungültiger Termin.')
   const { mailbox, client, blockers, series } = await ownCalendar(event, user.id)
   try {
-    return toDetail(await readEvent(client, mailbox, id), blockers, series)
+    const found = await readEvent(client, mailbox, id)
+    const customers = seesCustomers(user) ? await useCalendarCustomers(event).forEvents(user.id, [found.id, found.seriesMasterId ?? '']) : new Map()
+    return toDetail(found, blockers, series, customers)
   }
   catch (e) {
     if (e instanceof GraphError && (e.status === 404 || e.code === 'ErrorItemNotFound')) refuse('Den Termin gibt es nicht mehr.')
