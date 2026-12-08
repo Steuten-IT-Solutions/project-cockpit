@@ -54,6 +54,8 @@ final class JsonDocument
             self::optional($data, 'note'),
             self::optional($data, 'precedingNumber'),
             self::language($data),
+            ($data['skontoBp'] ?? null) === null ? null : self::int($data, 'skontoBp'),
+            ($data['skontoDays'] ?? null) === null ? null : self::int($data, 'skontoDays'),
         );
     }
 

@@ -22,10 +22,11 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
   const date = now
 
   const outgoing = await rows<{ id: number, type: string, number: string, issueDate: string, deliveryDate: string, dueDate: string, buyer: string,
-    net: number, tax: number, gross: number, preceding: string | null, partial: number, hash: string, paid: number }>(pool,
+    net: number, tax: number, gross: number, preceding: string | null, partial: number, hash: string, paid: number, skonto: number }>(pool,
   `SELECT i.id, i.type, i.number, i.issue_date AS issueDate, i.delivery_date AS deliveryDate, i.due_date AS dueDate, i.buyer, i.net_cents AS net,
     i.tax_cents AS tax, i.gross_cents AS gross, p.number AS preceding, i.partial, i.hash,
-    (SELECT COALESCE(SUM(amount_cents), 0) FROM invoice_payments x WHERE x.invoice_id = i.id) AS paid
+    (SELECT COALESCE(SUM(amount_cents), 0) FROM invoice_payments x WHERE x.invoice_id = i.id) AS paid,
+    (SELECT COALESCE(SUM(skonto_cents), 0) FROM invoice_payments x WHERE x.invoice_id = i.id) AS skonto
     FROM invoices i LEFT JOIN invoices p ON p.id = i.preceding_invoice_id
     WHERE i.status = 'final' AND i.issue_date BETWEEN ? AND ? ORDER BY i.chain_no`, [from, to])
   for (const inv of outgoing) {
@@ -34,18 +35,18 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
   }
   entries.push({
     name: 'ausgangsrechnungen.csv', date,
-    content: csv(['Nummer', 'Art', 'Rechnungsdatum', 'Leistungsdatum', 'Fällig', 'Kunde', 'USt-IdNr. Kunde', 'Netto', 'USt', 'Brutto', 'Bezahlt', 'Bezieht sich auf', 'Prüfsumme'],
+    content: csv(['Nummer', 'Art', 'Rechnungsdatum', 'Leistungsdatum', 'Fällig', 'Kunde', 'USt-IdNr. Kunde', 'Netto', 'USt', 'Brutto', 'Bezahlt', 'Skonto', 'Bezieht sich auf', 'Prüfsumme'],
       outgoing.map((i) => {
         const buyer = JSON.parse(i.buyer) as { name: string, vatId?: string | null }
         return [i.number, i.type !== '381' ? 'Rechnung' : Number(i.partial) === 1 ? 'Rechnungskorrektur' : 'Stornorechnung', day(i.issueDate), day(i.deliveryDate), day(i.dueDate), buyer.name, buyer.vatId ?? null,
-          csvAmount(num(i.net)), csvAmount(num(i.tax)), csvAmount(num(i.gross)), csvAmount(num(i.paid)), i.preceding, i.hash]
+          csvAmount(num(i.net)), csvAmount(num(i.tax)), csvAmount(num(i.gross)), csvAmount(num(i.paid)), csvAmount(num(i.skonto)), i.preceding, i.hash]
       })),
   })
 
-  const payments = await rows<{ number: string, paidOn: string, amount: number, note: string | null }>(pool,
-    `SELECT i.number, p.paid_on AS paidOn, p.amount_cents AS amount, p.note FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id
+  const payments = await rows<{ number: string, paidOn: string, amount: number, skonto: number, note: string | null }>(pool,
+    `SELECT i.number, p.paid_on AS paidOn, p.amount_cents AS amount, p.skonto_cents AS skonto, p.note FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id
      WHERE p.paid_on BETWEEN ? AND ? ORDER BY p.paid_on, p.id`, [from, to])
-  entries.push({ name: 'zahlungseingaenge.csv', date, content: csv(['Rechnung', 'Datum', 'Betrag', 'Notiz'], payments.map(p => [p.number, day(p.paidOn), csvAmount(num(p.amount)), p.note])) })
+  entries.push({ name: 'zahlungseingaenge.csv', date, content: csv(['Rechnung', 'Datum', 'Betrag', 'Skonto', 'Notiz'], payments.map(p => [p.number, day(p.paidOn), csvAmount(num(p.amount)), csvAmount(num(p.skonto)), p.note])) })
 
   const incoming = await rows<{ id: number, supplier: string, vatId: string | null, number: string, issueDate: string, dueDate: string | null, net: number, tax: number,
     gross: number, kind: string, related: string | null, currency: string, originalNet: number | null, originalTax: number | null, rate: unknown, category: string, status: string, paidOn: string | null, paidCents: number | null, reason: string | null, fileName: string, sha: string, format: string }>(pool,
@@ -178,9 +179,9 @@ export async function yearReport(pool: Pool, year: number, smallBusiness: boolea
   const [sums] = await rows<{ net: unknown, tax: unknown }>(pool, `SELECT SUM(${signed} * i.net_cents) AS net, SUM(${signed} * i.tax_cents) AS tax FROM invoices i
     WHERE i.status = 'final' AND i.issue_date BETWEEN ? AND ?`, [from, to])
   // Open at the end of the year (or today, for the current year): finalized, not cancelled,
-  // gross minus payments minus Rechnungskorrekturen up to that day, where that is above 0.
+  // gross minus payments, deducted Skonto and Rechnungskorrekturen up to that day, where that is above 0.
   const [open] = await rows<{ s: unknown }>(pool, `SELECT SUM(GREATEST(0, i.gross_cents
-      - (SELECT COALESCE(SUM(amount_cents), 0) FROM invoice_payments x WHERE x.invoice_id = i.id AND x.paid_on <= ?)
+      - (SELECT COALESCE(SUM(amount_cents + skonto_cents), 0) FROM invoice_payments x WHERE x.invoice_id = i.id AND x.paid_on <= ?)
       - (SELECT COALESCE(SUM(k.gross_cents), 0) FROM invoices k WHERE k.preceding_invoice_id = i.id AND k.type = '381' AND k.partial = 1
           AND k.status = 'final' AND k.issue_date <= ?))) AS s
     FROM invoices i WHERE i.status = 'final' AND i.type = '380' AND i.issue_date <= ?

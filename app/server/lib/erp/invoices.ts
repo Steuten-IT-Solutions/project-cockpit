@@ -23,6 +23,9 @@ export interface DraftInput {
   projectId: number | null
   deliveryDate: string
   paymentDays: number
+  /** Skonto in basis points and its period in days; both null (or missing) = none. */
+  skontoBp?: number | null
+  skontoDays?: number | null
   note: string | null
   lines: Line[]
   source?: { type: string, id: number } | null
@@ -32,8 +35,9 @@ export type Seller = PartyDocument & { iban: string, bic: string | null, bankNam
 
 const SUMMARY = `SELECT i.id, i.type, i.status, i.number, i.customer_id AS customerId, c.name AS customerName, i.project_id AS projectId,
   i.issue_date AS issueDate, i.delivery_date AS deliveryDate, i.due_date AS dueDate, i.net_cents AS netCents, i.tax_cents AS taxCents,
-  i.gross_cents AS grossCents, i.payment_days AS paymentDays, i.note, i.hash, c.email AS customerEmail,
+  i.gross_cents AS grossCents, i.payment_days AS paymentDays, i.skonto_bp AS skontoBp, i.skonto_days AS skontoDays, i.note, i.hash, c.email AS customerEmail,
   (SELECT COALESCE(SUM(p.amount_cents), 0) FROM invoice_payments p WHERE p.invoice_id = i.id) AS paidCents,
+  (SELECT COALESCE(SUM(p.skonto_cents), 0) FROM invoice_payments p WHERE p.invoice_id = i.id) AS skontoPaidCents,
   (SELECT COALESCE(MAX(r.level), 0) FROM invoice_reminders r WHERE r.invoice_id = i.id) AS reminderLevel,
   (SELECT MAX(e.created_at) FROM invoice_events e WHERE e.invoice_id = i.id AND e.event = 'sent') AS sentAt,
   pre.number AS precedingNumber, i.partial AS correction, IF(i.status = 'final', i.language, c.language) AS language,
@@ -45,13 +49,19 @@ type SummaryRow = Omit<InvoiceSummary, 'state' | 'correction' | 'language'> & { 
 
 function summary(row: SummaryRow, today: string): Omit<SummaryRow, 'correction' | 'language'> & { correction: boolean, language: Language, state: InvoiceSummary['state'] } {
   const paidCents = num(row.paidCents)
+  const skontoPaidCents = num(row.skontoPaidCents)
   const reminderLevel = num(row.reminderLevel)
   const creditedCents = num(row.creditedCents)
   const correction = Number(row.correction) === 1
   return {
-    ...row, paidCents, creditedCents, correction, reminderLevel, language: languageOf(row.language), netCents: num(row.netCents), taxCents: num(row.taxCents), grossCents: num(row.grossCents),
-    state: invoiceState({ ...row, paidCents, creditedCents, correction, cancelled: row.cancelledBy !== null }, today),
+    ...row, paidCents, skontoPaidCents, creditedCents, correction, reminderLevel, language: languageOf(row.language), netCents: num(row.netCents), taxCents: num(row.taxCents), grossCents: num(row.grossCents),
+    state: invoiceState({ ...row, paidCents, skontoPaidCents, creditedCents, correction, cancelled: row.cancelledBy !== null }, today),
   }
+}
+
+/** The Skonto fields of the document for the PHP side (none when the draft offers none). */
+function skontoOf(draft: { skontoBp: number | null, skontoDays: number | null }): Pick<RenderDocument, 'skontoBp' | 'skontoDays'> {
+  return draft.skontoBp === null || draft.skontoDays === null ? {} : { skontoBp: draft.skontoBp, skontoDays: draft.skontoDays }
 }
 
 const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex')
@@ -105,7 +115,7 @@ export class InvoiceRepository {
     const [lines, events, payments, reminders, entries, related] = await Promise.all([
       this.lines(id),
       rows<InvoiceEvent>(this.pool, 'SELECT event, detail, created_at AS createdAt FROM invoice_events WHERE invoice_id = ? ORDER BY id', [id]),
-      rows<Payment>(this.pool, 'SELECT id, paid_on AS paidOn, amount_cents AS amountCents, note FROM invoice_payments WHERE invoice_id = ? ORDER BY paid_on, id', [id]),
+      rows<Payment>(this.pool, 'SELECT id, paid_on AS paidOn, amount_cents AS amountCents, skonto_cents AS skontoCents, note FROM invoice_payments WHERE invoice_id = ? ORDER BY paid_on, id', [id]),
       rows<Reminder>(this.pool, 'SELECT id, level, sent_on AS sentOn, new_due_date AS newDueDate, recipient FROM invoice_reminders WHERE invoice_id = ? ORDER BY level, id', [id]),
       rows<{ id: number }>(this.pool, 'SELECT id FROM time_entries WHERE invoice_id = ? ORDER BY work_date, id', [id]),
       rows<{ id: number, number: string, issueDate: string, grossCents: number, correction: number }>(this.pool,
@@ -114,7 +124,7 @@ export class InvoiceRepository {
     ])
     return {
       ...summary(row, today), lines, events, reminders,
-      payments: payments.map(p => ({ ...p, amountCents: num(p.amountCents) })),
+      payments: payments.map(p => ({ ...p, amountCents: num(p.amountCents), skontoCents: num(p.skontoCents) })),
       timeEntryIds: entries.map(e => e.id),
       related: related.map(r => ({ ...r, grossCents: num(r.grossCents), correction: Number(r.correction) === 1 })),
     }
@@ -126,9 +136,10 @@ export class InvoiceRepository {
 
   async createDraft(d: DraftInput, now: string, db: Sql = this.pool): Promise<number> {
     const t = totals(d.lines)
-    const result = await exec(db, `INSERT INTO invoices (type, status, customer_id, project_id, delivery_date, payment_days, note, source_type, source_id,
-      net_cents, tax_cents, gross_cents, created_at, updated_at) VALUES ('380', 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [d.customerId, d.projectId, d.deliveryDate, d.paymentDays, d.note, d.source?.type ?? null, d.source?.id ?? null, t.net, t.tax, t.gross, now, now])
+    const result = await exec(db, `INSERT INTO invoices (type, status, customer_id, project_id, delivery_date, payment_days, skonto_bp, skonto_days, note, source_type, source_id,
+      net_cents, tax_cents, gross_cents, created_at, updated_at) VALUES ('380', 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [d.customerId, d.projectId, d.deliveryDate, d.paymentDays, d.skontoBp ?? null, d.skontoBp == null ? null : d.skontoDays ?? null, d.note,
+      d.source?.type ?? null, d.source?.id ?? null, t.net, t.tax, t.gross, now, now])
     await this.writeLines(db, result.insertId, d.lines)
     await this.event(db, result.insertId, 'created', d.source ? `aus ${d.source.type} ${d.source.id}` : null, now)
     return result.insertId
@@ -140,9 +151,9 @@ export class InvoiceRepository {
       const current = await one<{ status: string }>(db, 'SELECT status FROM invoices WHERE id = ? FOR UPDATE', [id])
       if (current?.status !== 'draft') return false
       const t = totals(d.lines)
-      await exec(db, `UPDATE invoices SET customer_id = ?, project_id = ?, delivery_date = ?, payment_days = ?, note = ?,
+      await exec(db, `UPDATE invoices SET customer_id = ?, project_id = ?, delivery_date = ?, payment_days = ?, skonto_bp = ?, skonto_days = ?, note = ?,
         net_cents = ?, tax_cents = ?, gross_cents = ?, updated_at = ? WHERE id = ?`,
-      [d.customerId, d.projectId, d.deliveryDate, d.paymentDays, d.note, t.net, t.tax, t.gross, now, id])
+      [d.customerId, d.projectId, d.deliveryDate, d.paymentDays, d.skontoBp ?? null, d.skontoBp == null ? null : d.skontoDays ?? null, d.note, t.net, t.tax, t.gross, now, id])
       await exec(db, 'DELETE FROM invoice_lines WHERE invoice_id = ?', [id])
       await this.writeLines(db, id, d.lines)
       return true
@@ -177,8 +188,9 @@ export class InvoiceRepository {
 
   /** The draft as a PDF with the watermark ENTWURF; nothing is stored. */
   async preview(id: number, engine: InvoiceEngine, master: MasterData, today: string): Promise<Buffer> {
-    const draft = await one<{ status: string, customerId: number, deliveryDate: string, paymentDays: number, note: string | null }>(this.pool,
-      'SELECT status, customer_id AS customerId, delivery_date AS deliveryDate, payment_days AS paymentDays, note FROM invoices WHERE id = ?', [id])
+    const draft = await one<{ status: string, customerId: number, deliveryDate: string, paymentDays: number, skontoBp: number | null, skontoDays: number | null, note: string | null }>(this.pool,
+      `SELECT status, customer_id AS customerId, delivery_date AS deliveryDate, payment_days AS paymentDays, skonto_bp AS skontoBp, skonto_days AS skontoDays, note
+      FROM invoices WHERE id = ?`, [id])
     if (draft === null) throw new InvoiceError('Die Rechnung existiert nicht.')
     const [settings, customer, lines, logo] = await Promise.all([master.settings(), master.customer(draft.customerId), this.lines(id), master.logo()])
     if (customer === null) throw new InvoiceError('Der Kunde existiert nicht mehr.')
@@ -187,7 +199,7 @@ export class InvoiceRepository {
     const language = customer.language
     const document = this.document('draft', DRAFT_NUMBER[language], today, draft.deliveryDate, addDays(today, draft.paymentDays), MasterData.seller(settings!),
       MasterData.buyer(customer), lines, { smallBusiness: settings!.smallBusiness, exemptionReason: MasterData.exemptionReason(settings!, language) }, draft.note, logo, language)
-    return (await render(engine, document)).pdf
+    return (await render(engine, { ...document, ...skontoOf(draft) })).pdf
   }
 
   private document(mode: RenderDocument['mode'], number: string, issueDate: string, deliveryDate: string, dueDate: string, seller: Seller,
@@ -223,8 +235,9 @@ export class InvoiceRepository {
   private async finalizeIn(db: PoolConnection, id: number, engine: InvoiceEngine, settings: CompanySettings | null,
     logo: { data: Buffer, type: string } | null, today: string, now: string,
     cancellation: { precedingNumber: string, buyer: PartyDocument, smallBusiness: boolean, exemptionReason: string | null, correction: boolean, language: Language } | null): Promise<string> {
-    const draft = await one<{ status: string, type: '380' | '381', customerId: number, deliveryDate: string, paymentDays: number, note: string | null }>(db,
-      'SELECT status, type, customer_id AS customerId, delivery_date AS deliveryDate, payment_days AS paymentDays, note FROM invoices WHERE id = ? FOR UPDATE', [id])
+    const draft = await one<{ status: string, type: '380' | '381', customerId: number, deliveryDate: string, paymentDays: number, skontoBp: number | null, skontoDays: number | null, note: string | null }>(db,
+      `SELECT status, type, customer_id AS customerId, delivery_date AS deliveryDate, payment_days AS paymentDays, skonto_bp AS skontoBp, skonto_days AS skontoDays, note
+      FROM invoices WHERE id = ? FOR UPDATE`, [id])
     if (draft === null) throw new InvoiceError('Die Rechnung existiert nicht.')
     if (draft.status !== 'draft') throw new InvoiceError('Die Rechnung ist bereits festgeschrieben.')
     const lines = await this.lines(id, db)
@@ -258,7 +271,8 @@ export class InvoiceRepository {
     const t = totals(lines)
     const document = this.document('invoice', number, today, draft.deliveryDate, dueDate, seller, buyer, lines,
       { smallBusiness, exemptionReason }, draft.note, logo, language, draft.type, cancellation?.precedingNumber ?? null, cancellation?.correction ?? false)
-    const { pdf, xml } = await render(engine, document)
+    // Only an invoice offers Skonto; a cancellation or correction never does.
+    const { pdf, xml } = await render(engine, draft.type === '380' ? { ...document, ...skontoOf(draft) } : document)
     if (xml === null) throw new Error('The engine returned no XML for an invoice.')
     const pdfSha = sha256(pdf)
     const xmlSha = sha256(xml)
@@ -340,9 +354,11 @@ export class InvoiceRepository {
       'SELECT d.content, i.number FROM invoice_documents d JOIN invoices i ON i.id = d.invoice_id WHERE d.invoice_id = ? AND d.kind = ?', [id, kind])
   }
 
-  async addPayment(id: number, p: { paidOn: string, amountCents: number, note: string | null }, now: string): Promise<void> {
-    await exec(this.pool, 'INSERT INTO invoice_payments (invoice_id, paid_on, amount_cents, note, created_at) VALUES (?, ?, ?, ?, ?)', [id, p.paidOn, p.amountCents, p.note, now])
-    await this.event(this.pool, id, 'payment', `${p.paidOn}: ${p.amountCents} ct${p.note ? ` (${p.note})` : ''}`, now)
+  /** A payment received; skontoCents is the Skonto the customer deducted with it (0: none). */
+  async addPayment(id: number, p: { paidOn: string, amountCents: number, skontoCents?: number, note: string | null }, now: string): Promise<void> {
+    const skonto = p.skontoCents ?? 0
+    await exec(this.pool, 'INSERT INTO invoice_payments (invoice_id, paid_on, amount_cents, skonto_cents, note, created_at) VALUES (?, ?, ?, ?, ?, ?)', [id, p.paidOn, p.amountCents, skonto, p.note, now])
+    await this.event(this.pool, id, 'payment', `${p.paidOn}: ${p.amountCents} ct${skonto > 0 ? ` + ${skonto} ct Skonto` : ''}${p.note ? ` (${p.note})` : ''}`, now)
   }
 
   async deletePayment(id: number, paymentId: number, now: string): Promise<boolean> {

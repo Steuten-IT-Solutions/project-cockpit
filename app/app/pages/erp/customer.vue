@@ -2,13 +2,15 @@
 import { CUSTOMER_KINDS, day, euro, INVOICE_STATES, ORDER_STATES, QUOTE_STATES, SUBSCRIPTION_INTERVALS } from '#shared/lib/erp'
 import { LANGUAGES } from '#shared/lib/language'
 import type { PartnerFigures } from '#shared/lib/masterData'
-import type { Choice, Customer, InvoiceSummary, SalesDocument, Subscription } from '#shared/types/erp'
+import { conditionsText } from '#shared/lib/paymentTerms'
+import type { Choice, Customer, InvoiceSummary, PaymentTerm, SalesDocument, Subscription } from '#shared/types/erp'
 
 // One customer: its master data (editable), key figures, and everything that refers to it.
 // ?id=new creates a customer; after saving, the page switches to the new customer's address.
 interface Page {
   customer: Customer
   projects: Choice[]
+  paymentTerms: PaymentTerm[]
   invoices: InvoiceSummary[]
   documents: Omit<SalesDocument, 'lines'>[]
   subscriptions: Subscription[]
@@ -18,8 +20,8 @@ interface Page {
 const route = useRoute()
 const id = computed(() => String(route.query.id ?? 'new'))
 const isNew = computed(() => id.value === 'new')
-// A new customer only needs the projects for the form; the list endpoint has them.
-const { data, refresh, error } = await useFetch<Page | { projects: Choice[] }>(() => (isNew.value ? '/api/erp/customers' : `/api/erp/customers/${encodeURIComponent(id.value)}`))
+// A new customer only needs the projects and payment terms for the form; the list endpoint has them.
+const { data, refresh, error } = await useFetch<Page | { projects: Choice[], paymentTerms: PaymentTerm[] }>(() => (isNew.value ? '/api/erp/customers' : `/api/erp/customers/${encodeURIComponent(id.value)}`))
 if (error.value?.statusCode === 404) {
   throw createError({ statusCode: 404, statusMessage: 'Diesen Kunden gibt es nicht.', fatal: true })
 }
@@ -29,13 +31,14 @@ useHead({ title: computed(() => `${customer.value?.name ?? 'Neuer Kunde'} · Coc
 const { busy, run } = useAction()
 
 const NONE = 'none'
-const form = reactive({ kind: 'business', name: '', contactName: '', street: '', postcode: '', city: '', country: 'DE', language: 'de', email: '', vatId: '', projectId: NONE, note: '' })
+const form = reactive({ kind: 'business', name: '', contactName: '', street: '', postcode: '', city: '', country: 'DE', language: 'de', email: '', vatId: '', projectId: NONE, note: '', paymentTermId: NONE })
 function fill() {
   const c = customer.value
   Object.assign(form, {
     kind: c?.kind ?? 'business', name: c?.name ?? '', contactName: c?.contactName ?? '', street: c?.street ?? '', postcode: c?.postcode ?? '', city: c?.city ?? '',
     country: c?.country ?? 'DE', language: c?.language ?? 'de', email: c?.email ?? '', vatId: c?.vatId ?? '',
     projectId: c?.projectId != null ? String(c.projectId) : NONE, note: c?.note ?? '',
+    paymentTermId: c?.paymentTermId != null ? String(c.paymentTermId) : NONE,
   })
 }
 fill()
@@ -44,13 +47,22 @@ watch(customer, fill)
 const kindItems = Object.entries(CUSTOMER_KINDS).map(([value, label]) => ({ value, label }))
 const languageItems = Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }))
 const projectItems = computed(() => [{ value: NONE, label: '– keins –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
+// Payment terms: NONE = the default term. Archived terms are offered only if the customer has one.
+const termItems = computed(() => {
+  const terms = data.value?.paymentTerms ?? []
+  const standard = terms.find(t => t.isDefault)
+  return [
+    { value: NONE, label: standard ? `Standard (${standard.name})` : 'Standard' },
+    ...terms.filter(t => !t.archived || String(t.id) === form.paymentTermId).map(t => ({ value: String(t.id), label: `${t.name} · ${conditionsText(t)}` })),
+  ]
+})
 const formError = ref<string | null>(null)
 
 async function save() {
   formError.value = null
   busy.value = 'save'
   try {
-    const body = { ...form, projectId: form.projectId === NONE ? '' : form.projectId }
+    const body = { ...form, projectId: form.projectId === NONE ? '' : form.projectId, paymentTermId: form.paymentTermId === NONE ? '' : form.paymentTermId }
     if (isNew.value) {
       const result = await cockpitSend<{ id: number, message: string }>('POST', '/api/erp/customers', body)
       useNotice().ok(result.message)
@@ -151,6 +163,14 @@ const salesLabel = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QU
           </UFormField>
           <UFormField label="Projekt" hint="optional, wird bei neuen Rechnungen vorgeschlagen">
             <USelect v-model="form.projectId" :items="projectItems" class="w-full" />
+          </UFormField>
+          <UFormField label="Zahlungsbedingung" hint="für neue Rechnungen">
+            <USelect v-model="form.paymentTermId" :items="termItems" class="w-full" />
+            <template #help>
+              <NuxtLink to="/erp/payment-terms" class="underline">
+                Zahlungsbedingungen verwalten
+              </NuxtLink>
+            </template>
           </UFormField>
           <UFormField label="Notiz" hint="optional">
             <UInput v-model="form.note" :maxlength="255" class="w-full" />

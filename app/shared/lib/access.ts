@@ -50,7 +50,7 @@ export function canAccess(roles: Role[], area: Area): boolean {
 // until someone decides who may open them.
 
 const SALES_PAGES = ['/erp/invoices', '/erp/invoice', '/erp/sales', '/erp/sales-document', '/erp/subscriptions',
-  '/erp/customers', '/erp/customer', '/erp/articles', '/erp/article', '/erp/time']
+  '/erp/customers', '/erp/customer', '/erp/articles', '/erp/article', '/erp/payment-terms', '/erp/time']
 const PURCHASING_PAGES = ['/erp/incoming', '/erp/incoming-invoice', '/erp/suppliers', '/erp/supplier', '/costs']
 /** Start page and "Mehr" adapt to the roles; "Verbundene Apps" and "Mein Kalender" show only the user's own. */
 const USER_PAGES = ['/', '/erp', '/more', '/connections', '/calendar']

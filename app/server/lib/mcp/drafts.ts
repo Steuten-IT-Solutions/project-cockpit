@@ -105,7 +105,9 @@ const createInvoiceDraft: DraftTool = {
   inputSchema: objectSchema({
     ...HEAD,
     deliveryDate: dateSchema('Leistungsdatum (Pflichtangabe nach § 14 Abs. 4 Nr. 6 UStG).'),
-    paymentDays: { type: 'integer', minimum: 0, maximum: 120, description: 'Optional: Zahlungsziel in Tagen (sonst aus den Einstellungen).' },
+    paymentDays: { type: 'integer', minimum: 0, maximum: 120, description: 'Optional: Zahlungsziel in Tagen. Ohne Angabe gilt die Zahlungsbedingung des Kunden samt Skonto; mit Angabe gilt Skonto nur, wenn skontoPercent und skontoDays mitkommen.' },
+    skontoPercent: { type: 'number', exclusiveMinimum: 0, maximum: 99.99, description: 'Optional, nur mit paymentDays: Skonto in Prozent, z. B. 2.' },
+    skontoDays: { type: 'integer', minimum: 0, maximum: 120, description: 'Optional, nur mit paymentDays: Skontofrist in Tagen ab Rechnungsdatum, höchstens paymentDays.' },
   }, ['customerId', 'deliveryDate', 'lines']),
   run: async (args, { services }) => {
     const body = args.all()

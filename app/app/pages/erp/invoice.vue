@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { day, euro, INVOICE_STATES, type LineForm, lineToForm, openAmount, percentText, quantity, REMINDER_LEVELS, UNITS } from '#shared/lib/erp'
-import type { CatalogItem, InvoiceDetail } from '#shared/types/erp'
+import { conditionsFor, conditionsText, type PaymentConditions, skontoCents, skontoDate, skontoPercentText } from '#shared/lib/paymentTerms'
+import type { CatalogItem, InvoiceDetail, PaymentTerm } from '#shared/types/erp'
 
 // One invoice. A draft is edited here (customer, dates, positions) and finalized;
 // a finalized invoice shows its files, can be sent, cancelled, marked as paid and
 // reminded. /erp/invoice?id=new starts a new draft.
 interface EditorData {
-  customers: { id: number, name: string, email: string | null, projectId: number | null, contactName: string | null }[]
+  customers: { id: number, name: string, email: string | null, projectId: number | null, contactName: string | null, paymentTermId: number | null }[]
+  paymentTerms: PaymentTerm[]
   projects: { id: number, name: string }[]
   catalog: CatalogItem[]
   smallBusiness: boolean
@@ -31,7 +33,19 @@ const { busy, run } = useAction()
 
 // ---- Draft form ----
 const NONE = 'none'
-const form = reactive({ customerId: '', projectId: NONE, deliveryDate: '', paymentDays: '14', note: '', lines: [] as LineForm[] })
+const form = reactive({ customerId: '', projectId: NONE, deliveryDate: '', paymentDays: '14', skontoPercent: '', skontoDays: '', note: '', lines: [] as LineForm[] })
+
+// Payment period and Skonto: copied from the customer's payment term, changeable in the draft.
+function customerConditions(customerId: string): PaymentConditions {
+  const d = data.value
+  const customer = d?.customers.find(c => String(c.id) === customerId)
+  return conditionsFor(d?.paymentTerms ?? [], customer?.paymentTermId ?? null, d?.paymentDays ?? 14)
+}
+function applyConditions(c: PaymentConditions) {
+  form.paymentDays = String(c.paymentDays)
+  form.skontoPercent = skontoPercentText(c.skontoBp)
+  form.skontoDays = c.skontoDays === null ? '' : String(c.skontoDays)
+}
 function fill() {
   const inv = invoice.value
   const d = data.value
@@ -39,7 +53,7 @@ function fill() {
   form.customerId = inv ? String(inv.customerId) : String(route.query.customer ?? '')
   form.projectId = inv?.projectId != null ? String(inv.projectId) : NONE
   form.deliveryDate = inv?.deliveryDate ?? d.today
-  form.paymentDays = String(inv?.paymentDays ?? d.paymentDays)
+  applyConditions(inv ? { paymentDays: inv.paymentDays, skontoBp: inv.skontoBp, skontoDays: inv.skontoDays } : customerConditions(form.customerId))
   form.note = inv?.note ?? ''
   form.lines = inv ? inv.lines.map(lineToForm) : []
 }
@@ -50,17 +64,27 @@ watch(() => data.value?.invoice?.id, fill)
 const contactName = computed(() => data.value?.customers.find(c => String(c.id) === form.customerId)?.contactName ?? null)
 const customerItems = computed(() => (data.value?.customers ?? []).map(c => ({ value: String(c.id), label: c.name })))
 const projectItems = computed(() => [{ value: NONE, label: '– kein Projekt –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
-// Choosing a customer suggests the project linked to it.
+// Choosing a customer suggests the project linked to it and takes its payment term (not when
+// the form is only being filled with the saved draft's own customer).
 watch(() => form.customerId, (value) => {
   const customer = data.value?.customers.find(c => String(c.id) === value)
   if (customer?.projectId != null && form.projectId === NONE) form.projectId = String(customer.projectId)
+  if (value !== '' && value !== String(invoice.value?.customerId ?? '')) applyConditions(customerConditions(value))
+})
+// "Zahlungsbedingung übernehmen": fills the fields from any term.
+const termPick = ref<number | undefined>(undefined)
+const termItems = computed(() => (data.value?.paymentTerms ?? []).filter(t => !t.archived).map(t => ({ value: t.id, label: `${t.name} · ${conditionsText(t)}` })))
+watch(termPick, (termId) => {
+  const term = data.value?.paymentTerms.find(t => t.id === termId)
+  if (term !== undefined) applyConditions(term)
+  termPick.value = undefined
 })
 const formError = ref<string | null>(null)
 
 function payload() {
   return {
     customerId: form.customerId, projectId: form.projectId === NONE ? '' : form.projectId, deliveryDate: form.deliveryDate,
-    paymentDays: Number(form.paymentDays), note: form.note, lines: form.lines,
+    paymentDays: Number(form.paymentDays), skontoPercent: form.skontoPercent, skontoDays: form.skontoDays, note: form.note, lines: form.lines,
   }
 }
 
@@ -149,11 +173,26 @@ async function cancel() {
   if (result !== null) await navigateTo(`/erp/invoice?id=${result.id}`)
 }
 
-const payment = reactive({ paidOn: '', amount: '', note: '' })
+const payment = reactive({ paidOn: '', amount: '', skonto: '', note: '' })
+const centsText = (cents: number) => (cents / 100).toFixed(2).replace('.', ',')
+// The Skonto the invoice offers: amount, last day, and whether it can still be deducted
+// (nothing paid or deducted yet; a late payment with Skonto is the user's call, so allowed).
+const skonto = computed(() => {
+  const inv = invoice.value
+  if (inv === null || inv.type !== '380' || inv.skontoBp === null || inv.issueDate === null) return null
+  return { cents: skontoCents(inv.grossCents, inv.skontoBp), until: skontoDate(inv.issueDate, inv)!, percent: `${percentText(inv.skontoBp)}\u00A0%` }
+})
 watch(invoice, (inv) => {
   payment.paidOn = data.value?.today ?? ''
-  payment.amount = inv ? String(((inv.grossCents - inv.paidCents) / 100).toFixed(2)).replace('.', ',') : ''
+  payment.amount = inv ? centsText(openAmount(inv)) : ''
+  payment.skonto = ''
 }, { immediate: true })
+function withSkonto() {
+  if (skonto.value === null || invoice.value === null) return
+  const deduct = Math.min(skonto.value.cents, openAmount(invoice.value))
+  payment.skonto = centsText(deduct)
+  payment.amount = centsText(openAmount(invoice.value) - deduct)
+}
 async function addPayment() {
   if (await run('payment', () => cockpitPost(`/api/erp/invoices/${id.value}/payments`, { ...payment })) !== null) {
     payment.note = ''
@@ -231,6 +270,15 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
             <UFormField label="Zahlungsziel (Tage)" help="Fällig ab dem Rechnungsdatum, also dem Tag des Festschreibens.">
               <UInput v-model="form.paymentDays" type="number" min="0" max="120" class="w-full" />
             </UFormField>
+            <UFormField label="Skonto (%)" hint="optional" help="Kommt aus der Zahlungsbedingung des Kunden; leer = kein Skonto.">
+              <UInput v-model="form.skontoPercent" inputmode="decimal" placeholder="z. B. 2" class="w-full" />
+            </UFormField>
+            <UFormField label="Skontofrist (Tage)" help="Ab dem Rechnungsdatum, höchstens das Zahlungsziel.">
+              <UInput v-model="form.skontoDays" type="number" min="0" max="120" :disabled="form.skontoPercent.trim() === ''" class="w-full" />
+            </UFormField>
+            <UFormField v-if="termItems.length > 0" label="Zahlungsbedingung übernehmen" hint="optional">
+              <USelect v-model="termPick" :items="termItems" placeholder="Zahlungsbedingung wählen …" class="w-full" />
+            </UFormField>
           </div>
           <UFormField label="Hinweis auf der Rechnung" hint="optional">
             <UTextarea v-model="form.note" :maxlength="2000" :rows="2" autoresize placeholder="z. B. Leistungszeitraum 01.11.–30.11.2026" class="w-full" />
@@ -307,6 +355,12 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
                 Fällig am
               </dt>
               <dd>{{ day(invoice.dueDate) }}</dd>
+            </div>
+            <div v-if="skonto">
+              <dt class="text-muted">
+                Skonto
+              </dt>
+              <dd>{{ skonto.percent }} ({{ euro(skonto.cents) }}) bis {{ day(skonto.until) }}</dd>
             </div>
             <div v-if="invoice.precedingNumber">
               <dt class="text-muted">
@@ -418,14 +472,14 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
             </h2>
           </template>
           <p class="text-sm">
-            Bezahlt {{ euro(invoice.paidCents) }} von {{ euro(invoice.grossCents) }}<span v-if="invoice.creditedCents > 0">, gutgeschrieben {{ euro(invoice.creditedCents) }}</span><span v-if="open > 0">, offen <strong>{{ euro(open) }}</strong></span>.
-            <span v-if="invoice.paidCents + invoice.creditedCents > invoice.grossCents" class="text-warning">
-              Der Kunde hat {{ euro(invoice.paidCents + invoice.creditedCents - invoice.grossCents) }} zu viel bezahlt; bitte erstatte den Betrag.
+            Bezahlt {{ euro(invoice.paidCents) }} von {{ euro(invoice.grossCents) }}<span v-if="invoice.skontoPaidCents > 0">, Skonto abgezogen {{ euro(invoice.skontoPaidCents) }}</span><span v-if="invoice.creditedCents > 0">, gutgeschrieben {{ euro(invoice.creditedCents) }}</span><span v-if="open > 0">, offen <strong>{{ euro(open) }}</strong></span>.
+            <span v-if="invoice.paidCents + invoice.skontoPaidCents + invoice.creditedCents > invoice.grossCents" class="text-warning">
+              Der Kunde hat {{ euro(invoice.paidCents + invoice.skontoPaidCents + invoice.creditedCents - invoice.grossCents) }} zu viel bezahlt; bitte erstatte den Betrag.
             </span>
           </p>
           <ul v-if="invoice.payments.length > 0" class="mt-2 divide-y divide-default text-sm">
             <li v-for="p in invoice.payments" :key="p.id" class="flex items-center justify-between gap-2 py-1">
-              <span>{{ day(p.paidOn) }} · {{ euro(p.amountCents) }}<span v-if="p.note" class="text-muted"> · {{ p.note }}</span></span>
+              <span>{{ day(p.paidOn) }} · {{ euro(p.amountCents) }}<span v-if="p.skontoCents > 0"> + {{ euro(p.skontoCents) }} Skonto</span><span v-if="p.note" class="text-muted"> · {{ p.note }}</span></span>
               <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-trash-2" :aria-label="`Zahlung vom ${day(p.paidOn)} löschen`" :loading="busy === `payment-${p.id}`" @click="deletePayment(p.id)" />
             </li>
           </ul>
@@ -436,6 +490,16 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
             <UFormField label="Betrag (€)">
               <UInput v-model="payment.amount" inputmode="decimal" class="w-full" />
             </UFormField>
+            <template v-if="skonto && invoice.skontoPaidCents === 0">
+              <UFormField label="Skonto abgezogen (€)" hint="optional">
+                <UInput v-model="payment.skonto" inputmode="decimal" placeholder="0,00" class="w-full" />
+              </UFormField>
+              <div class="flex items-end">
+                <UButton color="neutral" variant="outline" @click="withSkonto()">
+                  Mit Skonto bezahlt
+                </UButton>
+              </div>
+            </template>
             <UFormField label="Notiz" hint="optional" class="col-span-2">
               <UInput v-model="payment.note" :maxlength="255" class="w-full" />
             </UFormField>

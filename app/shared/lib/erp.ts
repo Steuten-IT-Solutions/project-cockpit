@@ -312,7 +312,7 @@ export function daysBetween(a: string, b: string): number {
  * Where an invoice stands. A cancellation (381) and the invoice it cancels are both
  * settled; anything else is paid once payments and Rechnungskorrekturen cover the gross amount.
  */
-export function invoiceState(invoice: { status: string, type: string, grossCents: number, paidCents: number, creditedCents?: number, correction?: boolean,
+export function invoiceState(invoice: { status: string, type: string, grossCents: number, paidCents: number, creditedCents?: number, skontoPaidCents?: number, correction?: boolean,
   dueDate: string | null, cancelled: boolean }, todayDate: string): 'draft' | 'open' | 'overdue' | 'paid' | 'cancelled' | 'cancellation' | 'correction' {
   if (invoice.status === 'draft') return 'draft'
   if (invoice.type === '381') return invoice.correction === true ? 'correction' : 'cancellation'
@@ -321,9 +321,9 @@ export function invoiceState(invoice: { status: string, type: string, grossCents
   return invoice.dueDate !== null && invoice.dueDate < todayDate ? 'overdue' : 'open'
 }
 
-/** What the customer still owes: gross minus payments minus Rechnungskorrekturen; never below 0. */
-export function openAmount(invoice: { grossCents: number, paidCents: number, creditedCents?: number }): number {
-  return Math.max(0, invoice.grossCents - invoice.paidCents - (invoice.creditedCents ?? 0))
+/** What the customer still owes: gross minus payments, deducted Skonto and Rechnungskorrekturen; never below 0. */
+export function openAmount(invoice: { grossCents: number, paidCents: number, creditedCents?: number, skontoPaidCents?: number }): number {
+  return Math.max(0, invoice.grossCents - invoice.paidCents - (invoice.skontoPaidCents ?? 0) - (invoice.creditedCents ?? 0))
 }
 
 export const INVOICE_STATES: Record<string, { label: string, tone: 'neutral' | 'info' | 'warning' | 'success' | 'error' }> = {

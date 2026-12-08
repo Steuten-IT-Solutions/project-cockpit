@@ -57,7 +57,7 @@ export class TimeRepository {
   }
 
   /** One draft invoice for the selected unbilled entries of one customer; returns its id. */
-  async bill(ids: number[], invoices: InvoiceRepository, paymentDays: number, now: string): Promise<number> {
+  async bill(ids: number[], invoices: InvoiceRepository, now: string): Promise<number> {
     if (ids.length === 0) throw new InvoiceError('Bitte wähle mindestens einen Eintrag.')
     if (ids.length > 100) throw new InvoiceError('Höchstens 100 Einträge auf einmal (eine Rechnung hat höchstens 100 Positionen).')
     return transaction(this.pool, async (db) => {
@@ -70,14 +70,15 @@ export class TimeRepository {
       const first = entries[0]!.workDate
       const last = entries.at(-1)!.workDate
       const orders = [...new Set(entries.map(e => e.orderNumber).filter(n => n !== null))]
-      const language = (await new MasterData(db).customer(entries[0]!.customerId))?.language ?? 'de'
+      const master = new MasterData(db)
+      const language = (await master.customer(entries[0]!.customerId))?.language ?? 'de'
       const note = [
         first === last ? null : NOTES.servicePeriod(language, first, last),
         orders.length > 0 ? NOTES.forOrders(language, orders) : null,
       ].filter(v => v !== null).join('\n') || null
       const invoiceId = await invoices.createDraft({
         customerId: entries[0]!.customerId, projectId: projects.size === 1 ? entries[0]!.projectId : null, deliveryDate: last,
-        paymentDays, note, lines: entries.map(e => entryLine(e, language)), source: { type: 'time', id: entries[0]!.id },
+        ...await master.conditionsFor(entries[0]!.customerId), note, lines: entries.map(e => entryLine(e, language)), source: { type: 'time', id: entries[0]!.id },
       }, now, db)
       await exec(db, 'UPDATE time_entries SET invoice_id = ?, updated_at = ? WHERE id IN (?)', [invoiceId, now, ids])
       return invoiceId

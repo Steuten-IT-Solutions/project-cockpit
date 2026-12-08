@@ -71,7 +71,10 @@ final class ZugferdXml
             if ($invoice->nothingDue()) {
                 $b->addDocumentPaymentTerm($invoice->texts()->get('noPayment'));
             } else {
-                $b->addDocumentPaymentTerm($invoice->texts()->get('paymentTerm', $invoice->texts()->date($invoice->dueDate)), $invoice->dueDate);
+                // With Skonto: the readable sentence, then the machine-readable Skonto line.
+                $b->addDocumentPaymentTerm($invoice->hasSkonto()
+                    ? $invoice->texts()->get('paymentTerm', $invoice->texts()->date($invoice->dueDate)) . "\n" . $invoice->skontoTerm()
+                    : $invoice->texts()->get('paymentTerm', $invoice->texts()->date($invoice->dueDate)), $invoice->dueDate);
             }
         }
 

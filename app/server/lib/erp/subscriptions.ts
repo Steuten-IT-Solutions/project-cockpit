@@ -99,7 +99,6 @@ export class SubscriptionRepository {
    * invoice id, or null if the subscription is not active or has ended.
    */
   async bill(id: number, invoices: InvoiceRepository, now: string): Promise<number | null> {
-    const settings = await new MasterData(this.pool).settings()
     return transaction(this.pool, async (db) => {
       const locked = await one<{ id: number }>(db, 'SELECT id FROM subscriptions WHERE id = ? FOR UPDATE', [id])
       const s = locked === null ? null : await this.find(id, db)
@@ -109,7 +108,8 @@ export class SubscriptionRepository {
       // position), so lines added to the draft by hand can have periods of their own.
       // deliveryDate stays stored for the lists; the document leaves it out (InvoicePdf).
       const invoiceId = await invoices.createDraft({
-        customerId: s.customerId, projectId: s.projectId, deliveryDate: range.to, paymentDays: settings?.paymentDays ?? 14,
+        // Payment period and Skonto from the customer's payment term.
+        customerId: s.customerId, projectId: s.projectId, deliveryDate: range.to, ...await new MasterData(db).conditionsFor(s.customerId),
         note: s.note === null || s.note === '' ? null : s.note,
         lines: s.lines.map(l => ({ ...l, periodFrom: range.from, periodTo: range.to })), source: { type: 'subscription', id },
       }, now, db)

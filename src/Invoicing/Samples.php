@@ -59,6 +59,11 @@ final class Samples
                     periodFrom: new DateTimeImmutable('2026-12-01'), periodTo: new DateTimeImmutable('2027-11-30'))],
                 true, $iban,
             ),
+            // Skonto: 2 % within 7 days, written as "#SKONTO#…" into the payment terms.
+            'skonto' => new Invoice(
+                'R-2026-0005', $issued, $delivered, $due, $seller, $buyer, $smallBusinessLines, true, $iban,
+                skontoBp: 200, skontoDays: 7,
+            ),
             // Lines with different service periods: no common invoice period.
             'zeitraeume' => new Invoice(
                 'R-2026-0004', $issued, new DateTimeImmutable('2027-11-30'), $due, $seller, $buyer,

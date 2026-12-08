@@ -211,7 +211,7 @@ async function removeLogo() {
           <UFormField v-if="!form.smallBusiness" label="Befreiungsgrund auf Englisch" hint="optional" help="Für Kunden mit englischen Belegen; leer: der deutsche Text.">
             <UInput v-model="form.exemptionReasonEn" :maxlength="255" class="w-full" />
           </UFormField>
-          <UFormField label="Zahlungsziel (Tage)" help="Vorschlag für neue Rechnungen.">
+          <UFormField label="Zahlungsziel (Tage)" help="Nur wenn es keine Standard-Zahlungsbedingung gibt. Zahlungsziel und Skonto legst du unter ERP → Zahlungsbedingungen fest.">
             <UInput v-model="form.paymentDays" type="number" min="0" max="120" class="w-full" />
           </UFormField>
           <UFormField label="IBAN" required>
