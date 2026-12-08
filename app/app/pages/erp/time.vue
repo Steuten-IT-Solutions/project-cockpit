@@ -177,10 +177,14 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
             <USelect v-model="form.orderId" :items="orderItems" class="w-full" />
           </UFormField>
         </div>
+        <!-- Own full-width row: article names and prices are long and must stay readable on phones. -->
+        <UFormField v-if="catalogItems.length > 0" label="Artikel übernehmen" help="Setzt Einheit, Preis und Steuersatz, beim leeren Textfeld auch die Bezeichnung.">
+          <USelect v-model="pick" :items="catalogItems" placeholder="Artikel wählen …" :ui="ARTICLE_PICKER_UI" class="w-full" />
+        </UFormField>
         <UFormField label="Was hast du gemacht?" required help="Die erste Zeile wird zur Bezeichnung der Rechnungsposition.">
           <UTextarea v-model="form.description" :rows="2" :maxlength="500" autoresize class="w-full" />
         </UFormField>
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <UFormField label="Menge">
             <UInput v-model="form.quantity" inputmode="decimal" class="w-full" />
           </UFormField>
@@ -192,9 +196,6 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
           </UFormField>
           <UFormField v-if="!data.smallBusiness" label="USt. (%)">
             <UInput v-model.number="form.vatRate" type="number" class="w-full" />
-          </UFormField>
-          <UFormField v-if="catalogItems.length > 0" label="Artikel übernehmen">
-            <USelect v-model="pick" :items="catalogItems" placeholder="…" class="w-full" />
           </UFormField>
         </div>
         <UButton v-if="editId === null" type="submit" :loading="busy === 'save'">

@@ -127,7 +127,7 @@ const sum = computed(() => totals(lines.value
       <UButton color="neutral" variant="outline" icon="i-lucide-plus" @click="add()">
         Position
       </UButton>
-      <USelect v-if="catalogItems.length > 0" v-model="pick" :items="catalogItems" placeholder="Artikel übernehmen …" class="w-64" />
+      <USelect v-if="catalogItems.length > 0" v-model="pick" :items="catalogItems" placeholder="Artikel übernehmen …" :ui="ARTICLE_PICKER_UI" class="w-64 max-w-full" />
       <div v-if="lines.length > 1" class="flex items-center gap-2">
         <UInput v-model="allDiscount" inputmode="decimal" placeholder="Rabatt %" aria-label="Rabatt in Prozent für alle Positionen" class="w-28" />
         <UButton color="neutral" variant="outline" :disabled="!allDiscountValid" @click="discountAll()">
