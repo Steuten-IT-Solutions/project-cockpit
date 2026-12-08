@@ -62,6 +62,9 @@ describe('ERP', () => {
     const created = await send('POST', '/api/erp/customers', { kind: 'business', name: 'Kunde GmbH', contactName: 'Erika Kunde', street: 'Weg 2', postcode: '10115', city: 'Berlin', email: 'kunde@example.org', projectId: '1' })
     expect(created.status).toBe(200)
     customerId = created.json.id as number
+    // The contact person's full name is split into first and last name (older callers send only contactName).
+    const savedCustomer = (await send('GET', `/api/erp/customers/${customerId}`)).json.customer as Record<string, unknown>
+    expect(savedCustomer).toMatchObject({ contactName: 'Erika Kunde', contactFirstName: 'Erika', contactLastName: 'Kunde', firstName: null, lastName: null })
     expect((await send('POST', '/api/erp/catalog', { name: 'Stunde', unit: 'HUR', price: '90', vatRate: 19 })).json.statusMessage).toContain('Kleinunternehmer')
     expect((await send('POST', '/api/erp/catalog', { name: 'Stunde', unit: 'HUR', price: '90', vatRate: 0 })).status).toBe(200)
 

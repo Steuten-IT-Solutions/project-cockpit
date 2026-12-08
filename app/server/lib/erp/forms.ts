@@ -3,6 +3,7 @@ import type { ProjectShare } from '#shared/types/erp'
 import { cleanText, CURRENCIES, CUSTOMER_KINDS, INCOMING_CATEGORIES, isEmail, isoDate, isValidIban, isVatId, MAIL_SENDERS, MAIL_TEXT_FIELDS, type MailSenderField, type MailTextField, parsePercent, parseQuantity, SUBSCRIPTION_INTERVALS, euroParts, UNITS, VAT_RATES } from '#shared/lib/erp'
 import { isLanguage, type Language } from '#shared/lib/language'
 import { type PaymentConditions, skontoFromForm } from '#shared/lib/paymentTerms'
+import { fullName, isSalutation, type PersonName, type Salutation, splitName } from '#shared/lib/personName'
 import type { PriceInput } from '#shared/lib/prices'
 
 // Validation of the ERP's forms. Each function takes the request body and returns the
@@ -38,7 +39,8 @@ function address(body: Body, required: boolean): { street: string | null, postco
 }
 
 export interface CustomerInput {
-  kind: string, name: string, contactName: string | null, street: string, postcode: string, city: string, country: string
+  kind: string, name: string, salutation: Salutation | null, firstName: string | null, lastName: string | null
+  contactName: string | null, contactSalutation: Salutation | null, contactFirstName: string | null, contactLastName: string | null, street: string, postcode: string, city: string, country: string
   language: Language, email: string | null, vatId: string | null, projectId: number | null, note: string | null
   paymentTermId: number | null
   categoryId: number | null
@@ -51,8 +53,29 @@ export interface CustomerInput {
 export function customerFromBody(body: Body, projectIds: number[], termIds: number[] = [], categoryIds: number[] = []): CustomerInput | string {
   const kind = String(field(body, 'kind') ?? '')
   if (!(kind in CUSTOMER_KINDS)) return 'Bitte wähle, ob der Kunde ein Unternehmen oder eine Privatperson ist.'
-  const name = optional(body, 'name', 100)
-  if (name === null) return 'Bitte einen Namen eingeben.'
+  // A private customer is a person (salutation, first and last name); a company has one name
+  // and optionally a contact person. The full names are built here, so they always match.
+  let name: string | null
+  let person: PersonName = { salutation: null, firstName: null, lastName: null }
+  let contact: PersonName = { salutation: null, firstName: null, lastName: null }
+  if (kind === 'private') {
+    const p = personFromBody(body, '', 'name')
+    if (typeof p === 'string') return p
+    if (p.lastName === null) return 'Bitte einen Nachnamen eingeben.'
+    person = p
+    name = fullName(p.firstName, p.lastName)
+  }
+  else {
+    name = optional(body, 'name', 100)
+    if (name === null) return 'Bitte einen Namen eingeben.'
+    const p = personFromBody(body, 'contact', 'contactName')
+    if (typeof p === 'string') return p
+    if (p.firstName !== null && p.lastName === null) return 'Bitte auch den Nachnamen des Ansprechpartners eingeben.'
+    contact = p.lastName === null ? contact : p
+  }
+  if (name.length > 100) return 'Vor- und Nachname zusammen dürfen höchstens 100 Zeichen lang sein.'
+  const contactName = contact.lastName === null ? null : fullName(contact.firstName, contact.lastName)
+  if (contactName !== null && contactName.length > 100) return 'Vor- und Nachname des Ansprechpartners dürfen zusammen höchstens 100 Zeichen lang sein.'
   const place = address(body, true)
   if (typeof place === 'string') return place
   const email = optional(body, 'email', 190)
@@ -70,9 +93,28 @@ export function customerFromBody(body: Body, projectIds: number[], termIds: numb
   if (categoryId === 'invalid' || (categoryId !== null && !categoryIds.includes(categoryId))) return 'Unbekannte Kundenkategorie.'
   return {
     paymentTermId, categoryId,
-    kind, name, contactName: optional(body, 'contactName', 100), street: place.street!, postcode: place.postcode!, city: place.city!,
+    kind, name, salutation: person.salutation, firstName: person.firstName, lastName: person.lastName,
+    contactName, contactSalutation: contact.salutation, contactFirstName: contact.firstName, contactLastName: contact.lastName, street: place.street!, postcode: place.postcode!, city: place.city!,
     country: place.country!, language, email, vatId: kind === 'business' ? vatId : null, projectId, note: optional(body, 'note', 255),
   }
+}
+
+/**
+ * Salutation, first and last name from the fields salutation/firstName/lastName (prefix '')
+ * or contactSalutation/contactFirstName/contactLastName (prefix 'contact'). A caller that
+ * sends neither name field but only the full name (fullKey: name or contactName, e.g. an
+ * older MCP client) gets it split at the last space.
+ */
+function personFromBody(body: Body, prefix: '' | 'contact', fullKey: string): PersonName | string {
+  const key = (k: string) => (prefix === '' ? k[0]!.toLowerCase() + k.slice(1) : prefix + k)
+  const raw = field(body, key('Salutation'))
+  const salutation = raw === null || raw === undefined || raw === '' ? null : isSalutation(raw) ? raw : 'invalid'
+  if (salutation === 'invalid') return 'Bitte wähle als Anrede Herr, Frau oder keine.'
+  if (field(body, key('FirstName')) === undefined && field(body, key('LastName')) === undefined) {
+    const full = optional(body, fullKey, 100)
+    return { salutation, ...(full === null ? { firstName: null, lastName: null } : splitName(full)) }
+  }
+  return { salutation, firstName: optional(body, key('FirstName'), 100), lastName: optional(body, key('LastName'), 100) }
 }
 
 export interface CatalogInput { name: string, description: string | null, unit: string, unitPriceCents: number, vatRate: number, intervalMonths: number | null }

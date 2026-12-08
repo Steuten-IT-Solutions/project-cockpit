@@ -302,7 +302,7 @@ async function removeLogo() {
           <UTabs v-model="textLanguage" :items="languageTabs" :content="false" variant="pill" size="sm" />
           <p class="text-xs text-muted">
             Jeder Kunde bekommt die Texte in seiner Sprache (Kunden → Sprache).
-            Platzhalter: {unser_dokument} (passend zur Belegart, z. B. „unsere Rechnung“, „unser Angebot“), {dokument}, {nummer}, {betrag}, {faellig} (Fälligkeit bzw. „gültig bis“ beim Angebot), {absender}.
+            Platzhalter: {anrede} (z. B. „Sehr geehrter Herr Müller,“ aus Anrede und Nachname des Kunden bzw. Ansprechpartners, sonst „Sehr geehrte Damen und Herren,“), {unser_dokument} (passend zur Belegart, z. B. „unsere Rechnung“, „unser Angebot“), {dokument}, {nummer}, {betrag}, {faellig} (Fälligkeit bzw. „gültig bis“ beim Angebot), {absender}.
             <template v-if="textLanguage === 'en'">
               Auf Englisch werden sie englisch gefüllt: „our invoice“, „invoice“ (klein geschrieben), „€135.00“, „10 Dec 2026“.
             </template>

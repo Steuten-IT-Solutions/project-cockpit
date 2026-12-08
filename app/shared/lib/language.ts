@@ -62,8 +62,8 @@ export function ourDocumentIn(language: Language, kind: DocumentKind): string {
 }
 
 export const DEFAULT_MAIL_TEXTS: Record<Language, string> = {
-  de: 'Sehr geehrte Damen und Herren,\n\nanbei erhalten Sie {unser_dokument} {nummer} über {betrag}.\n\nMit freundlichen Grüßen\n{absender}',
-  en: 'Dear Sir or Madam,\n\nPlease find attached {unser_dokument} {nummer} for {betrag}.\n\nKind regards\n{absender}',
+  de: '{anrede}\n\nanbei erhalten Sie {unser_dokument} {nummer} über {betrag}.\n\nMit freundlichen Grüßen\n{absender}',
+  en: '{anrede}\n\nPlease find attached {unser_dokument} {nummer} for {betrag}.\n\nKind regards\n{absender}',
 }
 
 /** "Rechnung R-2026-0001 – Steuten IT Solutions". */
