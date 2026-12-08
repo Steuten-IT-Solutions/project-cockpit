@@ -31,6 +31,8 @@ export interface CalendarSettings {
 export interface CalendarCustomer {
   id: number
   name: string
+  /** One line ("Weg 1, 40668 Meerbusch"), only in the choices of the form: proposed as the address for "Vor Ort". */
+  address?: string
 }
 
 /** An appointment of the user's own Microsoft 365 calendar, for the calendar view. */
@@ -50,6 +52,8 @@ export interface CalendarEvent {
   blockerOf: string | null
   /** The customer the appointment is for (for a series: the series'); always null for users without the sales role. */
   customer: CalendarCustomer | null
+  /** "Art": Teams, Telefon, Vor Ort or Sonstiges (an Outlook category, shared/lib/calendar.ts), or null. */
+  kind: string | null
 }
 
 /** One appointment with its details, for the appointment card. */

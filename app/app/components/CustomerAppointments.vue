@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { today } from '#shared/lib/erp'
-import { periodLabel } from '#shared/lib/calendar'
+import { KIND_ICONS, periodLabel } from '#shared/lib/calendar'
 import type { CalendarCustomer, CalendarEvent } from '#shared/types/calendar'
 
 // Customer page → "Anstehende Termine": the appointments in the user's own Microsoft 365 calendar
@@ -48,11 +48,11 @@ function openNew() {
           @click="dialogs?.openCard(e)"
         >
           <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary" aria-hidden="true">
-            <UIcon name="i-lucide-calendar-days" class="size-[18px]" />
+            <UIcon :name="e.kind && e.kind in KIND_ICONS ? KIND_ICONS[e.kind as keyof typeof KIND_ICONS] : 'i-lucide-calendar-days'" class="size-[18px]" />
           </span>
           <span class="min-w-0 flex-1 text-sm">
             <strong class="block truncate">{{ e.title }}</strong>
-            <span class="block truncate text-xs text-muted">{{ periodLabel(e.start, e.end, e.allDay, timezone) }}<span v-if="e.location"> · {{ e.location }}</span></span>
+            <span class="block truncate text-xs text-muted">{{ periodLabel(e.start, e.end, e.allDay, timezone) }}<span v-if="e.kind"> · {{ e.kind }}</span><span v-if="e.location"> · {{ e.location }}</span></span>
           </span>
         </button>
       </li>

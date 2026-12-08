@@ -55,7 +55,9 @@ export class CalendarCustomers {
 
   /** Customers that can be chosen: the active ones, by name. */
   async choices(): Promise<CalendarCustomer[]> {
-    return await rows<CalendarCustomer>(this.pool, 'SELECT id, name FROM customers WHERE archived_at IS NULL ORDER BY name, id')
+    const list = await rows<{ id: number, name: string, street: string, postcode: string, city: string }>(this.pool,
+      'SELECT id, name, street, postcode, city FROM customers WHERE archived_at IS NULL ORDER BY name, id')
+    return list.map(c => ({ id: c.id, name: c.name, address: [c.street.trim(), `${c.postcode} ${c.city}`.trim()].filter(p => p !== '').join(', ') }))
   }
 
   /** The customer for a new link, or null if it does not exist or is archived. */

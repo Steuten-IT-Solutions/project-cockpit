@@ -3,7 +3,7 @@ import { customerOf, linkId, parseCustomerId } from '../../server/lib/calendar/c
 import { busyTimes, IcsError, localToUtc, MAX_BUSY } from '../../server/lib/calendar/ics'
 import { type Blocker, blockerText, contentHash, normalizeUrl, plan, syncSummary } from '../../server/lib/calendar/sync'
 import { bodyText, type GraphEvent, midnightUtc, toDays, toDetail, toEvents } from '../../server/lib/calendar/view'
-import { addDays, dayLabel, mondayOf, periodLabel, weekLabel, weekNumber } from '../../shared/lib/calendar'
+import { addDays, dayLabel, kindOf, locationLabel, locationLink, mondayOf, parseKind, periodLabel, weekLabel, weekNumber, withKind } from '../../shared/lib/calendar'
 
 const ZONE = 'Europe/Berlin'
 const FROM = Date.parse('2026-12-07T00:00:00Z')
@@ -225,8 +225,8 @@ describe('calendar view', () => {
       g('c', '2026-12-08T08:00:00', '2026-12-08T09:00:00', { isCancelled: true }),
     ], new Map([['b', 'Privat']]))
     expect(events).toEqual([
-      { id: 'a', title: '(ohne Titel)', start: '2026-12-08 08:00:00', end: '2026-12-08 09:00:00', allDay: false, showAs: 'busy', location: null, link: 'https://outlook.office365.com/owa/?itemid=1', blockerOf: null, customer: null },
-      { id: 'b', title: 'b', start: '2026-12-08 10:00:00', end: '2026-12-08 11:00:00', allDay: false, showAs: 'busy', location: 'Büro', link: null, blockerOf: 'Privat', customer: null },
+      { id: 'a', title: '(ohne Titel)', start: '2026-12-08 08:00:00', end: '2026-12-08 09:00:00', allDay: false, showAs: 'busy', location: null, link: 'https://outlook.office365.com/owa/?itemid=1', blockerOf: null, customer: null, kind: null },
+      { id: 'b', title: 'b', start: '2026-12-08 10:00:00', end: '2026-12-08 11:00:00', allDay: false, showAs: 'busy', location: 'Büro', link: null, blockerOf: 'Privat', customer: null, kind: null },
     ])
   })
 
@@ -246,6 +246,22 @@ describe('calendar view', () => {
     expect(customerOf(links, 'none', null)).toBeNull()
     expect(linkId('occurrence', 'series')).toBe('series')
     expect(linkId('single', null)).toBe('single')
+  })
+
+  it('keeps the kind of an appointment as an Outlook category and links phone and address', () => {
+    expect(kindOf(['Rot', 'Telefon'])).toBe('Telefon')
+    expect(kindOf(null)).toBeNull()
+    expect(withKind(['Rot', 'Teams', 'Nicht im Kalender-Link'], 'Vor Ort')).toEqual(['Rot', 'Nicht im Kalender-Link', 'Vor Ort'])
+    expect(withKind(['Rot', 'Teams'], null)).toEqual(['Rot'])
+    expect([undefined, null, '', 'Teams', 'Fax'].map(parseKind)).toEqual([undefined, null, null, 'Teams', false])
+    expect(toEvents([g('a', '2026-12-08T08:00:00', '2026-12-08T09:00:00', { categories: ['Telefon'] })], new Map())[0]!.kind).toBe('Telefon')
+    expect(locationLink('Telefon', '+49 (0) 2150 / 12-34')).toMatchObject({ href: 'tel:+4921501234' })
+    expect(locationLink('Telefon', '0171 1234567')).toMatchObject({ href: 'tel:01711234567' })
+    expect(locationLink('Telefon', 'ruft an')).toBeNull()
+    expect(locationLink('Vor Ort', 'Weg 1, 40668 Meerbusch')).toMatchObject({ href: 'https://www.google.com/maps/search/?api=1&query=Weg%201%2C%2040668%20Meerbusch' })
+    expect(locationLink(null, 'Büro')).toBeNull()
+    expect(locationLink('Vor Ort', '  ')).toBeNull()
+    expect([locationLabel('Telefon'), locationLabel('Vor Ort'), locationLabel(null)]).toEqual(['Telefonnummer', 'Adresse', 'Ort'])
   })
 
   it('reads the chosen customer of a form', () => {

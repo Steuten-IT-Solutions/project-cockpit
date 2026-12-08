@@ -1,4 +1,5 @@
 import type { CalendarCustomer, CalendarDay, CalendarEvent, CalendarEventDetail } from '#shared/types/calendar'
+import { kindOf } from '#shared/lib/calendar'
 import { customerOf } from './customers'
 import { type GraphClient, GraphError } from '../graph/client'
 import { localToUtc } from './ics'
@@ -82,6 +83,7 @@ function toEvent(e: GraphEvent, blockers: Map<string, string>, customers: Map<st
     blockerOf: blockers.get(e.id) ?? null,
     // Blockers stand for appointments elsewhere; they never belong to a customer.
     customer: blockers.has(e.id) ? null : customerOf(customers, e.id, e.seriesMasterId),
+    kind: kindOf(e.categories),
   }
 }
 
@@ -148,7 +150,7 @@ export async function readEvent(client: GraphClient, mailbox: string, id: string
  */
 export async function readCalendar(client: GraphClient, mailbox: string, from: string, to: string): Promise<GraphEvent[]> {
   const events: GraphEvent[] = []
-  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink,seriesMasterId'
+  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink,seriesMasterId,categories'
   let path: string | null = `/users/${encodeURIComponent(mailbox)}/calendarView?startDateTime=${from}&endDateTime=${to}&$select=${select}&$orderby=start/dateTime&$top=200`
   for (let page = 0; path !== null && page < PAGE_LIMIT; page++) {
     const data: { 'value': GraphEvent[], '@odata.nextLink'?: string } = await client.json('GET', path)
@@ -166,7 +168,7 @@ export async function readCalendar(client: GraphClient, mailbox: string, from: s
  * knows (the appointment was deleted in Outlook) come back as `gone`, so their links can go too.
  */
 export async function readLinked(client: GraphClient, mailbox: string, ids: string[], from: string, to: string): Promise<{ events: GraphEvent[], gone: string[] }> {
-  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink,seriesMasterId,type'
+  const select = 'id,subject,start,end,isAllDay,isCancelled,showAs,location,webLink,seriesMasterId,type,categories'
   const base = `/users/${encodeURIComponent(mailbox)}/events`
   const utc = (value: string) => value.slice(0, 19)
   const events: GraphEvent[] = []

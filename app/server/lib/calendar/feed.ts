@@ -105,16 +105,19 @@ export function toIcs(events: FeedGraphEvent[], blockers: Set<string>, name: str
 }
 
 /**
- * Sets or takes away "Nicht im Kalender-Link" (the category FEED_EXCLUDED) on an appointment, for
- * a series on the series itself: its appointments take the category from it. Changed
- * appointments of the series (exceptions, e.g. the one just edited) keep their own categories in
- * Outlook, so they are changed one by one, as far ahead as the calendar address reaches.
+ * Changes the categories of an appointment, for a series on the series itself: its appointments
+ * take the categories from it. Changed appointments of the series (exceptions, e.g. the one just
+ * edited) keep their own categories in Outlook, so they are changed one by one, as far ahead as
+ * the calendar address reaches. `change` gets the current categories and returns the new ones;
+ * an appointment whose categories stay the same is not written.
  */
-export async function setFeedExcluded(client: GraphClient, mailbox: string, id: string, isSeries: boolean, excluded: boolean, now: number = Date.now()): Promise<void> {
+export async function changeCategories(client: GraphClient, mailbox: string, id: string, isSeries: boolean, change: (categories: string[]) => string[], now: number = Date.now()): Promise<void> {
   const events = `/users/${encodeURIComponent(mailbox)}/events`
   const set = async (eventId: string, categories: string[] | null | undefined) => {
-    if ((categories ?? []).includes(FEED_EXCLUDED) === excluded) return
-    await client.call('PATCH', `${events}/${encodeURIComponent(eventId)}`, { json: { categories: withFeedExcluded(categories ?? [], excluded) } })
+    const before = categories ?? []
+    const after = change(before)
+    if (after.length === before.length && after.every((c, i) => c === before[i])) return
+    await client.call('PATCH', `${events}/${encodeURIComponent(eventId)}`, { json: { categories: after } })
   }
   const current = await client.json<{ categories?: string[] | null }>('GET', `${events}/${encodeURIComponent(id)}?$select=categories`)
   await set(id, current.categories)
@@ -128,4 +131,9 @@ export async function setFeedExcluded(client: GraphClient, mailbox: string, id: 
     const next = data['@odata.nextLink']
     path = next === undefined ? null : next.slice(next.indexOf('/v1.0/') + 5)
   }
+}
+
+/** Sets or takes away "Nicht im Kalender-Link" (the category FEED_EXCLUDED); see changeCategories. */
+export async function setFeedExcluded(client: GraphClient, mailbox: string, id: string, isSeries: boolean, excluded: boolean, now: number = Date.now()): Promise<void> {
+  await changeCategories(client, mailbox, id, isSeries, categories => withFeedExcluded(categories, excluded), now)
 }

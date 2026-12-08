@@ -264,7 +264,7 @@ describe('Calendar sync', () => {
       (32, 'private', 'Erika Meier', 'Weg 2', '40668', 'Meerbusch', 'DE', UTC_TIMESTAMP())`)
     await sql('UPDATE customers SET archived_at = UTC_TIMESTAMP() WHERE id = 32')
     const links = new CalendarCustomers(pool)
-    expect(await links.choices()).toContainEqual({ id: 31, name: 'Acme GmbH' })
+    expect(await links.choices()).toContainEqual({ id: 31, name: 'Acme GmbH', address: 'Weg 1, 40668 Meerbusch' })
     expect((await links.choices()).some(c => c.id === 32)).toBe(false)
     expect(await links.active(31)).toEqual({ id: 31, name: 'Acme GmbH' })
     expect(await links.active(32)).toBeNull()
