@@ -102,7 +102,13 @@ export async function commitSession(event: H3Event): Promise<void> {
   setCookie(event, sessionCookieName(event), session.token, {
     httpOnly: true,
     secure: useRuntimeConfig(event).secureCookies,
-    sameSite: 'strict',
+    // Lax, not Strict: Android starts the installed app with a navigation it counts as coming
+    // from another site, and a Strict cookie is left off it. The server then saw no login and
+    // its new anonymous session replaced the cookie, so closing the app logged the user out.
+    // Lax still keeps the cookie off every cross-site request except top-level GET navigations;
+    // GET never changes anything here, and every change needs the X-CSRF-Token header and passes
+    // the Origin check (server/middleware/session.ts).
+    sameSite: 'lax',
     path: '/',
     ...(maxAge === null ? {} : { maxAge }),
   })

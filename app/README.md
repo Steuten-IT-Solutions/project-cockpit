@@ -91,7 +91,8 @@ The same rules as the PHP cockpit, checked by the integration tests:
   no roles: there every set-up user, disabled ones included, could do everything.
 - **Sessions:** stored in `web_sessions`; the cookie holds a random token, the table only its
   SHA-256. New token on every login step, 2 h idle and 12 h absolute timeout, deleted on logout.
-  Cookie `HttpOnly`, `SameSite=Strict`, `Secure` with the `__Host-` prefix. With "Auf diesem Gerät
+  Cookie `HttpOnly`, `SameSite=Lax` (Strict cookies are left off when Android starts the installed
+  app, which logged users out), `Secure` with the `__Host-` prefix. With "Auf diesem Gerät
   angemeldet bleiben" (ticked by default only in the installed app) the session lasts 14 days idle
   and 30 days absolute, and the cookie gets a matching `Max-Age`, so it survives closing the app;
   the server enforces both timeouts itself. A new full login (password and code) is needed after that.
