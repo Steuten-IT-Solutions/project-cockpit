@@ -32,7 +32,7 @@ LANGUAGES = {
 # file name -> (address, a word the page title must contain)
 APPS = {
     'marine': ('https://marinekompanie-lank.de/app', 'Marinekompanie'),
-    # 'bruderschaft': ('https://bruderschaft-lanklatum-app.de/', 'Sebastianus'),  # may be shown from 10 Dec 2026
+    'bruderschaft': ('https://bruderschaft-lanklatum-app.de/', 'Sebastianus'),
     'toolbox': ('https://toolbox-hub.app', 'ToolBox'),
     'garden': ('https://my-garden-planner.app', 'Garden'),
     'party': ('https://partyplaylist.app', 'PartyPlaylist'),
