@@ -1,4 +1,5 @@
 import { EngineInputError } from '../../../lib/erp/engine'
+import { BankRepository } from '../../../lib/erp/bank'
 import { IncomingRepository } from '../../../lib/erp/incoming'
 
 // One incoming invoice. For an e-invoice the XML is read again, so its positions can be
@@ -19,9 +20,11 @@ export default defineEventHandler(async (event) => {
       if (!(e instanceof EngineInputError)) throw e
     }
   }
-  const [supplier, otherIbans, projects, all] = await Promise.all([repository.supplier(invoice.supplierId), repository.otherIbans(invoice), erp.master.projects(), repository.list()])
+  const [supplier, otherIbans, projects, all, booking] = await Promise.all([repository.supplier(invoice.supplierId), repository.otherIbans(invoice), erp.master.projects(), repository.list(),
+    new BankRepository(erp.pool).forInvoice(invoice.id)])
   // The supplier's other documents: a credit note can be linked to one of its invoices,
   // and an invoice shows the credit notes that refer to it.
   const siblings = all.filter(i => i.supplierId === invoice.supplierId && i.id !== invoice.id)
-  return { invoice, supplier, otherIbans, parsed, projects, siblings, today: erp.today() }
+  // The bank booking that paid it, when one was assigned on the Kontoauszüge page.
+  return { invoice, supplier, otherIbans, parsed, projects, siblings, booking, lastPaidFrom: await repository.lastPaidFrom(), today: erp.today() }
 })

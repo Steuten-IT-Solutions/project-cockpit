@@ -138,7 +138,7 @@ Known, accepted differences from the PHP cockpit:
 
 Sales and invoicing without bookkeeping, under `/erp` (pages in `app/pages/erp`, API in
 `server/api/erp`, logic in `server/lib/erp`, rules shared with the pages in
-`shared/lib/erp.ts`). Tables: migrations `0013` to `0018`.
+`shared/lib/erp.ts`). Tables: migrations `0013` to `0018`, bank statements `0047`.
 
 | Module | What it does |
 | --- | --- |
@@ -148,6 +148,7 @@ Sales and invoicing without bookkeeping, under `/erp` (pages in `app/pages/erp`,
 | Recurring invoices | On each date the background jobs write a draft for the period (Leistungszeitraum on the invoice); finalizing stays manual. An article can carry a rhythm (e.g. "Wartung jährlich", 12 months) that sets the interval. A recurring invoice marked as **maintenance contract** of a company app (its project = the app's repository) feeds `KOMPANIE_WARTUNG` and the app (see the main README, *Maintenance contracts*). |
 | Quotes and orders | Angebote (A-) and Auftragsbestätigungen (AB-) as PDF; quote → order → invoice draft. |
 | Time and services | Hours or flat services per customer, project and order; selected entries become one invoice draft. |
+| Bank statements | Kontoauszüge as CAMT files (camt.053, camt.052, also zipped; `server/lib/erp/camt.ts`). The business account (the IBAN of the settings) keeps the file unchanged and every booking; a booking already known from an earlier file is skipped, transfers between own accounts (e.g. a tax pocket) are set aside at once. Any other account counts as private: the upload is only read, the page shows the debits that fit an incoming invoice, and only the confirmed ones are stored (the file and all other bookings are dropped). Suggestions come from invoice number, amount, known account and name (`server/lib/erp/bankMatch.ts`); assigning marks the invoice as paid on the booking day with the amount debited and from which account. Paid from a private account counts as Privateinlage in the report and the export. Only super users. |
 | Export and evaluation | ZIP of a period with every document and file as stored plus CSV lists; yearly sums (by invoice date and by payment date, as the EÜR counts) and the § 19 UStG limits. |
 
 **The e-invoice stays in PHP.** `server/lib/erp/engine.ts` runs `php bin/invoice.php render|read`

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { day, euro, ibanText, INCOMING_CATEGORIES, priceText, type ShareForm, shareForms, sharesBody, splitCents, UNITS } from '#shared/lib/erp'
-import type { Choice, IncomingInvoice, Supplier } from '#shared/types/erp'
+import type { BankTransaction, Choice, IncomingInvoice, Supplier } from '#shared/types/erp'
 
 // One incoming invoice: what the e-invoice says, the stored file, payment and corrections.
 interface Parsed {
@@ -9,7 +9,7 @@ interface Parsed {
   taxes: { category: string, rate: number, basisCents: number, taxCents: number }[]
   supplier: { name: string, vatId: string | null, street: string | null, postcode: string | null, city: string | null }
 }
-interface Page { invoice: IncomingInvoice, supplier: Supplier | null, otherIbans: string[], parsed: Parsed | null, projects: Choice[], siblings: IncomingInvoice[], today: string }
+interface Page { invoice: IncomingInvoice, supplier: Supplier | null, otherIbans: string[], parsed: Parsed | null, projects: Choice[], siblings: IncomingInvoice[], booking: BankTransaction | null, lastPaidFrom: 'business' | 'private', today: string }
 
 const route = useRoute()
 const id = computed(() => String(route.query.id ?? ''))
@@ -77,12 +77,16 @@ const paidOn = ref('')
 watch(() => data.value?.today, (t) => { paidOn.value = t ?? '' }, { immediate: true })
 // The amount actually debited, when the bank took a little more or less (fees, exchange).
 const paidAmount = ref('')
+// From which account: "private" is a Privateinlage. Starts with the choice of the last invoice.
+const paidFrom = ref<'business' | 'private'>('business')
+watch(() => data.value?.lastPaidFrom, (v) => { paidFrom.value = v ?? 'business' }, { immediate: true })
+const paidFromItems = [{ value: 'business', label: 'Geschäftskonto' }, { value: 'private', label: 'Privatkonto (Einlage)' }]
 const paidDifference = computed(() => {
   const i = data.value?.invoice
   return i?.paidCents != null ? i.paidCents - i.grossCents : 0
 })
 async function setPaid(date: string) {
-  if (await run('paid', () => cockpitPost(`/api/erp/incoming/${id.value}/paid`, { paidOn: date, paidAmount: date === '' ? '' : paidAmount.value })) !== null) {
+  if (await run('paid', () => cockpitPost(`/api/erp/incoming/${id.value}/paid`, { paidOn: date, paidAmount: date === '' ? '' : paidAmount.value, paidFrom: paidFrom.value })) !== null) {
     paidAmount.value = ''
     await refresh()
   }
@@ -110,6 +114,7 @@ const { open: openFile, busy: fileBusy } = useOpenFile()
       </PageTitle>
       <UBadge v-if="isCredit" color="warning" variant="subtle" label="Gutschrift" />
       <UBadge v-if="data.invoice.status === 'paid'" color="success" variant="subtle" :label="`${isCredit ? 'Erstattet' : 'Bezahlt'} am ${day(data.invoice.paidOn)}`" />
+      <UBadge v-if="data.invoice.status === 'paid' && data.invoice.paidFrom === 'private'" color="warning" variant="subtle" label="privat bezahlt (Einlage)" />
       <UBadge v-else-if="data.invoice.status === 'discarded'" color="neutral" variant="subtle" label="Verworfen" />
       <UBadge v-else color="info" variant="subtle" label="Offen" />
     </div>
@@ -249,6 +254,9 @@ v-if="ibanChanged" color="error" variant="subtle" icon="i-lucide-shield-alert"
           <UFormField :label="isCredit ? 'Gutgeschrieben (€)' : 'Abgebucht (€)'" hint="nur wenn abweichend">
             <UInput v-model="paidAmount" inputmode="decimal" :placeholder="priceText(data.invoice.grossCents)" class="w-36" />
           </UFormField>
+          <UFormField label="Bezahlt von">
+            <USelect v-model="paidFrom" :items="paidFromItems" class="w-48" />
+          </UFormField>
           <UButton icon="i-lucide-check" :loading="busy === 'paid'" @click="setPaid(paidOn)">
             {{ isCredit ? 'Als erstattet markieren' : 'Als bezahlt markieren' }}
           </UButton>
@@ -257,7 +265,12 @@ v-if="ibanChanged" color="error" variant="subtle" icon="i-lucide-shield-alert"
           {{ isCredit ? 'Gutgeschrieben' : 'Abgebucht' }} {{ euro(data.invoice.paidCents!) }},
           Abweichung zur Rechnung {{ euro(paidDifference) }} (z. B. Bankgebühr oder Kursdifferenz).
         </p>
-        <UButton v-if="data.invoice.status !== 'open'" color="neutral" variant="outline" :loading="busy === 'paid'" @click="setPaid('')">
+        <p v-if="data.booking" class="w-full text-sm">
+          Laut Kontoauszug{{ data.booking.accountKind === 'private' ? ' (Privatkonto)' : '' }}: {{ day(data.booking.bookingDate) }},
+          {{ data.booking.counterpartyName ?? 'ohne Namen' }}, {{ euro(Math.abs(data.booking.amountCents)) }}.
+          <NuxtLink to="/erp/bank?filter=matched" class="underline">Zuordnung unter Kontoauszüge</NuxtLink>
+        </p>
+        <UButton v-if="data.invoice.status !== 'open' && !data.booking" color="neutral" variant="outline" :loading="busy === 'paid'" @click="setPaid('')">
           Wieder auf offen setzen
         </UButton>
         <UButton v-if="!confirmDiscard" color="error" variant="ghost" @click="confirmDiscard = true">
