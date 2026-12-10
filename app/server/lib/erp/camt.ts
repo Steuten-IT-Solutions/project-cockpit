@@ -29,7 +29,7 @@ export interface CamtBooking {
 }
 
 export interface CamtStatement {
-  format: 'camt.053' | 'camt.052'
+  format: 'camt.053' | 'camt.052' | 'revolut-csv'
   accountIban: string | null
   fromDate: string | null
   toDate: string | null

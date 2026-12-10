@@ -156,5 +156,5 @@ export function isOwnTransfer(booking: Pick<MatchBooking, 'counterpartyName' | '
   if (booking.counterpartyIban !== null && own.ibans.includes(booking.counterpartyIban)) return true
   const name = booking.counterpartyName === null ? '' : nameWords(booking.counterpartyName).join(' ')
   if (name !== '' && own.names.some(n => nameWords(n).join(' ') === name)) return true
-  return [booking.counterpartyName, booking.purpose, booking.bookingText].some(v => v !== null && /\b(pocket|tresor|vault)\b/i.test(v))
+  return [booking.counterpartyName, booking.purpose, booking.bookingText].some(v => v !== null && /\b(pocket|tresor|vault|spartopf)\b/i.test(v))
 }

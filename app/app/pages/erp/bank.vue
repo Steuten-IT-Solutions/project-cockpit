@@ -163,7 +163,8 @@ const { open: openFile, busy: fileBusy } = useOpenFile()
       Kontoauszüge
     </PageTitle>
     <p class="max-w-3xl text-sm text-muted">
-      Lade den Kontoauszug als CAMT-Datei hoch (im Online-Banking meist „Export“ → „CAMT“ oder „camt.053“, auch als ZIP).
+      Lade den Kontoauszug als CAMT-Datei hoch (im Online-Banking meist „Export“ → „CAMT“ oder „camt.053“, auch als ZIP)
+      oder bei Revolut den Kontoauszug als CSV (Revolut Pro bietet kein CAMT).
       Das Cockpit sucht die Eingangsrechnungen, die eine Abbuchung bezahlt hat. Erst wenn du eine Zuordnung bestätigst,
       gilt die Rechnung als bezahlt, am Buchungstag und mit dem abgebuchten Betrag.
     </p>
@@ -179,10 +180,10 @@ const { open: openFile, busy: fileBusy } = useOpenFile()
           <li>
             <strong class="text-highlighted">Geschäftskonto</strong>
             <template v-if="data.businessIban">
-              ({{ ibanText(data.businessIban) }}, aus den Einstellungen):
+              ({{ ibanText(data.businessIban) }}, aus den Einstellungen, bei einer Revolut-CSV das Produkt „Pro“):
             </template>
             <template v-else>
-              (keine IBAN in den Einstellungen):
+              (keine IBAN in den Einstellungen; bei einer Revolut-CSV das Produkt „Pro“):
             </template>
             Datei und alle Buchungen werden gespeichert. Abbuchungen ohne Rechnung bleiben offen, bis du sie zuordnest oder beiseitelegst.
           </li>
@@ -195,9 +196,9 @@ const { open: openFile, busy: fileBusy } = useOpenFile()
         <UAlert v-if="uploadError" color="error" variant="subtle" :title="uploadError" role="alert" />
         <div class="flex flex-wrap items-center gap-2">
           <input
-ref="fileInput" type="file" accept=".xml,.zip,application/xml,text/xml,application/zip"
+ref="fileInput" type="file" accept=".xml,.zip,.csv,application/xml,text/xml,application/zip,text/csv"
             class="block w-full max-w-md text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-primary/15 file:px-4 file:py-2.5 file:font-medium file:text-primary"
-            aria-label="CAMT-Datei" @change="pickFile">
+            aria-label="Kontoauszug-Datei" @change="pickFile">
           <UButton v-if="preview === null" icon="i-lucide-upload" :loading="busy === 'upload'" :disabled="file === null" @click="upload">
             Einlesen
           </UButton>

@@ -5,6 +5,7 @@ import { type Candidate, isOwnTransfer, type MatchInvoice, type OwnAccounts, OWN
 import { type CamtBooking, CamtError, readCamt, type CamtStatement } from './camt'
 import { InvoiceError } from './invoices'
 import { exec, num, one, rows, type Sql, transaction } from './sql'
+import { isRevolutCsv, readRevolutCsv } from './revolutCsv'
 import { isZip, unzip, ZipError } from './unzip'
 
 // Bank statements (Kontoauszüge) as CAMT files, from two kinds of account:
@@ -42,11 +43,21 @@ function xmlFiles(data: Buffer): { format: 'zip' | 'xml', files: Buffer[] } {
   return { format: 'xml', files: [data] }
 }
 
-/** The statements of an upload; a broken or foreign file becomes a German message. */
-function readFile(data: Buffer): { container: 'zip' | 'xml', statements: CamtStatement[] } {
+/**
+ * The statements of an upload: CAMT (XML or ZIP) or Revolut's CSV. A broken or foreign file
+ * becomes a German message; so does a file without any booked transaction.
+ */
+function readFile(data: Buffer): { container: 'zip' | 'xml' | 'csv', statements: (CamtStatement & { products?: string[] })[] } {
   try {
-    const { format, files } = xmlFiles(data)
-    return { container: format, statements: files.flatMap(f => readCamt(f.toString('utf8'))) }
+    const text = data.toString('utf8')
+    const result = !isZip(data) && isRevolutCsv(text)
+      ? { container: 'csv' as const, statements: [readRevolutCsv(text)] }
+      : (() => {
+          const { format, files } = xmlFiles(data)
+          return { container: format, statements: files.flatMap(f => readCamt(f.toString('utf8'))) }
+        })()
+    if (result.statements.every(s => s.bookings.length === 0)) throw new InvoiceError('Die Datei enthält keine abgeschlossenen Buchungen.')
+    return result
   }
   catch (e) {
     if (e instanceof CamtError || e instanceof ZipError) throw new InvoiceError(e.message)
@@ -98,16 +109,20 @@ async function assign(db: Sql, id: number, invoiceId: number, now: string): Prom
 export const compactIban = (iban: string) => iban.replace(/\s+/g, '').toUpperCase()
 
 /**
- * Whether an upload is from the business account: every statement in it names the IBAN of the
- * company settings (the one on the invoices). Anything else counts as private, also a file
- * without IBAN, so private bookings are never stored by mistake. A ZIP with both is refused.
+ * Whether an upload is from the business account. A CAMT statement names its IBAN, which must
+ * be the IBAN of the company settings (the one on the invoices). Revolut's CSV names no IBAN;
+ * there the product "Pro" (Revolut Pro, the business account) counts. Anything else is
+ * private, also a file without IBAN, so private bookings are never stored by mistake. A file
+ * with both is refused.
  */
 export function accountKind(data: Buffer, businessIban: string | null): { kind: 'business' | 'private', accounts: string[] } {
   const statements = readFile(data).statements
   const business = businessIban === null ? null : compactIban(businessIban)
-  const own = statements.map(s => s.accountIban !== null && s.accountIban === business)
+  const own = statements.flatMap(s => s.products !== undefined
+    ? s.products.map(p => p === 'pro')
+    : [s.accountIban !== null && s.accountIban === business])
   if (own.some(v => v) && !own.every(v => v)) {
-    throw new InvoiceError('Die Datei enthält Auszüge vom Geschäftskonto und von anderen Konten. Bitte lade sie getrennt hoch.')
+    throw new InvoiceError('Die Datei enthält Buchungen vom Geschäftskonto und von anderen Konten. Bitte lade sie getrennt hoch.')
   }
   const accounts = [...new Set(statements.map(s => s.accountIban).filter(v => v !== null))]
   return { kind: own.length > 0 && own.every(v => v) ? 'business' : 'private', accounts }
@@ -132,7 +147,7 @@ export class BankRepository {
     const formats = [...new Set(statements.map(s => s.format))].join(', ')
     return transaction(this.pool, async (db) => {
       const result = await exec(db, `INSERT INTO bank_files (file_name, file_type, file_sha256, format, accounts, from_date, to_date, entries, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [file.name.slice(0, 190), container === 'zip' ? 'application/zip' : 'application/xml', sha,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [file.name.slice(0, 190), { zip: 'application/zip', xml: 'application/xml', csv: 'text/csv' }[container], sha,
         formats.slice(0, 20), accounts.join(', ').slice(0, 255) || null, dates[0] ?? null, dates.at(-1) ?? null, bookings.length, now])
       const fileId = result.insertId
       await exec(db, 'INSERT INTO bank_file_contents (bank_file_id, content, created_at) VALUES (?, ?, ?)', [fileId, file.data, now])

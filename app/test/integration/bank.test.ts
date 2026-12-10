@@ -127,6 +127,27 @@ describe('Kontoauszüge', () => {
     expect((await page()).transactions.find(t => t.amountCents === -19000)).toMatchObject({ status: 'ignored' })
   })
 
+  it('reads Revolut CSV: "Pro" is the business account, other products are private', async () => {
+    const header = 'Art,Produkt,Datum des Beginns,Datum des Abschlusses,Beschreibung,Betrag,GebÃ¼hr,WÃ¤hrung,Status,Kontostand'
+    await sql(`INSERT INTO incoming_invoices (id, supplier_id, status, number, issue_date, net_cents, tax_cents, gross_cents, category, format, file_name, file_type, file_sha256, created_at, updated_at)
+      VALUES (3, 1, 'open', 'RE-2026-4800', '2026-12-01', 1190, 0, 1190, 'hosting', 'other', 'r.pdf', 'application/pdf', SHA2('r3', 256), NOW(), NOW())`)
+    const pro = [header,
+      'Kartenzahlung,Pro,2026-12-02 09:12:01,2026-12-03 11:00:00,Hosting & Mehr,-11.90,0.00,EUR,ABGESCHLOSSEN,88.10',
+      'Überweisung,Pro,2026-12-06 08:00:00,2026-12-06 08:00:01,To pocket EUR Umsatzsteuer,-19.00,0.00,EUR,ABGESCHLOSSEN,69.10'].join('\n')
+    const stored = await upload(pro, 'revolut.csv')
+    expect(stored.json).toMatchObject({ kind: 'business', stored: true })
+    expect(stored.json.message).toContain('2 Buchungen')
+    expect(stored.json.message).toContain('1 davon sind Umbuchungen')
+    const card = (await page()).transactions.find(t => t.amountCents === -1190)!
+    expect(card).toMatchObject({ status: 'open', suggestion: { invoiceId: 3 } })
+
+    // The personal account ("Aktuell") is private: shown, not stored.
+    const personal = [header, 'Kartenzahlung,Aktuell,2026-12-02 09:12:01,2026-12-03 11:00:00,Supermarkt,-42.00,0.00,EUR,ABGESCHLOSSEN,10.00'].join('\n')
+    const preview = await upload(personal, 'privat.csv')
+    expect(preview.json).toMatchObject({ kind: 'private', stored: false, skipped: 1, bookings: [] })
+    expect((await upload(`${header}\n`, 'leer.csv')).json.statusMessage).toContain('keine abgeschlossenen Buchungen')
+  })
+
   it('sums the private deposits in the report', async () => {
     await send('POST', '/api/erp/incoming/2/paid', { paidOn: '2026-12-03', paidFrom: 'private' })
     const report = (await send('GET', '/api/erp/report?year=2026')).json.report as { totals: { privateDeposits: number } }
