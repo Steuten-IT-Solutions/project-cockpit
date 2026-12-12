@@ -251,6 +251,8 @@ export interface IncomingInvoice {
   paidOn: string | null
   /** The euros actually debited, when they differ from the gross amount (bank fees, exchange differences). */
   paidCents: number | null
+  /** Which account paid: 'private' is a Privateinlage; null when not said. */
+  paidFrom: 'business' | 'private' | null
   discardedReason: string | null
   createdAt: string
 }
@@ -344,4 +346,42 @@ export interface GraphSettings {
   sendEnabled: boolean
   /** Not retired ones, newest first. */
   certificates: GraphCertificateInfo[]
+}
+
+/** A booking read from a bank statement (CAMT); amountCents is negative for money out. */
+export interface BankTransaction {
+  id: number
+  /** null for a booking of a private account (the file is not kept). */
+  fileId: number | null
+  /** business: from a business account; private: from a private account (a Privateinlage). */
+  accountKind: 'business' | 'private'
+  accountIban: string | null
+  bookingDate: string
+  valueDate: string | null
+  amountCents: number
+  currency: string
+  counterpartyName: string | null
+  counterpartyIban: string | null
+  creditorId: string | null
+  mandateId: string | null
+  bookingText: string | null
+  purpose: string | null
+  status: 'open' | 'matched' | 'ignored'
+  incomingInvoiceId: number | null
+  ignoredReason: string | null
+}
+
+/** An invoice the page offers for a booking, with why it fits (server/lib/erp/bankMatch.ts). */
+export interface BankCandidate { invoiceId: number, score: number, reasons: string[] }
+
+/** An uploaded statement file, kept unchanged. */
+export interface BankFile {
+  id: number
+  fileName: string
+  format: string
+  accounts: string | null
+  fromDate: string | null
+  toDate: string | null
+  entries: number
+  createdAt: string
 }

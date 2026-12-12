@@ -10,7 +10,7 @@ interface Report {
   projects: { name: string, revenue: number, expenses: number }[]
   expensesGross: boolean
   categories: { category: string, gross: number }[]
-  totals: { invoicedNet: number, invoicedTax: number, skontoNet: number, skontoTax: number, received: number, expensesPaid: number, expensesInvoiced: number, paymentDifferences: number, openReceivables: number, openPayables: number }
+  totals: { invoicedNet: number, invoicedTax: number, skontoNet: number, skontoTax: number, received: number, expensesPaid: number, expensesInvoiced: number, paymentDifferences: number, privateDeposits: number, openReceivables: number, openPayables: number }
   smallBusiness: { previousYearReceived: number, currentYearReceived: number, limits: { previousYear: number, currentYear: number } }
 }
 const year = ref<number | null>(null)
@@ -76,6 +76,9 @@ const sb = computed(() => data.value?.report.smallBusiness)
         </p>
         <p v-if="data.report.totals.paymentDifferences !== 0" class="mt-1 text-xs text-muted">
           davon Abweichungen zur Rechnung (Bankgebühren, Kursdifferenzen) {{ euro(data.report.totals.paymentDifferences) }}
+        </p>
+        <p v-if="data.report.totals.privateDeposits !== 0" class="mt-1 text-xs text-muted">
+          davon vom Privatkonto bezahlt (Privateinlagen) {{ euro(data.report.totals.privateDeposits) }}
         </p>
       </UCard>
       <UCard>
