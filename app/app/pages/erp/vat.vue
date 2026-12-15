@@ -1,0 +1,261 @@
+<script setup lang="ts">
+import { day, euro } from '#shared/lib/erp'
+import { periodLabel, VAT_CASE_LABELS, VAT_CASES, type VatCase, type VatFields, type VatInvoice, type VatSuggestion } from '#shared/lib/vat'
+
+// The VAT return (Umsatzsteuer-Voranmeldung). As a small business the company only owes the
+// VAT on services from companies abroad (§ 13b UStG); this page shows for which months a return
+// is due and the values to type into Mein ELSTER. The computing is in shared/lib/vat.ts.
+useHead({ title: 'Umsatzsteuer · Cockpit' })
+
+interface Line { invoice: VatInvoice, vatCase: VatCase, suggested: VatSuggestion, baseCents: number | null }
+interface Filed { id: number, period: string, fields: VatFields, corrected: boolean, method: string, filedOn: string, note: string | null }
+interface Month { period: string, dueDate: string, lines: Line[], missingRates: string[], fields: VatFields, filed: Filed[], changedSinceFiling: boolean }
+interface Answer {
+  vat: {
+    year: number
+    months: Month[]
+    review: { invoice: VatInvoice, suggestion: VatSuggestion }[]
+    foreign: { invoice: VatInvoice, suggestion: VatSuggestion }[]
+    rates: { currency: string, period: string, rate: number | null, source: 'ecb' | 'manual' | null }[]
+  }
+  currentYear: number
+  today: string
+  smallBusiness: boolean
+  taxNumber: string | null
+}
+
+const year = ref<number | null>(null)
+const { data, refresh } = await useFetch<Answer>('/api/erp/vat', { query: computed(() => (year.value === null ? {} : { year: year.value })) })
+const { busy, run } = useAction()
+const yearItems = computed(() => {
+  const current = data.value?.currentYear ?? new Date().getFullYear()
+  return Array.from({ length: 4 }, (_, i) => current - i)
+})
+const selectedYear = computed({
+  get: () => data.value?.vat.year ?? data.value?.currentYear ?? new Date().getFullYear(),
+  set: (v: number) => { year.value = v },
+})
+
+/** Whole euros as the form asks for them ("volle EUR"), e.g. "76 €". */
+const wholeEuro = (value: number) => `${value.toLocaleString('de-DE')}\u00a0€`
+
+/** The Kennzahlen of a month as rows; only the ones with a value, Kz 83 always. */
+function fieldRows(f: VatFields) {
+  const all = [
+    { kz: '46', label: 'Sonstige Leistungen von Unternehmern aus der EU (§ 13b Abs. 1), Bemessungsgrundlage', value: wholeEuro(f.kz46), show: f.kz46 !== 0 || f.kz47 !== 0 },
+    { kz: '47', label: 'Steuer dazu (19 %)', value: euro(f.kz47), show: f.kz46 !== 0 || f.kz47 !== 0 },
+    { kz: '84', label: 'Andere Leistungen (§ 13b Abs. 2), z. B. von Unternehmern außerhalb der EU, Bemessungsgrundlage', value: wholeEuro(f.kz84), show: f.kz84 !== 0 || f.kz85 !== 0 },
+    { kz: '85', label: 'Steuer dazu (19 %)', value: euro(f.kz85), show: f.kz84 !== 0 || f.kz85 !== 0 },
+    { kz: '83', label: 'Verbleibende Umsatzsteuer-Vorauszahlung', value: euro(f.kz83), show: true },
+  ]
+  return all.filter(r => r.show)
+}
+
+type MonthState = { label: string, color: 'success' | 'warning' | 'error' | 'neutral' }
+function state(m: Month): MonthState {
+  const latest = m.filed.at(-1)
+  if (latest !== undefined && m.changedSinceFiling) return { label: 'geändert seit Abgabe: berichtigen', color: 'error' }
+  if (latest !== undefined) return { label: `abgegeben am ${day(latest.filedOn)}`, color: 'success' }
+  if (data.value && m.period >= data.value.today.slice(0, 7)) return { label: 'Monat läuft noch', color: 'neutral' }
+  if (data.value && data.value.today > m.dueDate) return { label: `überfällig seit ${day(m.dueDate)}`, color: 'error' }
+  return { label: `fällig am ${day(m.dueDate)}`, color: 'warning' }
+}
+
+// "Als abgegeben vermerken": date per month, today by default.
+const filedOn = reactive<Record<string, string>>({})
+const filedDate = (period: string) => filedOn[period] ?? data.value?.today ?? ''
+async function markFiled(m: Month) {
+  const ok = await run(`filed-${m.period}`, () => cockpitPost('/api/erp/vat/returns', { period: m.period, filedOn: filedDate(m.period) }))
+  if (ok !== null) await refresh()
+}
+
+// The case of a foreign invoice: "auto" stands for the ERP's suggestion (stored as NULL).
+const caseItems = (s: VatSuggestion) => [
+  { value: 'auto', label: `Vorschlag: ${VAT_CASE_LABELS[s.vatCase]}` },
+  ...VAT_CASES.map(c => ({ value: c, label: VAT_CASE_LABELS[c] })),
+]
+async function setCase(invoice: VatInvoice, value: string) {
+  const ok = await run(`case-${invoice.id}`, () => cockpitSend('PUT', `/api/erp/vat/invoices/${invoice.id}`, { vatCase: value === 'auto' ? null : value }))
+  if (ok !== null) await refresh()
+}
+
+// Rates typed in by hand (only needed if the ECB's could not be fetched or differs from the BMF list).
+const rateText = ref<Record<string, string>>({})
+const rateKeyOf = (r: { currency: string, period: string }) => `${r.currency} ${r.period}`
+const rateValue = (r: { currency: string, period: string, rate: number | null }) => rateText.value[rateKeyOf(r)] ?? (r.rate === null ? '' : String(r.rate).replace('.', ','))
+async function saveRate(r: { currency: string, period: string, rate: number | null }) {
+  const ok = await run(`rate-${rateKeyOf(r)}`, () => cockpitSend('PUT', '/api/erp/vat/rates', { currency: r.currency, period: r.period, rate: rateValue(r) }))
+  if (ok !== null) {
+    rateText.value = Object.fromEntries(Object.entries(rateText.value).filter(([k]) => k !== rateKeyOf(r)))
+    await refresh()
+  }
+}
+</script>
+
+<template>
+  <div v-if="data" class="space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <PageTitle>
+        Umsatzsteuer {{ data.vat.year }}
+      </PageTitle>
+      <USelect v-model="selectedYear" :items="yearItems" class="w-28" aria-label="Jahr" />
+    </div>
+
+    <p class="max-w-3xl text-sm text-muted">
+      Als Kleinunternehmer stellst du keine Umsatzsteuer in Rechnung. Kaufst du aber Leistungen bei Firmen im Ausland ein, die ohne deutsche Umsatzsteuer abrechnen,
+      schuldest du die Steuer selbst (§ 13b UStG). Für jeden Monat mit solchen Rechnungen musst du bis zum 10. des Folgemonats eine Umsatzsteuer-Voranmeldung abgeben
+      und die Steuer zahlen; Monate ohne solche Rechnungen brauchen keine (§ 18 Abs. 4a UStG). Vorsteuer darfst du als Kleinunternehmer nicht abziehen.
+    </p>
+
+    <UAlert
+      v-if="!data.smallBusiness" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+      title="In den Einstellungen ist die Kleinunternehmerregelung aus. Diese Seite rechnet nur die Steuer nach § 13b; deine eigenen Umsätze und die Vorsteuer fehlen noch." />
+    <UAlert
+      v-if="data.taxNumber === null" color="neutral" variant="subtle" icon="i-lucide-info"
+      title="In den Einstellungen fehlt die Steuernummer. Für die Abgabe in Mein ELSTER brauchst du sie nicht hier, für den späteren Versand aus dem ERP schon."
+      :actions="[{ label: 'Zu den Einstellungen', to: '/erp/settings?tab=firma#firma-steuern', color: 'neutral', variant: 'outline' }]" />
+    <UAlert
+      v-if="data.vat.review.length > 0" color="warning" variant="subtle" icon="i-lucide-list-checks"
+      :title="`${data.vat.review.length === 1 ? 'Eine Auslandsrechnung' : `${data.vat.review.length} Auslandsrechnungen`} ohne Umsatzsteuer: bitte unten einmal den Steuerfall bestätigen.`" />
+
+    <UCard v-if="data.vat.months.length === 0">
+      <p class="text-sm text-muted">
+        In {{ data.vat.year }} gibt es keine Rechnungen mit Steuer nach § 13b, also auch keine Voranmeldung.
+      </p>
+    </UCard>
+
+    <UCard v-for="m in data.vat.months" :key="m.period">
+      <template #header>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-semibold text-highlighted">
+            {{ periodLabel(m.period) }}
+          </h2>
+          <UBadge :color="state(m).color" variant="subtle" :label="state(m).label" />
+        </div>
+      </template>
+      <div class="space-y-3">
+        <UAlert
+          v-if="m.missingRates.length > 0" color="error" variant="subtle" icon="i-lucide-circle-alert"
+          :title="`Der amtliche Kurs für ${m.missingRates.join(', ')} fehlt noch; die Summen sind unvollständig. Er kommt nach Monatsende automatisch, sonst unten eintragen.`" />
+        <table class="w-full text-sm">
+          <tbody>
+            <tr v-for="r in fieldRows(m.fields)" :key="r.kz" class="border-t border-default first:border-t-0">
+              <td class="w-14 py-1 align-top font-mono text-muted">
+                Kz {{ r.kz }}
+              </td>
+              <td class="py-1 pr-2">
+                {{ r.label }}
+              </td>
+              <td class="py-1 text-right font-medium whitespace-nowrap text-highlighted">
+                {{ r.value }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="text-xs text-muted">
+          Bemessungsgrundlagen in vollen Euro (Cent fallen weg), Steuer auf den Cent genau. In Mein ELSTER: Formular „Umsatzsteuer-Voranmeldung {{ m.period.slice(0, 4) }}“, Zeitraum {{ periodLabel(m.period) }}.
+          <template v-if="m.changedSinceFiling">
+            Weil sich Werte geändert haben, gib eine berichtigte Voranmeldung ab (Kz 10 = 1) und vermerke sie danach hier.
+          </template>
+        </p>
+
+        <details class="text-sm">
+          <summary class="cursor-pointer text-muted">
+            {{ m.lines.length === 1 ? '1 Rechnung' : `${m.lines.length} Rechnungen` }}
+          </summary>
+          <ul class="mt-2 divide-y divide-default">
+            <li v-for="l in m.lines" :key="l.invoice.id" class="flex flex-wrap justify-between gap-2 py-1">
+              <NuxtLink :to="`/erp/incoming-invoice?id=${l.invoice.id}`" class="hover:underline">
+                {{ day(l.invoice.issueDate) }} · {{ l.invoice.supplierName }} · {{ l.invoice.number }}<template v-if="l.invoice.kind === 'credit'">
+                  (Gutschrift)
+                </template>
+              </NuxtLink>
+              <span class="text-right">
+                <template v-if="l.invoice.currency !== 'EUR' && l.invoice.originalNetCents !== null">
+                  {{ (l.invoice.originalNetCents / 100).toLocaleString('de-DE', { minimumFractionDigits: 2 }) }} {{ l.invoice.currency }} →
+                </template>
+                {{ l.baseCents === null ? 'Kurs fehlt' : euro(l.baseCents) }}
+                · Kz {{ l.vatCase === 'eu' ? '46' : '84' }}
+              </span>
+            </li>
+          </ul>
+        </details>
+
+        <div v-if="m.filed.length > 0" class="text-xs text-muted">
+          <p v-for="f in m.filed" :key="f.id">
+            {{ f.corrected ? 'Berichtigte Voranmeldung' : 'Voranmeldung' }} abgegeben am {{ day(f.filedOn) }} ({{ f.method === 'elster' ? 'aus dem ERP' : 'in Mein ELSTER' }}): Kz 83 {{ euro(f.fields.kz83) }}
+          </p>
+        </div>
+        <div v-if="m.period < data.today.slice(0, 7) && (m.filed.length === 0 || m.changedSinceFiling)" class="flex flex-wrap items-end gap-2">
+          <UFormField label="Abgegeben am">
+            <UInput :model-value="filedDate(m.period)" type="date" :max="data.today" @update:model-value="(v: string) => { filedOn[m.period] = v }" />
+          </UFormField>
+          <UButton
+            icon="i-lucide-check" :loading="busy === `filed-${m.period}`" :disabled="m.missingRates.length > 0"
+            @click="markFiled(m)">
+            {{ m.filed.length > 0 ? 'Berichtigung vermerken' : 'Als abgegeben vermerken' }}
+          </UButton>
+        </div>
+      </div>
+    </UCard>
+
+    <UCard v-if="data.vat.rates.length > 0">
+      <template #header>
+        <h2 class="font-semibold text-highlighted">
+          Amtliche Umrechnungskurse
+        </h2>
+      </template>
+      <p class="mb-3 text-sm text-muted">
+        Rechnungen in fremder Währung werden mit dem Monatsdurchschnitt umgerechnet, den das Bundesfinanzministerium bekannt gibt (§ 16 Abs. 6 UStG), nicht mit dem Kurs deiner Bank.
+        Das ERP holt ihn nach Monatsende bei der Europäischen Zentralbank: Die BMF-Kurse sind deren Monatsdurchschnitte, auf vier Stellen gerundet.
+        Weicht ein Kurs von der BMF-Liste ab, trag den BMF-Wert hier ein (Einheiten der Währung je 1 Euro).
+      </p>
+      <ul class="divide-y divide-default text-sm">
+        <li v-for="r in data.vat.rates" :key="rateKeyOf(r)" class="flex flex-wrap items-center justify-between gap-2 py-2">
+          <span>{{ periodLabel(r.period) }} · 1 € = … {{ r.currency }}
+            <span class="text-xs text-muted">({{ r.source === 'ecb' ? 'EZB-Monatsdurchschnitt' : r.source === 'manual' ? 'von Hand' : 'fehlt' }})</span>
+          </span>
+          <span class="flex gap-2">
+            <UInput
+              :model-value="rateValue(r)" inputmode="decimal" placeholder="z. B. 1,1064" class="w-32" :aria-label="`Kurs ${r.currency} ${periodLabel(r.period)}`"
+              @update:model-value="(v: string) => { rateText[rateKeyOf(r)] = v }" />
+            <UButton
+              color="neutral" variant="outline" :loading="busy === `rate-${rateKeyOf(r)}`" :disabled="rateText[rateKeyOf(r)] === undefined"
+              @click="saveRate(r)">
+              Speichern
+            </UButton>
+          </span>
+        </li>
+      </ul>
+    </UCard>
+
+    <UCard v-if="data.vat.foreign.length > 0">
+      <template #header>
+        <h2 class="font-semibold text-highlighted">
+          Steuerfall der Auslandsrechnungen
+        </h2>
+      </template>
+      <p class="mb-3 text-sm text-muted">
+        Das ERP schlägt den Fall nach dem Land des Lieferanten und der Umsatzsteuer auf der Rechnung vor. Ware aus dem Ausland zählt nicht (dafür gibt es die Einfuhrumsatzsteuer beim Zoll).
+        Hat eine ausländische Firma dir deutsche Umsatzsteuer berechnet, gilt § 13b nicht. Im Zweifel frag deine Steuerberatung.
+      </p>
+      <ul class="divide-y divide-default text-sm">
+        <li v-for="f in data.vat.foreign" :key="f.invoice.id" class="grid gap-2 py-2 sm:grid-cols-2 sm:items-center">
+          <div class="min-w-0">
+            <NuxtLink :to="`/erp/incoming-invoice?id=${f.invoice.id}`" class="font-medium text-highlighted hover:underline">
+              {{ f.invoice.supplierName }} · {{ f.invoice.number }}
+            </NuxtLink>
+            <p class="text-xs text-muted">
+              {{ day(f.invoice.issueDate) }} · {{ f.invoice.supplierCountry ?? 'Land fehlt' }} · {{ f.suggestion.reason }}
+              <UBadge v-if="f.invoice.vatCase === null && !f.suggestion.sure" color="warning" variant="subtle" label="prüfen" class="ml-1" />
+            </p>
+          </div>
+          <USelect
+            :model-value="f.invoice.vatCase ?? 'auto'" :items="caseItems(f.suggestion)" class="w-full" :loading="busy === `case-${f.invoice.id}`"
+            :aria-label="`Steuerfall ${f.invoice.supplierName} ${f.invoice.number}`"
+            @update:model-value="(v: string) => setCase(f.invoice, v)" />
+        </li>
+      </ul>
+    </UCard>
+  </div>
+</template>

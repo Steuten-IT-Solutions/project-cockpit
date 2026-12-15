@@ -41,6 +41,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/erp/suppliers', label: 'Lieferanten', icon: 'i-lucide-truck', also: ['/erp/supplier'] },
       { to: '/erp/time', label: 'Zeiten', icon: 'i-lucide-timer' },
       { to: '/erp/reports', label: 'Auswertung', icon: 'i-lucide-chart-column' },
+      { to: '/erp/vat', label: 'Umsatzsteuer', icon: 'i-lucide-landmark' },
     ],
   },
   {
