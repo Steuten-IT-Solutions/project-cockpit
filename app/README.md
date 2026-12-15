@@ -287,6 +287,14 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
   minute. Old rows, expired tokens and unused clients are removed when a client registers.
 - Claude's servers call from `160.79.104.0/21`; the server must stay reachable from there.
 
+## Dependency overrides
+
+`package.json` has an `overrides` entry that lifts `tar` to version 8 for `@mapbox/node-pre-gyp`.
+That package comes in through Nuxt's build (file tracing via `@vercel/nft`) and still asks for
+`tar` 7, which has known high-severity advisories; the weekly audit (`.github/workflows/audit.yml`)
+fails on them. node-pre-gyp only uses `tar` for its own install and package commands, which the
+build never runs. Remove the override once node-pre-gyp itself depends on `tar` 8 or later.
+
 ## Deployment
 
 A merge to `main` runs `.github/workflows/deploy.yml`: CI of both cockpits, then the PHP files as
