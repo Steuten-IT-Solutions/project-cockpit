@@ -151,6 +151,7 @@ export const SEARCH_PAGES: SearchEntry[] = [
   { kind: 'page', title: 'Kundenkategorien', detail: 'ERP', to: '/erp/customer-categories', text: 'kategorie privat verein firma kundengruppe preisgruppe preise' },
   { kind: 'page', title: 'Lieferanten', detail: 'ERP', to: '/erp/suppliers', text: 'lieferant kreditoren anbieter adressen' },
   { kind: 'page', title: 'Auswertung', detail: 'ERP', to: '/erp/reports', text: 'bericht euer einnahmen überschuss umsatzsteuer export steuerberater datev csv' },
+  { kind: 'page', title: 'Umsatzsteuer', detail: 'ERP', to: '/erp/vat', text: 'umsatzsteuer-voranmeldung voranmeldung ustva elster finanzamt 13b reverse charge kennzahl wechselkurs bmf' },
   { kind: 'page', title: 'Einstellungen', detail: 'ERP', to: '/erp/settings', text: 'einstellungen konfiguration' },
   { kind: 'page', title: 'Mein Kalender', detail: 'Konto', to: '/calendar', text: 'kalender calendar termine woche wochenansicht outlook blocker termine google outlook ical ics bookings terminbuchung verfügbarkeit beschäftigt synchronisieren abgleich' },
   { kind: 'page', title: 'Verbundene Apps', detail: 'Konto', to: '/connections', text: 'claude mcp ki connector verbindung trennen zugriff oauth' },

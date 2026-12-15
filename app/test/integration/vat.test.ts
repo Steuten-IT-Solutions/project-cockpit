@@ -1,0 +1,79 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { type Client, loggedIn } from './client'
+import { resetDatabase, sql, startServer, stopServer } from './setup'
+
+// The page "Umsatzsteuer": § 13b months from incoming invoices, the case set by hand, the
+// official rates and filed returns that cannot be changed afterwards.
+
+interface VatAnswer {
+  vat: {
+    months: { period: string, missingRates: string[], fields: Record<string, number>, filed: unknown[], changedSinceFiling: boolean }[]
+    review: { invoice: { id: number } }[]
+    rates: { currency: string, period: string, rate: number | null, source: string | null }[]
+  }
+}
+
+describe('VAT return', () => {
+  let client: Client
+  const send = async (method: string, path: string, body?: unknown) => {
+    const response = await client.request(path, { method, body: body === undefined ? undefined : JSON.stringify(body) })
+    return { status: response.status, json: await response.json() as Record<string, unknown> }
+  }
+  const vat = async (year: number) => (await send('GET', `/api/erp/vat?year=${year}`)).json as unknown as VatAnswer
+  let n = 0
+  const invoice = async (supplierId: number, issueDate: string, net: number, tax: number, more: { currency?: string, originalNet?: number, kind?: string, category?: string } = {}) => {
+    n++
+    const result = await sql(`INSERT INTO incoming_invoices (supplier_id, status, kind, number, issue_date, net_cents, tax_cents, gross_cents, currency,
+      original_net_cents, category, format, file_name, file_type, file_sha256, created_at, updated_at)
+      VALUES (?, 'paid', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'other', 'r.pdf', 'application/pdf', ?, NOW(), NOW())`,
+    [supplierId, more.kind ?? 'invoice', `R-${n}`, issueDate, net, tax, net + tax, more.currency ?? 'EUR', more.originalNet ?? null, more.category ?? 'hosting', String(n).padStart(64, '0')]) as { insertId: number }
+    return result.insertId
+  }
+
+  beforeAll(async () => {
+    await resetDatabase()
+    await startServer()
+    client = await loggedIn()
+  }, 60000)
+  afterAll(stopServer)
+
+  it('computes the § 13b months and records a filed return', async () => {
+    const us = (await sql(`INSERT INTO suppliers (name, country, created_at) VALUES ('Vercel Inc.', 'US', NOW())`) as { insertId: number }).insertId
+    const ie = (await sql(`INSERT INTO suppliers (name, country, created_at) VALUES ('Irish Ltd', 'IE', NOW())`) as { insertId: number }).insertId
+    const de = (await sql(`INSERT INTO suppliers (name, country, created_at) VALUES ('STRATO GmbH', 'DE', NOW())`) as { insertId: number }).insertId
+    // The official rate is typed in first, so the page does not ask the ECB in the test.
+    expect((await send('PUT', '/api/erp/vat/rates', { currency: 'USD', period: '2025-11', rate: '1,1560' })).status).toBe(200)
+    expect((await send('PUT', '/api/erp/vat/rates', { currency: 'USD', period: '2025-11', rate: 'x' })).json.statusMessage).toContain('Kurs als Zahl')
+    const vercel = await invoice(us, '2025-11-27', 1847, 0, { currency: 'USD', originalNet: 2000 })
+    await invoice(ie, '2025-11-03', 10000, 0, { category: 'software' })
+    await invoice(de, '2025-11-30', 1420, 270)
+    await invoice(us, '2025-10-01', 5000, 0, { category: 'hardware' })
+
+    const first = await vat(2025)
+    expect(first.vat.months.map(m => m.period)).toEqual(['2025-11'])
+    // 20,00 USD / 1,156 = 17,30 €; EU: 100,00 €.
+    expect(first.vat.months[0]!.fields).toEqual({ kz46: 100, kz47: 1900, kz84: 17, kz85: 329, kz83: 2229 })
+    expect(first.vat.rates).toEqual([{ currency: 'USD', period: '2025-11', rate: 1.156, source: 'manual' }])
+    expect(first.vat.review).toHaveLength(3)
+
+    // The hardware from the US was a service after all.
+    const hardwareId = (await sql(`SELECT id FROM incoming_invoices WHERE issue_date = '2025-10-01'`) as { id: number }[])[0]!.id
+    expect((await send('PUT', `/api/erp/vat/invoices/${hardwareId}`, { vatCase: 'foreign' })).status).toBe(200)
+    expect((await send('PUT', `/api/erp/vat/invoices/${hardwareId}`, { vatCase: 'other' })).status).toBe(422)
+    expect((await vat(2025)).vat.months.map(m => m.period)).toEqual(['2025-10', '2025-11'])
+
+    expect((await send('POST', '/api/erp/vat/returns', { period: '2025-11', filedOn: '2025-12-09' })).json.message).toBe('Voranmeldung November 2025 als abgegeben vermerkt.')
+    expect((await send('POST', '/api/erp/vat/returns', { period: '2025-09', filedOn: '2025-12-09' })).json.statusMessage).toBe('Für diesen Monat gibt es nichts zu melden.')
+    expect((await vat(2025)).vat.months.find(m => m.period === '2025-11')).toMatchObject({ changedSinceFiling: false })
+
+    // Setting Vercel's invoice to "none" changes November after filing: a correction is due.
+    expect((await send('PUT', `/api/erp/vat/invoices/${vercel}`, { vatCase: 'none' })).status).toBe(200)
+    const changed = (await vat(2025)).vat.months.find(m => m.period === '2025-11')!
+    expect(changed).toMatchObject({ changedSinceFiling: true, fields: { kz84: 0, kz83: 1900 } })
+    expect((await send('POST', '/api/erp/vat/returns', { period: '2025-11', filedOn: '2025-12-10' })).json.message).toBe('Berichtigte Voranmeldung November 2025 als abgegeben vermerkt.')
+
+    // Filed returns are kept as filed.
+    await expect(sql('UPDATE vat_returns SET filed_on = ?', ['2025-12-11'])).rejects.toThrow()
+    await expect(sql('DELETE FROM vat_returns')).rejects.toThrow()
+  })
+})
