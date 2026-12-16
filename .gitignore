@@ -18,3 +18,8 @@
 
 # Generated sample invoices (bin/einvoice-samples.php)
 /build/
+
+# ERiC (ELSTER library): its licence forbids publishing it, never commit it.
+ERiC-*/
+ERiC-*.jar
+*eric*.tar.gz
