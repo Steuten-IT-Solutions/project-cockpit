@@ -236,6 +236,18 @@ amounts, IBAN and a known supplier (`server/lib/erp/extract.ts`); a field stays 
 rules are not sure, and amounts are only filled when net + tax = gross. The programs are
 installed by `cockpit-setup ocr`; without them the form stays empty and says so.
 
+**VAT return over ELSTER.** The page Umsatzsteuer computes the return (`shared/lib/vat.ts`).
+`server/lib/erp/ustva.ts` writes it as ELSTER XML (data type UStVA 2026, checked against the
+official schema and with ERiC). ERiC, the tax administration's C library, checks, encrypts and
+sends it; `server/lib/erp/eric.ts` starts `python3 -I bin/eric-helper.py` per request (ctypes,
+JSON over stdin/stdout, so the certificate PIN never appears in a process list or file, and a
+crash of the library cannot stop the cockpit). ERiC's licence forbids publishing it: it is
+never committed (see `.gitignore`), but copied to the server and installed with
+`cockpit-setup eric <ERiC archive>` to `/opt/eric/current`. Its run logs go to
+`/var/lib/cockpit/eric-log` and are deleted after 90 days. Every transmission needs the
+5-digit Hersteller-ID that the tax administration assigned to this software; tests use the
+test marker 700000004 and a Bavarian test tax number.
+
 **Senders and logo.** Each kind of document (invoice, cancellation, reminder, quote, order
 confirmation) can have its own From address in the settings; empty falls back to the general
 sender (`senderFor()` in `shared/lib/erp.ts`). The logo may be PNG, JPEG or SVG. An SVG is
