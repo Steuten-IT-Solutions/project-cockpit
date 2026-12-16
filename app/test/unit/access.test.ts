@@ -42,6 +42,8 @@ describe('pages', () => {
     expect(pageArea('/costs')).toBe('purchasing')
     expect(pageArea('/erp/reports')).toBe('super')
     expect(pageArea('/erp/vat')).toBe('super')
+    expect(pageArea('/erp/assets')).toBe('super')
+    expect(pageArea('/erp/asset?id=1')).toBe('super')
     expect(pageArea('/erp/settings?tab=benutzer')).toBe('super')
     expect(pageArea('/projects')).toBe('super')
     expect(pageArea('/')).toBe('user')
@@ -123,7 +125,7 @@ describe('apiArea', () => {
     expect(byArea.purchasing).toEqual(expect.arrayContaining(['costs/index.get.ts', 'erp/incoming/[id]/file.get.ts', 'erp/mailbox/fetch.post.ts', 'erp/suppliers/index.post.ts']))
     expect(byArea.purchasing!.every(f => /^(costs|erp\/incoming|erp\/suppliers|erp\/mailbox\/fetch)/.test(f))).toBe(true)
     expect(byArea.sales!.every(f => /^erp\/(invoices|sales|subscriptions|customers|customer-categories|catalog|payment-terms|time)\//.test(f))).toBe(true)
-    expect(byArea.super).toEqual(expect.arrayContaining(['dashboard.get.ts', 'erp/settings.put.ts', 'erp/report.get.ts', 'erp/export.get.ts', 'erp/vat/index.get.ts', 'erp/vat/returns.post.ts', 'erp/vat/elster/send.post.ts', 'erp/vat/elster/certificate.post.ts', 'erp/vat/elster/index.put.ts',
+    expect(byArea.super).toEqual(expect.arrayContaining(['dashboard.get.ts', 'erp/settings.put.ts', 'erp/report.get.ts', 'erp/export.get.ts', 'erp/vat/index.get.ts', 'erp/vat/returns.post.ts', 'erp/assets/index.get.ts', 'erp/assets/index.post.ts', 'erp/assets/[id].put.ts', 'erp/assets/[id].delete.ts', 'erp/vat/elster/send.post.ts', 'erp/vat/elster/certificate.post.ts', 'erp/vat/elster/index.put.ts',
       'erp/graph/index.put.ts', 'erp/mailbox/index.put.ts', 'erp/logo.post.ts', 'push/subscribe.post.ts', 'users/index.post.ts', 'users/[id]/invite.post.ts']))
     expect(files.length).toBe(Object.values(byArea).flat().length)
   })
