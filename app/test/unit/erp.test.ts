@@ -241,6 +241,7 @@ describe('texts', () => {
       .toMatchObject({ name: 'IT-Support', description: 'Leistung am 26.11.2026\nDrucker eingerichtet\nWLAN geprüft' })
     expect(entryLine({ workDate: '2026-11-26', articleName: 'IT-Support', description: '', quantityMilli: 1000, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 }))
       .toMatchObject({ name: 'IT-Support', description: 'Leistung am 26.11.2026' })
+    expect(entryLine({ workDate: '2026-11-26', description: 'Arbeit', discountBp: 1000, quantityMilli: 1000, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 })).toMatchObject({ discountBp: 1000 })
     expect(entryLine({ workDate: '2026-11-26', description: 'Set up server', quantityMilli: 1000, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 }, 'en').description).toBe('Service on 26 Nov 2026')
   })
 })
@@ -335,6 +336,10 @@ describe('forms', () => {
     expect(timeFromBody({ ...time, articleId: '5', description: '' }, known, true)).toMatchObject({ articleId: 5, description: '' })
     expect(timeFromBody({ ...time, articleId: '6' }, known, true)).toBe('Unbekannter Artikel.')
     expect(timeFromBody({ ...time, description: '' }, known, true)).toBe('Bitte beschreiben, was du gemacht hast, oder einen Artikel wählen.')
+    // Discount in percent, carried to the invoice position.
+    expect(timeFromBody({ ...time, discount: '12,5' }, known, true)).toMatchObject({ discountBp: 1250 })
+    expect(timeFromBody(time, known, true)).toMatchObject({ discountBp: 0 })
+    expect(timeFromBody({ ...time, discount: '120' }, known, true)).toBe('Der Rabatt muss ein Prozentsatz zwischen 0 und 100 sein, z. B. 10 oder 12,5.')
     // Flat services keep their quantity; times are not stored for them.
     expect(timeFromBody({ ...time, unit: 'C62', startTime: '09:00', endTime: '10:00' }, known, true)).toMatchObject({ startTime: null, endTime: null, quantityMilli: 1500 })
   })

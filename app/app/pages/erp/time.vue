@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { day, euro, lineNet, priceText, quantity, today, UNITS } from '#shared/lib/erp'
+import { day, euro, lineNet, percentText, priceText, quantity, today, UNITS } from '#shared/lib/erp'
 import { effectivePrice, PRICE_HINTS, priceFor } from '#shared/lib/prices'
 import type { CatalogItem, Choice, TimeEntry } from '#shared/types/erp'
 import { clockDuration, hoursFromClock } from '#shared/lib/workTime'
@@ -20,7 +20,7 @@ const { data, refresh } = await useFetch<Page>('/api/erp/time')
 const { busy, run } = useAction()
 
 const NONE = 'none'
-const empty = () => ({ workDate: data.value?.today ?? '', customerId: '', projectId: NONE, orderId: NONE, articleId: '', description: '', startTime: '', endTime: '', quantity: '1', unit: 'HUR', price: '', vatRate: data.value?.smallBusiness === false ? 19 : 0 })
+const empty = () => ({ workDate: data.value?.today ?? '', customerId: '', projectId: NONE, orderId: NONE, articleId: '', description: '', startTime: '', endTime: '', quantity: '1', unit: 'HUR', price: '', discount: '', vatRate: data.value?.smallBusiness === false ? 19 : 0 })
 const form = reactive(empty())
 /**
  * After saving, the next entry keeps date, customer, project and price: usually the same day's
@@ -136,7 +136,7 @@ async function edit(e: TimeEntry) {
   Object.assign(form, {
     workDate: e.workDate, customerId: String(e.customerId), projectId: e.projectId !== null ? String(e.projectId) : NONE,
     orderId: e.orderId !== null ? String(e.orderId) : NONE, articleId: e.articleId !== null ? String(e.articleId) : '', description: e.description, startTime: e.startTime ?? '', endTime: e.endTime ?? '', quantity: quantity(e.quantityMilli),
-    unit: e.unit, price: priceText(e.unitPriceCents), vatRate: e.vatRate,
+    unit: e.unit, price: priceText(e.unitPriceCents), discount: percentText(e.discountBp), vatRate: e.vatRate,
   })
   // A stored entry keeps its price; only a newly picked article proposes one.
   article.value = null
@@ -230,7 +230,7 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
             <span v-else><strong>{{ quantity(clock.quantityMilli) }} Std.</strong> <span class="text-muted">(gearbeitet {{ clockDuration(clock.minutes) }} Std.)</span></span>
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
           <UFormField v-if="!byClock" label="Menge">
             <UInput v-model="form.quantity" inputmode="decimal" class="w-full" />
           </UFormField>
@@ -239,6 +239,9 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
           </UFormField>
           <UFormField label="Preis (€)">
             <UInput v-model="form.price" inputmode="decimal" placeholder="90,00" class="w-full" />
+          </UFormField>
+          <UFormField label="Rabatt (%)">
+            <UInput v-model="form.discount" inputmode="decimal" placeholder="0" class="w-full" />
           </UFormField>
           <UFormField v-if="!data.smallBusiness" label="USt. (%)">
             <UInput v-model.number="form.vatRate" type="number" class="w-full" />
@@ -285,7 +288,7 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
               {{ e.description }}
             </p>
             <p class="text-xs text-muted">
-              <span v-if="e.startTime && e.endTime">{{ e.startTime }}–{{ e.endTime }} Uhr · </span>{{ quantity(e.quantityMilli) }} {{ UNITS[e.unit] }} × {{ euro(e.unitPriceCents) }} = {{ euro(lineNet(e)) }}
+              <span v-if="e.startTime && e.endTime">{{ e.startTime }}–{{ e.endTime }} Uhr · </span>{{ quantity(e.quantityMilli) }} {{ UNITS[e.unit] }} × {{ euro(e.unitPriceCents) }}<span v-if="e.discountBp > 0"> − {{ percentText(e.discountBp) }} %</span> = {{ euro(lineNet(e)) }}
             </p>
           </div>
           <div class="flex gap-2">

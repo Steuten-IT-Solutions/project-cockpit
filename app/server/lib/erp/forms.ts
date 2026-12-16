@@ -342,6 +342,8 @@ export interface TimeInput {
   /** "HH:MM" for hours worked from start to end, else null (flat services, older entries). */
   startTime: string | null, endTime: string | null
   quantityMilli: number, unit: string, unitPriceCents: number, vatRate: number
+  /** Discount in hundredths of a percent (1000 = 10 %), 0 = none. */
+  discountBp: number
 }
 
 export function timeFromBody(body: Body, known: { customers: number[], projects: number[], orders: number[], articles: number[] }, smallBusiness: boolean): TimeInput | string {
@@ -373,7 +375,9 @@ export function timeFromBody(body: Body, known: { customers: number[], projects:
   const vatRate = Number(field(body, 'vatRate'))
   if (!(VAT_RATES as readonly number[]).includes(vatRate)) return 'Unbekannter Steuersatz.'
   if (smallBusiness && vatRate !== 0) return 'Als Kleinunternehmer darfst du keine Umsatzsteuer ausweisen (§ 19 UStG).'
-  return { workDate, customerId, projectId, orderId, articleId, description: description ?? '', startTime: clock?.startTime ?? null, endTime: clock?.endTime ?? null, quantityMilli, unit, unitPriceCents, vatRate }
+  const discountBp = parsePercent(String(field(body, 'discount') ?? ''))
+  if (discountBp === null) return 'Der Rabatt muss ein Prozentsatz zwischen 0 und 100 sein, z. B. 10 oder 12,5.'
+  return { workDate, customerId, projectId, orderId, articleId, description: description ?? '', startTime: clock?.startTime ?? null, endTime: clock?.endTime ?? null, quantityMilli, unit, unitPriceCents, vatRate, discountBp }
 }
 
 /**
