@@ -81,6 +81,9 @@ jobs:
           cp -R public receiver website src templates migrations cron resources vendor build/
           # The e-invoice engine the Node server calls (app/server/lib/erp/engine.ts).
           mkdir -p build/bin && cp bin/invoice.php build/bin/
+          # The bridge to ERiC for ELSTER (app/server/lib/erp/eric.ts); ERiC itself is installed
+          # on the server by "cockpit-setup eric", never deployed from this public repository.
+          cp bin/eric-helper.py build/bin/
           # Unpacks the next deployment on the server (see the step "Upload").
           cp bin/receive-deploy.sh build/bin/
           cp .htaccess composer.json build/

@@ -46,6 +46,11 @@
 #                                with a new webhook secret if missing
 #   bin/server-setup.sh ocr      text recognition for incoming invoices without e-invoice data:
 #                                poppler-utils (text of PDFs) and Tesseract with German
+#   bin/server-setup.sh eric <ERiC archive>
+#                                ERiC, the ELSTER library of the tax administration, for sending the
+#                                VAT return from the ERP: unpacks the Linux x86-64 part of the
+#                                downloaded ERiC-*.jar (or a .zip/.tar.gz of it) to /opt/eric; not
+#                                in the repository because its licence forbids passing it on
 #   bin/server-setup.sh harden   extra hardening: Apache shows no version and no folder listings,
 #                                fail2ban also guards the mail archive's password prompt and bans
 #                                repeat offenders for a week, needrestart restarts services after
@@ -1362,6 +1367,49 @@ ocr() {
     echo "The cockpit uses them at once; no restart needed."
 }
 
+# ERiC (ELSTER Rich Client) for the VAT return (app/server/lib/erp/eric.ts, bin/eric-helper.py).
+# The archive comes from the developer area of elster.de; the licence forbids putting it into the
+# public repository, so it is copied to the server by hand and installed here.
+ERIC_DIR="/opt/eric"
+ERIC_LOG_DIR="/var/lib/cockpit/eric-log"
+eric_setup() {
+    local archive="$1" tmp found version
+    [ -n "$archive" ] && [ -f "$archive" ] || die "usage: cockpit-setup eric <path to ERiC-…jar, .zip or .tar.gz>"
+    command -v python3 > /dev/null || { apt-get update -q && apt-get install -y -q python3; }
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' RETURN
+    case "$archive" in
+        *.tar.gz|*.tgz) tar -xzf "$archive" -C "$tmp" ;;
+        # A .jar is a zip file. Only the Linux x86-64 part is unpacked (the whole jar is > 500 MB).
+        *) python3 -I -c 'import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+z.extractall(sys.argv[2], [n for n in z.namelist() if "/Linux-x86_64/" in n and ".." not in n])' "$archive" "$tmp" ;;
+    esac
+    found="$(find "$tmp" -path '*/Linux-x86_64/lib/libericapi.so' | head -1)"
+    [ -n "$found" ] || die "no Linux-x86_64/lib/libericapi.so in $archive"
+    found="$(dirname "$(dirname "$found")")"
+    version="$(grep -o 'ERiC-[0-9][0-9.]*' <<< "$found" | head -1)"
+    [ -n "$version" ] || version="ERiC-$(date +%Y%m%d)"
+    install -d -m 755 "$ERIC_DIR/$version"
+    rm -rf "${ERIC_DIR:?}/$version/lib"
+    cp -R "$found/lib" "$ERIC_DIR/$version/"
+    chown -R root:root "$ERIC_DIR/$version"
+    chmod -R u=rwX,go=rX "$ERIC_DIR/$version"
+    ln -sfn "$ERIC_DIR/$version" "$ERIC_DIR/current"
+    # ERiC writes a log of every run (it can contain parts of the sent data); bin/eric-helper.py
+    # deletes runs older than 90 days. Only the cockpit user can read them.
+    install -d -o "$USER_NAME" -g "$USER_NAME" -m 700 /var/lib/cockpit "$ERIC_LOG_DIR"
+    [ -f "$APP/bin/eric-helper.py" ] || die "$APP/bin/eric-helper.py is missing; deploy the cockpit first"
+    runuser -u "$USER_NAME" -- python3 -I "$APP/bin/eric-helper.py" <<< '{"action":"version"}' \
+        | python3 -I -c 'import json, re, sys
+answer = json.load(sys.stdin)
+if answer["rc"] != 0:
+    sys.exit("ERiC does not start: %s" % answer["text"])
+api = re.search(r"<Name>libericapi.so</Name>\s*<Produktversion>([^<]+)</Produktversion>", answer["result"])
+print("ERiC works, version", api.group(1).replace(", ", ".") if api else "unknown")'
+    echo "Installed $version to $ERIC_DIR/current; older versions in $ERIC_DIR can be deleted by hand."
+}
+
 node_setup() {
     [ -f "$APP/config/config.php" ] || die "$APP/config/config.php is missing"
     command -v php > /dev/null || die "php is missing"
@@ -2163,7 +2211,8 @@ case "${1:-}" in
     alerts) alerts_setup "${2:-}" ;;
     releases) releases_setup "${2:-}" ;;
     ocr) ocr ;;
+    eric) eric_setup "${2:-}" ;;
     website) website ;;
     harden) harden ;;
-    *) die "usage: $0 base|certs|mail|mail-password <address>|mail-import <address>|mail-m365 <MX host>|off|backup <storage box>|archive|node|rehearsal|rehearsal-stop|cutover|rollback|intern|alerts [address]|releases [owner/repo]|ocr|website|harden" ;;
+    *) die "usage: $0 base|certs|mail|mail-password <address>|mail-import <address>|mail-m365 <MX host>|off|backup <storage box>|archive|node|rehearsal|rehearsal-stop|cutover|rollback|intern|alerts [address]|releases [owner/repo]|ocr|eric <archive>|website|harden" ;;
 esac
