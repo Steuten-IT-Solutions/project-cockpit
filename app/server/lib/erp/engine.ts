@@ -20,6 +20,8 @@ export interface PartyDocument {
   email?: string | null
   phone?: string | null
   contactName?: string | null
+  /** Seller only: the owner's first and last name, printed beside the trading name (sole proprietorship). */
+  ownerName?: string | null
   /** Printed as the last address line (foreign buyers only); added by render(), never stored. */
   countryLine?: string | null
 }

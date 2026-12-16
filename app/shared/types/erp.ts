@@ -7,6 +7,8 @@ import type { Salutation } from '../lib/personName'
 
 export interface CompanySettings {
   name: string
+  /** Owner's first and last name (sole proprietorship); printed on every document. */
+  ownerName: string | null
   contactName: string | null
   street: string
   postcode: string

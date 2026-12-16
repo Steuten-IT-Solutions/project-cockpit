@@ -185,7 +185,7 @@ export const getCompany: ErpTool = {
     const s = await services.master.settings()
     if (s === null) return { configured: false }
     return {
-      configured: true, name: s.name, contactName: s.contactName, street: s.street, postcode: s.postcode, city: s.city, country: s.country,
+      configured: true, name: s.name, ownerName: s.ownerName, contactName: s.contactName, street: s.street, postcode: s.postcode, city: s.city, country: s.country,
       email: s.email, phone: s.phone, website: s.website, taxNumber: s.taxNumber, vatId: s.vatId, iban: s.iban, bic: s.bic, bankName: s.bankName,
       smallBusiness: s.smallBusiness, paymentDays: s.paymentDays, exemptionReason: s.exemptionReason,
     }

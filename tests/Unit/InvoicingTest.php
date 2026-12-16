@@ -64,6 +64,27 @@ final class InvoicingTest extends TestCase
         self::assertSame('Erika Beispiel', $xpath->evaluate('string(//ram:BuyerTradeParty/ram:DefinedTradeContact/ram:PersonName)'));
     }
 
+    public function testNamesTheOwnerAsTheSellersLegalName(): void
+    {
+        // A sole proprietorship: the owner is the legal name (BT-27), the business name the trading name (BT-28).
+        $xpath = self::xpath(ZugferdXml::xml(Samples::all()['kleinunternehmer']));
+        self::assertSame('Max Muster', $xpath->evaluate('string(//ram:SellerTradeParty/ram:Name)'));
+        self::assertSame('Muster IT', $xpath->evaluate('string(//ram:SellerTradeParty/ram:SpecifiedLegalOrganization/ram:TradingBusinessName)'));
+    }
+
+    public function testKeepsTheSellersNameWithoutASeparateOwner(): void
+    {
+        $sample = Samples::all()['kleinunternehmer'];
+        foreach ([null, 'Muster IT'] as $owner) {
+            $s = $sample->seller;
+            $seller = new Party($s->name, $s->street, $s->postcode, $s->city, $s->country, $s->taxNumber, $s->vatId, $s->email, $s->phone, $s->contactName, $s->id, ownerName: $owner);
+            $invoice = new Invoice($sample->number, $sample->issueDate, $sample->deliveryDate, $sample->dueDate, $seller, $sample->buyer, $sample->lines, true, $sample->iban);
+            $xpath = self::xpath(ZugferdXml::xml($invoice));
+            self::assertSame('Muster IT', $xpath->evaluate('string(//ram:SellerTradeParty/ram:Name)'));
+            self::assertSame(0.0, $xpath->evaluate('count(//ram:SellerTradeParty/ram:SpecifiedLegalOrganization)'));
+        }
+    }
+
     public function testUsesTheEn16931Profile(): void
     {
         $xpath = self::xpath(ZugferdXml::xml(Samples::all()['kleinunternehmer']));

@@ -18,7 +18,7 @@ const mails = join(dir, 'mails')
 const sendmail = join(dir, 'sendmail')
 
 const SETTINGS = {
-  name: 'Steuten IT Solutions', contactName: 'Christian Steuten', street: 'Musterweg 1', postcode: '48143', city: 'Münster', country: 'DE',
+  name: 'Steuten IT Solutions', ownerName: 'Christian Steuten', contactName: 'Christian Steuten', street: 'Musterweg 1', postcode: '48143', city: 'Münster', country: 'DE',
   email: 'info@example.org', vatId: 'DE463748776', iban: 'DE89 3704 0044 0532 0130 00', smallBusiness: true, paymentDays: 14,
   mailFrom: 'Steuten IT Solutions <rechnung@example.org>', mailFromOrder: 'Steuten IT Solutions <info@example.org>', mailText: 'Anbei {dokument} {nummer} über {betrag}.', mailTextOrder: 'Danke, hier ist {unser_dokument} {nummer}.',
 }
@@ -59,6 +59,7 @@ describe('ERP', () => {
   it('saves company data, customers and the catalog', async () => {
     expect((await send('PUT', '/api/erp/settings', { ...SETTINGS, iban: 'DE00' })).json.statusMessage).toBe('Die IBAN ist ungültig.')
     expect((await send('PUT', '/api/erp/settings', SETTINGS)).status).toBe(200)
+    expect((await send('GET', '/api/erp/settings')).json.settings).toMatchObject({ ownerName: 'Christian Steuten', contactName: 'Christian Steuten' })
     const created = await send('POST', '/api/erp/customers', { kind: 'business', name: 'Kunde GmbH', contactName: 'Erika Kunde', street: 'Weg 2', postcode: '10115', city: 'Berlin', email: 'kunde@example.org', projectId: '1' })
     expect(created.status).toBe(200)
     customerId = created.json.id as number
@@ -166,7 +167,8 @@ describe('ERP', () => {
     expect(first.status).toBe(200)
     expect(first.json.format).toBe('zugferd-pdf')
     const detail = await client.json<{ invoice: { supplierName: string, number: string, grossCents: number, iban: string }, parsed: { lines: unknown[] } }>(`/api/erp/incoming/${first.json.id as number}`)
-    expect(detail.invoice).toMatchObject({ supplierName: 'Steuten IT Solutions', number: invoiceNumber, grossCents: 13500, iban: 'DE89370400440532013000' })
+    // The seller's legal name (BT-27) is the owner's name for a sole proprietorship (see SETTINGS.ownerName).
+    expect(detail.invoice).toMatchObject({ supplierName: 'Christian Steuten', number: invoiceNumber, grossCents: 13500, iban: 'DE89370400440532013000' })
     expect(detail.parsed.lines).toHaveLength(1)
     expect((await upload('/api/erp/incoming', form)).json.statusMessage).toContain('bereits erfasst')
 
@@ -175,7 +177,7 @@ describe('ERP', () => {
     photo.append('file', new Blob([readFileSync(join(import.meta.dirname, '../../../tests/fixtures/logo.png'))], { type: 'image/png' }), 'beleg.png')
     photo.append('category', 'hosting')
     expect((await upload('/api/erp/incoming', photo)).json.statusMessage).toContain('keine E-Rechnung')
-    for (const [k, v] of Object.entries({ supplierName: 'Steuten IT Solutions', number: 'X-1', issueDate: '2026-11-02', net: '10', tax: '1,90', iban: 'GB82 WEST 1234 5698 7654 32' })) photo.append(k, v)
+    for (const [k, v] of Object.entries({ supplierName: 'Christian Steuten', number: 'X-1', issueDate: '2026-11-02', net: '10', tax: '1,90', iban: 'GB82 WEST 1234 5698 7654 32' })) photo.append(k, v)
     const second = await upload('/api/erp/incoming', photo)
     expect(second.status).toBe(200)
     expect((second.json.warnings as string[])[0]).toContain('weicht von früheren Rechnungen')

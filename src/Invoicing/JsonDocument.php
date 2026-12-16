@@ -165,6 +165,7 @@ final class JsonDocument
             // EN 16931 BR-CO-26: without a VAT id the seller is identified by its tax number.
             $seller && $vatId === null ? $taxNumber : null,
             $seller ? null : self::optional($data, 'countryLine'),
+            $seller ? self::optional($data, 'ownerName') : null,
         );
     }
 

@@ -181,7 +181,7 @@ export function paymentTermFromBody(body: Body): PaymentTermInput | string {
 }
 
 export interface SettingsInput extends Record<MailSenderField | MailTextField, string | null> {
-  name: string, contactName: string | null, street: string, postcode: string, city: string, country: string
+  name: string, ownerName: string | null, contactName: string | null, street: string, postcode: string, city: string, country: string
   email: string | null, phone: string | null, website: string | null, taxNumber: string | null, vatId: string | null
   iban: string, bic: string | null, bankName: string | null, smallBusiness: boolean, paymentDays: number
   exemptionReason: string | null, exemptionReasonEn: string | null, mailFrom: string | null
@@ -218,7 +218,7 @@ export function settingsFromBody(body: Body): SettingsInput | string {
     senders[key] = value
   }
   return {
-    name, contactName: optional(body, 'contactName', 100), street: place.street!, postcode: place.postcode!, city: place.city!, country: place.country!,
+    name, ownerName: optional(body, 'ownerName', 100), contactName: optional(body, 'contactName', 100), street: place.street!, postcode: place.postcode!, city: place.city!, country: place.country!,
     email, phone: optional(body, 'phone', 50), website: optional(body, 'website', 190), taxNumber, vatId, iban, bic,
     bankName: optional(body, 'bankName', 100), smallBusiness: field(body, 'smallBusiness') === true, paymentDays,
     exemptionReason: optional(body, 'exemptionReason', 255), exemptionReasonEn: optional(body, 'exemptionReasonEn', 255), mailFrom, ...senders,
