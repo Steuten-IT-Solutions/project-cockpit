@@ -295,7 +295,7 @@ export const listTimeEntries: SalesTool = {
     const query = args.string('query')
     const [entries, projects] = await Promise.all([new TimeRepository(services.pool).list(from), services.master.projects()])
     const found = entries.filter(t => inRange(t.workDate, from, to) && (customerId === null || t.customerId === customerId)
-      && (projectId === null || t.projectId === projectId) && (billed === null || (t.invoiceId !== null) === billed) && matchesText([t.description, t.customerName], query))
+      && (projectId === null || t.projectId === projectId) && (billed === null || (t.invoiceId !== null) === billed) && matchesText([t.articleName, t.description, t.customerName], query))
     const project = projectNames(projects)
     const net = (t: { quantityMilli: number, unitPriceCents: number }) => lineNet(t)
     const { items, ...paging } = page(found, args)

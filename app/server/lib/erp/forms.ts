@@ -334,13 +334,17 @@ export function incomingFromBody(body: Body, projectIds: number[]): IncomingInpu
 }
 
 export interface TimeInput {
-  workDate: string, customerId: number, projectId: number | null, orderId: number | null, description: string
+  workDate: string, customerId: number, projectId: number | null, orderId: number | null
+  /** The article (catalog item) the work is billed as, or null. */
+  articleId: number | null
+  /** What was done; may be empty when an article names the position. */
+  description: string
   /** "HH:MM" for hours worked from start to end, else null (flat services, older entries). */
   startTime: string | null, endTime: string | null
   quantityMilli: number, unit: string, unitPriceCents: number, vatRate: number
 }
 
-export function timeFromBody(body: Body, known: { customers: number[], projects: number[], orders: number[] }, smallBusiness: boolean): TimeInput | string {
+export function timeFromBody(body: Body, known: { customers: number[], projects: number[], orders: number[], articles: number[] }, smallBusiness: boolean): TimeInput | string {
   const workDate = isoDate(field(body, 'workDate'))
   if (workDate === null) return 'Bitte das Datum angeben.'
   const customerId = idField(field(body, 'customerId'))
@@ -349,8 +353,11 @@ export function timeFromBody(body: Body, known: { customers: number[], projects:
   if (projectId === 'invalid' || (projectId !== null && !known.projects.includes(projectId))) return 'Unbekanntes Projekt.'
   const orderId = idField(field(body, 'orderId'))
   if (orderId === 'invalid' || (orderId !== null && !known.orders.includes(orderId))) return 'Unbekannter Auftrag.'
+  const articleId = idField(field(body, 'articleId'))
+  if (articleId === 'invalid' || (articleId !== null && !known.articles.includes(articleId))) return 'Unbekannter Artikel.'
+  // Without an article the text's first line becomes the invoice position, so it is needed.
   const description = cleanText(field(body, 'description'), 500, true)
-  if (description === null) return 'Bitte beschreiben, was du gemacht hast.'
+  if (description === null && articleId === null) return 'Bitte beschreiben, was du gemacht hast, oder einen Artikel wählen.'
   const unit = String(field(body, 'unit') ?? '')
   if (!(unit in UNITS)) return 'Unbekannte Einheit.'
   const clock = timeClockFromBody(body, unit)
@@ -366,7 +373,7 @@ export function timeFromBody(body: Body, known: { customers: number[], projects:
   const vatRate = Number(field(body, 'vatRate'))
   if (!(VAT_RATES as readonly number[]).includes(vatRate)) return 'Unbekannter Steuersatz.'
   if (smallBusiness && vatRate !== 0) return 'Als Kleinunternehmer darfst du keine Umsatzsteuer ausweisen (§ 19 UStG).'
-  return { workDate, customerId, projectId, orderId, description, startTime: clock?.startTime ?? null, endTime: clock?.endTime ?? null, quantityMilli, unit, unitPriceCents, vatRate }
+  return { workDate, customerId, projectId, orderId, articleId, description: description ?? '', startTime: clock?.startTime ?? null, endTime: clock?.endTime ?? null, quantityMilli, unit, unitPriceCents, vatRate }
 }
 
 /**

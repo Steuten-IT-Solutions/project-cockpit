@@ -309,6 +309,9 @@ export interface TimeEntry {
   projectId: number | null
   orderId: number | null
   orderNumber: string | null
+  /** The article the entry is billed as (its name becomes the invoice position), or null. */
+  articleId: number | null
+  articleName: string | null
   description: string
   /** "HH:MM" when the hours were entered as start and end, else null. */
   startTime: string | null
