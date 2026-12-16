@@ -20,14 +20,14 @@ const { data, refresh } = await useFetch<Page>('/api/erp/time')
 const { busy, run } = useAction()
 
 const NONE = 'none'
-const empty = () => ({ workDate: data.value?.today ?? '', customerId: '', projectId: NONE, orderId: NONE, description: '', startTime: '', endTime: '', quantity: '1', unit: 'HUR', price: '', vatRate: data.value?.smallBusiness === false ? 19 : 0 })
+const empty = () => ({ workDate: data.value?.today ?? '', customerId: '', projectId: NONE, orderId: NONE, articleId: '', description: '', startTime: '', endTime: '', quantity: '1', unit: 'HUR', price: '', vatRate: data.value?.smallBusiness === false ? 19 : 0 })
 const form = reactive(empty())
 /**
  * After saving, the next entry keeps date, customer, project and price: usually the same day's
- * work. It starts when the last one ended.
+ * work, with the same article. It starts when the last one ended.
  */
 function next() {
-  Object.assign(form, { ...empty(), workDate: form.workDate, customerId: form.customerId, projectId: form.projectId, price: form.price, startTime: form.endTime })
+  Object.assign(form, { ...empty(), workDate: form.workDate, customerId: form.customerId, projectId: form.projectId, price: form.price, articleId: form.articleId, startTime: form.endTime })
   editId.value = null
   legacy.value = false
 }
@@ -59,6 +59,13 @@ const catalogItems = computed(() => (data.value?.catalog ?? []).map((c) => {
   return { value: c.id, label: `${c.name} · ${euro(price.unitPriceCents)}${PRICE_HINTS[price.source]}` }
 }))
 const pick = ref<number | undefined>(undefined)
+// The article stays with the entry: on the invoice its name is the position and the text
+// below it says what was done.
+const articleName = computed(() => data.value?.catalog.find(c => String(c.id) === form.articleId)?.name ?? null)
+function dropArticle() {
+  form.articleId = ''
+  article.value = null
+}
 // The article taken last and the price it proposed. If customer or date change afterwards
 // (e.g. the article was picked before the customer), the price follows, unless it was typed over.
 const article = ref<{ item: CatalogItem, price: string } | null>(null)
@@ -66,8 +73,7 @@ watch(pick, (id) => {
   const item = data.value?.catalog.find(c => c.id === id)
   if (item) {
     const price = priceText(priceOf(item).unitPriceCents)
-    Object.assign(form, { unit: item.unit, price, vatRate: data.value?.smallBusiness ? 0 : item.vatRate })
-    if (form.description === '') form.description = item.name
+    Object.assign(form, { articleId: String(item.id), unit: item.unit, price, vatRate: data.value?.smallBusiness ? 0 : item.vatRate })
     article.value = { item, price }
     pick.value = undefined
   }
@@ -129,7 +135,7 @@ async function edit(e: TimeEntry) {
   error.value = null
   Object.assign(form, {
     workDate: e.workDate, customerId: String(e.customerId), projectId: e.projectId !== null ? String(e.projectId) : NONE,
-    orderId: e.orderId !== null ? String(e.orderId) : NONE, description: e.description, startTime: e.startTime ?? '', endTime: e.endTime ?? '', quantity: quantity(e.quantityMilli),
+    orderId: e.orderId !== null ? String(e.orderId) : NONE, articleId: e.articleId !== null ? String(e.articleId) : '', description: e.description, startTime: e.startTime ?? '', endTime: e.endTime ?? '', quantity: quantity(e.quantityMilli),
     unit: e.unit, price: priceText(e.unitPriceCents), vatRate: e.vatRate,
   })
   // A stored entry keeps its price; only a newly picked article proposes one.
@@ -196,10 +202,18 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
           </UFormField>
         </div>
         <!-- Own full-width row: article names and prices are long and must stay readable on phones. -->
-        <UFormField v-if="catalogItems.length > 0" label="Artikel übernehmen" help="Setzt Einheit, Preis und Steuersatz, beim leeren Textfeld auch die Bezeichnung.">
-          <USelect v-model="pick" :items="catalogItems" placeholder="Artikel wählen …" :ui="ARTICLE_PICKER_UI" class="w-full" />
+        <UFormField v-if="catalogItems.length > 0" label="Artikel" help="Steht als Position auf der Rechnung und setzt Einheit, Preis und Steuersatz.">
+          <USelect v-model="pick" :items="catalogItems" :placeholder="articleName ?? 'Artikel wählen …'" :ui="ARTICLE_PICKER_UI" class="w-full" />
         </UFormField>
-        <UFormField label="Was hast du gemacht?" required help="Die erste Zeile wird zur Bezeichnung der Rechnungsposition.">
+        <div v-if="articleName" class="flex flex-wrap items-center gap-2 text-sm">
+          <UBadge color="primary" variant="subtle" icon="i-lucide-package">
+            {{ articleName }}
+          </UBadge>
+          <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-x" @click="dropArticle">
+            Ohne Artikel
+          </UButton>
+        </div>
+        <UFormField label="Was hast du gemacht?" :required="!articleName" :help="articleName ? 'Steht auf der Rechnung unter dem Artikel.' : 'Die erste Zeile wird zur Bezeichnung der Rechnungsposition.'">
           <UTextarea v-model="form.description" :rows="2" :maxlength="500" autoresize class="w-full" />
         </UFormField>
         <div v-if="byClock" class="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -258,9 +272,12 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
       </p>
       <ul v-else class="divide-y divide-default">
         <li v-for="e in open" :key="e.id" class="flex flex-wrap items-start gap-3 py-2">
-          <UCheckbox :model-value="selected.includes(e.id)" :aria-label="`${e.description} auswählen`" @update:model-value="toggle(e.id, $event === true)" />
+          <UCheckbox :model-value="selected.includes(e.id)" :aria-label="`${e.articleName ?? e.description} auswählen`" @update:model-value="toggle(e.id, $event === true)" />
           <div class="min-w-0 flex-1 text-sm">
             <strong>{{ day(e.workDate) }}</strong> · {{ e.customerName }}<span v-if="e.orderNumber" class="text-muted"> · {{ e.orderNumber }}</span>
+            <p v-if="e.articleName" class="font-medium">
+              {{ e.articleName }}
+            </p>
             <p class="whitespace-pre-line">
               {{ e.description }}
             </p>
@@ -288,7 +305,7 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
       </template>
       <ul class="divide-y divide-default text-sm">
         <li v-for="e in billed" :key="e.id" class="flex flex-wrap justify-between gap-2 py-1">
-          <span>{{ day(e.workDate) }} · {{ e.customerName }} · {{ e.description.split('\n')[0] }}</span>
+          <span>{{ day(e.workDate) }} · {{ e.customerName }} · {{ e.articleName ?? e.description.split('\n')[0] }}</span>
           <NuxtLink :to="`/erp/invoice?id=${e.invoiceId}`" class="text-muted underline">
             {{ e.invoiceNumber ?? 'Entwurf' }}
           </NuxtLink>

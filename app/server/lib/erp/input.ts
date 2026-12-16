@@ -54,8 +54,8 @@ export async function salesInput(master: MasterData, body: Body): Promise<(Sales
 
 /** A time entry. */
 export async function timeInput(master: MasterData, pool: Pool, body: Body): Promise<TimeInput | string> {
-  const [settings, customers, projects, orders] = await Promise.all([master.settings(), master.customerIds(), master.projects(), new TimeRepository(pool).orders()])
-  return timeFromBody(body, { customers, projects: projects.map(p => p.id), orders: orders.map(o => o.id) }, settings?.smallBusiness ?? true)
+  const [settings, customers, projects, orders, articles] = await Promise.all([master.settings(), master.customerIds(), master.projects(), new TimeRepository(pool).orders(), master.catalog()])
+  return timeFromBody(body, { customers, projects: projects.map(p => p.id), orders: orders.map(o => o.id), articles: articles.map(a => a.id) }, settings?.smallBusiness ?? true)
 }
 
 /** A new customer. */

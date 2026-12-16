@@ -317,7 +317,10 @@ describe('ERP', () => {
 
   it('bills time entries and recurring invoices as drafts', async () => {
     // One entry with typed hours (as before), one from start and end: 1:50 h are billed as 2 h.
-    expect((await send('POST', '/api/erp/time', { workDate: '2026-11-24', customerId, description: 'Arbeit 2026-11-24', quantity: '2', unit: 'HUR', price: '90', vatRate: 0 })).status).toBe(200)
+    // The first one is recorded for an article: its name becomes the invoice position.
+    const { catalog } = await client.json<{ catalog: { id: number, name: string }[] }>('/api/erp/time')
+    const articleId = catalog[0]!.id
+    expect((await send('POST', '/api/erp/time', { workDate: '2026-11-24', customerId, articleId, description: 'Arbeit 2026-11-24', quantity: '2', unit: 'HUR', price: '90', vatRate: 0 })).status).toBe(200)
     expect((await send('POST', '/api/erp/time', { workDate: '2026-11-25', customerId, description: 'Arbeit 2026-11-25', startTime: '09:00', endTime: '10:50', unit: 'HUR', price: '90', vatRate: 0 })).status).toBe(200)
     const { entries } = await client.json<{ entries: { id: number, startTime: string | null, endTime: string | null, quantityMilli: number }[] }>('/api/erp/time')
     expect(entries.find(e => e.startTime !== null)).toMatchObject({ startTime: '09:00', endTime: '10:50', quantityMilli: 2000 })
@@ -325,6 +328,8 @@ describe('ERP', () => {
     const { invoice } = await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${billed.json.invoiceId as number}`)
     expect(invoice).toMatchObject({ grossCents: 36000, deliveryDate: '2026-11-25', note: 'Leistungszeitraum 24.11.2026 – 25.11.2026' })
     expect(invoice.timeEntryIds).toHaveLength(2)
+    expect(invoice.lines[0]).toMatchObject({ name: catalog[0]!.name, description: 'Leistung am 24.11.2026\nArbeit 2026-11-24' })
+    expect(invoice.lines[1]).toMatchObject({ name: 'Arbeit 2026-11-25', description: 'Leistung am 25.11.2026' })
     expect((await send('DELETE', `/api/erp/time/${entries[0]!.id}`)).status).toBe(422)
 
     await send('POST', '/api/erp/subscriptions', { customerId, name: 'Wartung', intervalMonths: 1, nextDate: '2026-01-01', endDate: '2026-02-15', lines: [LINE] })
