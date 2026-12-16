@@ -66,11 +66,15 @@ def clean_logs():
 def main():
     request = json.load(sys.stdin)
     action = request.get("action")
+    lib_dir = os.path.join(ERIC_HOME, "lib")
+    if not os.path.isfile(os.path.join(lib_dir, "libericapi.so")):
+        # Not installed: the cockpit answers with a hint to "cockpit-setup eric".
+        print(json.dumps({"rc": -2, "text": "ERiC is not installed", "result": "", "server": "", "pdf": None}))
+        return
     clean_logs()
     # One log folder per run, so old runs can be deleted on time.
     log_dir = tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=LOG_ROOT)
 
-    lib_dir = os.path.join(ERIC_HOME, "lib")
     lib = ctypes.CDLL(os.path.join(lib_dir, "libericapi.so"))
     lib.EricRueckgabepufferErzeugen.restype = ctypes.c_void_p
     lib.EricRueckgabepufferInhalt.restype = ctypes.c_char_p

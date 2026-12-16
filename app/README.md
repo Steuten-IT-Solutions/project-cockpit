@@ -247,6 +247,12 @@ never committed (see `.gitignore`), but copied to the server and installed with
 `/var/lib/cockpit/eric-log` and are deleted after 90 days. Every transmission needs the
 5-digit Hersteller-ID that the tax administration assigned to this software; tests use the
 test marker 700000004 and a Bavarian test tax number.
+On the page, the card "Versand über ELSTER" (`components/VatElsterSettings.vue`) first shows the
+privacy texts that ERiC's licence (§ 5) requires and stores the confirmation, then takes the tax
+office, the Hersteller-ID and the certificate (.pfx, encrypted with the app key; the PIN is typed
+in for every transmission). Each month card can check and send (`components/VatElsterMonth.vue`,
+`server/lib/erp/elster.ts`); every transmission that reached ELSTER is kept in
+`vat_transmissions` with its XML and protocol PDF, and a real one records the month as filed.
 
 **Senders and logo.** Each kind of document (invoice, cancellation, reminder, quote, order
 confirmation) can have its own From address in the settings; empty falls back to the general

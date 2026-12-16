@@ -17,6 +17,9 @@ import { utc } from '../lib/time'
 import { GitHubClient } from '../lib/github/client'
 import { MaintenanceVariableSync, VariableRepository } from '../lib/github/maintenanceVariable'
 import { SubscriptionRepository } from '../lib/erp/subscriptions'
+import { Eric, ericRunner } from '../lib/erp/eric'
+import { ElsterRepository, ElsterService } from '../lib/erp/elster'
+import { VatRepository } from '../lib/erp/vat'
 
 // Shared services of the ERP routes (server/api/erp). Auto-imported by Nuxt.
 
@@ -32,6 +35,20 @@ export function erpEngine(event?: H3Event): InvoiceEngine {
     engine = { key: `${phpBinary}\n${phpDir}`, instance: new InvoiceEngine(phpBinary, phpDir) }
   }
   return engine.instance
+}
+
+/** ERiC for ELSTER: bin/eric-helper.py lies next to bin/invoice.php (see erpEngine). */
+export function useEric(event: H3Event): Eric {
+  const runtime = useRuntimeConfig(event)
+  return new Eric(ericRunner(runtime.erp.phpDir !== '' ? runtime.erp.phpDir : resolve(process.cwd(), '..')))
+}
+
+/** Sending the VAT return over ELSTER (server/lib/erp/elster.ts). */
+export function useElster(event: H3Event) {
+  const erp = useErp(event)
+  const repo = new ElsterRepository(erp.pool, erp.crypto)
+  const service = new ElsterService({ repo, vat: new VatRepository(erp.pool), master: erp.master, eric: useEric(event) })
+  return { erp, repo, service }
 }
 
 /** Microsoft 365 (Graph): settings, certificates and the client of the Entra app. */
