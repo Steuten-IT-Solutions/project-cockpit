@@ -18,7 +18,7 @@ const mails = join(dir, 'mails')
 const sendmail = join(dir, 'sendmail')
 
 const SETTINGS = {
-  name: 'Steuten IT Solutions', contactName: 'Christian Steuten', street: 'Musterweg 1', postcode: '48143', city: 'Münster', country: 'DE',
+  name: 'Steuten IT Solutions', ownerName: 'Christian Steuten', contactName: 'Christian Steuten', street: 'Musterweg 1', postcode: '48143', city: 'Münster', country: 'DE',
   email: 'info@example.org', vatId: 'DE463748776', iban: 'DE89 3704 0044 0532 0130 00', smallBusiness: true, paymentDays: 14,
   mailFrom: 'Steuten IT Solutions <rechnung@example.org>', mailFromOrder: 'Steuten IT Solutions <info@example.org>', mailText: 'Anbei {dokument} {nummer} über {betrag}.', mailTextOrder: 'Danke, hier ist {unser_dokument} {nummer}.',
 }
@@ -59,6 +59,7 @@ describe('ERP', () => {
   it('saves company data, customers and the catalog', async () => {
     expect((await send('PUT', '/api/erp/settings', { ...SETTINGS, iban: 'DE00' })).json.statusMessage).toBe('Die IBAN ist ungültig.')
     expect((await send('PUT', '/api/erp/settings', SETTINGS)).status).toBe(200)
+    expect((await send('GET', '/api/erp/settings')).json.settings).toMatchObject({ ownerName: 'Christian Steuten', contactName: 'Christian Steuten' })
     const created = await send('POST', '/api/erp/customers', { kind: 'business', name: 'Kunde GmbH', contactName: 'Erika Kunde', street: 'Weg 2', postcode: '10115', city: 'Berlin', email: 'kunde@example.org', projectId: '1' })
     expect(created.status).toBe(200)
     customerId = created.json.id as number

@@ -59,6 +59,18 @@ final class JsonDocumentTest extends TestCase
         self::assertStringStartsWith('%PDF', HybridInvoice::create($invoice, true, JsonDocument::options($data, $invoice))['pdf']);
     }
 
+    public function testTakesTheOwnerOfTheSellerOnly(): void
+    {
+        self::assertNull(JsonDocument::invoice(self::document())->seller->ownerName);
+        $data = self::document();
+        $data['seller']['ownerName'] = 'Christian Steuten';
+        $data['buyer']['ownerName'] = 'Someone Else';
+        $invoice = JsonDocument::invoice($data);
+        self::assertSame('Christian Steuten', $invoice->seller->separateOwner());
+        self::assertNull($invoice->buyer->ownerName, 'Only the seller prints an owner.');
+        self::assertStringStartsWith('%PDF', HybridInvoice::create($invoice, true, JsonDocument::options($data, $invoice))['pdf']);
+    }
+
     public function testBuildsDiscountsAndPartialCorrections(): void
     {
         $data = self::document();

@@ -274,6 +274,8 @@ describe('forms', () => {
   it('requires the mandatory invoice details of the company', () => {
     const body = { name: 'Steuten IT Solutions', street: 'Weg 1', postcode: '48143', city: 'Münster', vatId: 'DE463748776', iban: 'DE89 3704 0044 0532 0130 00', paymentDays: 14, smallBusiness: true }
     expect(settingsFromBody(body)).toMatchObject({ iban: 'DE89370400440532013000', smallBusiness: true })
+    expect(settingsFromBody({ ...body, ownerName: '  Christian Steuten ' })).toMatchObject({ ownerName: 'Christian Steuten' })
+    expect(settingsFromBody({ ...body, ownerName: '' })).toMatchObject({ ownerName: null })
     expect(settingsFromBody({ ...body, vatId: '' })).toContain('§ 14 Abs. 4 UStG')
     expect(settingsFromBody({ ...body, iban: 'DE00' })).toBe('Die IBAN ist ungültig.')
     expect(settingsFromBody({ ...body, mailFrom: 'Steuten IT <rechnung@example.org>' })).toMatchObject({ mailFrom: 'Steuten IT <rechnung@example.org>' })

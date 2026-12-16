@@ -28,7 +28,13 @@ final class ZugferdXml
         }
 
         $seller = $invoice->seller;
-        $b->setDocumentSeller($seller->name, $seller->id);
+        // BT-27 is the seller's legal name. For a sole proprietorship that is the owner's own name;
+        // the business name then goes to BT-28 (trading name), so the buyer still sees both.
+        $owner = $seller->separateOwner();
+        $b->setDocumentSeller($owner ?? $seller->name, $seller->id);
+        if ($owner !== null) {
+            $b->setDocumentSellerLegalOrganisation(null, null, $seller->name);
+        }
         if ($seller->taxNumber !== null) {
             $b->addDocumentSellerTaxNumber($seller->taxNumber);
         }

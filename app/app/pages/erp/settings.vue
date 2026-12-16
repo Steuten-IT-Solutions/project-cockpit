@@ -22,7 +22,7 @@ const { data, refresh } = await useFetch<{ settings: CompanySettings | null, def
 const { busy, run } = useAction()
 
 const form = reactive({
-  name: '', contactName: '', street: '', postcode: '', city: '', country: 'DE', email: '', phone: '', website: '',
+  name: '', ownerName: '', contactName: '', street: '', postcode: '', city: '', country: 'DE', email: '', phone: '', website: '',
   taxNumber: '', vatId: '', iban: '', bic: '', bankName: '', smallBusiness: true, paymentDays: '14',
   exemptionReason: '', exemptionReasonEn: '', mailFrom: '', mailFromInvoice: '', mailFromCancellation: '', mailFromReminder: '', mailFromQuote: '',
   mailFromOrder: '', mailText: '', mailTextInvoice: '', mailTextCancellation: '', mailTextQuote: '', mailTextOrder: '',
@@ -173,7 +173,13 @@ async function removeLogo() {
           <UFormField label="Name des Unternehmens" required>
             <UInput v-model="form.name" :maxlength="100" class="w-full" />
           </UFormField>
-          <UFormField label="Inhaber / Ansprechpartner" hint="optional">
+          <!-- A sole proprietorship trades under a name that is not a legal name, so the owner's
+               full name must be on every invoice (§ 14 Abs. 4 Nr. 1 UStG). It is printed beside
+               the company name on all documents; a GmbH leaves it empty. -->
+          <UFormField label="Inhaber (Vor- und Nachname)" hint="bei Einzelunternehmen" help="Steht auf Rechnungen, Angeboten und Auftragsbestätigungen neben dem Firmennamen. Pflicht, wenn dein Unternehmen nicht im Handelsregister steht.">
+            <UInput v-model="form.ownerName" :maxlength="100" class="w-full" />
+          </UFormField>
+          <UFormField label="Ansprechpartner" hint="optional" help="Für Rückfragen in der E-Rechnung und als Absender in E-Mails.">
             <UInput v-model="form.contactName" :maxlength="100" class="w-full" />
           </UFormField>
           <UFormField label="Straße und Hausnummer" required>

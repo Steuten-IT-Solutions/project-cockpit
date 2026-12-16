@@ -92,7 +92,10 @@ final class InvoicePdf
         $pdf->SetFont('DejaVu', 'B', 11);
         $pdf->Cell(65, 6, self::t($seller->name), 0, 2);
         $pdf->SetFont('DejaVu', '', 9);
-        $contact = array_filter([$seller->street, "{$seller->postcode} {$seller->city}", $seller->email, $seller->phone]);
+        // A sole proprietorship trades under a business name that is not a legal name, so the
+        // owner's full name goes right below it (§ 14 Abs. 4 Nr. 1 UStG: the supplier's full name).
+        $owner = $seller->separateOwner();
+        $contact = array_filter([$owner !== null ? $words->get('owner', $owner) : null, $seller->street, "{$seller->postcode} {$seller->city}", $seller->email, $seller->phone]);
         $pdf->MultiCell(65, 4.5, self::t(implode("\n", $contact)));
 
         // Document information.
@@ -223,7 +226,7 @@ final class InvoicePdf
         $bank = 'IBAN ' . trim(chunk_split(strtoupper(str_replace(' ', '', $invoice->iban)), 4, ' '))
             . ($invoice->bic !== null ? ' · BIC ' . $invoice->bic : '');
         $pdf->MultiCell(self::WIDTH, 3.8, self::t(implode("\n", [
-            "{$seller->name} · {$seller->street} · {$seller->postcode} {$seller->city}",
+            implode(' · ', array_filter([$seller->name, $owner !== null ? $words->get('owner', $owner) : null, $seller->street, "{$seller->postcode} {$seller->city}"])),
             implode(' · ', $ids),
             $bank,
         ])), 'T', 'C');
