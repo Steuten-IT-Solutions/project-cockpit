@@ -158,10 +158,11 @@ const addTimeEntry: DraftTool = {
     unit: UNIT,
     price: { type: 'number', minimum: 0, description: 'Preis je Einheit netto in Euro. Für einen Artikel den Preis aus list_articles mit customerId und date (effectivePriceCents) nehmen: er berücksichtigt Kunden-, Kategorie- und Sonderpreise.' },
     vatRate: VAT,
+    discount: { type: 'number', minimum: 0, maximum: 100, description: 'Optional: Rabatt in Prozent, z. B. 10.' },
   }, ['workDate', 'customerId', 'unit', 'price', 'vatRate']),
   run: async (args, { services }) => {
     const body = args.all()
-    const entry = checked(await timeInput(services.master, services.pool, { ...body, quantity: germanNumber(body.quantity), price: germanNumber(body.price) }))
+    const entry = checked(await timeInput(services.master, services.pool, { ...body, quantity: germanNumber(body.quantity), price: germanNumber(body.price), discount: germanNumber(body.discount ?? '') }))
     const id = await new TimeRepository(services.pool).add(entry, services.now())
     return { created: 'time_entry', id, page: '/erp/time', message: 'Zeit erfasst.' }
   },

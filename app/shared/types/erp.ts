@@ -313,6 +313,8 @@ export interface TimeEntry {
   articleId: number | null
   articleName: string | null
   description: string
+  /** Discount in hundredths of a percent (1000 = 10 %), 0 = none. */
+  discountBp: number
   /** "HH:MM" when the hours were entered as start and end, else null. */
   startTime: string | null
   endTime: string | null
