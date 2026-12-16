@@ -4,7 +4,7 @@ import { LANGUAGES } from '#shared/lib/language'
 import type { PartnerFigures } from '#shared/lib/masterData'
 import { conditionsText } from '#shared/lib/paymentTerms'
 import { SALUTATIONS } from '#shared/lib/personName'
-import type { Choice, Customer, CustomerCategory, InvoiceSummary, PaymentTerm, SalesDocument, Subscription } from '#shared/types/erp'
+import type { Choice, Customer, CustomerCategory, InvoiceSummary, PaymentTerm, SalesDocument, Subscription, VatIdCheck } from '#shared/types/erp'
 
 // One customer: its master data (editable), key figures, and everything that refers to it.
 // ?id=new creates a customer ("Anlegen"); then the page switches to the new customer's address,
@@ -19,6 +19,8 @@ interface Page {
   subscriptions: Subscription[]
   figures: PartnerFigures
   today: string
+  vatChecks: VatIdCheck[]
+  vatCheckable: boolean
 }
 const route = useRoute()
 const id = computed(() => String(route.query.id ?? 'new'))
@@ -119,6 +121,27 @@ async function archive() {
   const c = customer.value
   if (c === null) return
   if (await run('archive', () => cockpitPost(`/api/erp/customers/${c.id}/archive`, { archived: !c.archived })) !== null) await refresh()
+}
+
+// The BZSt check of the customer's EU VAT id. Unsaved changes are saved first, so the id
+// that is checked is the one in the form.
+const { time } = useFormat()
+async function checkVatId() {
+  if (!(await auto.flush())) return
+  await run('vat-check', () => cockpitPost(`/api/erp/customers/${id.value}/vat-check`))
+  // Also after a refusal: the answer was stored and belongs in the list.
+  await refresh()
+}
+const VAT_OUTCOMES: Record<string, { label: string, tone: 'success' | 'error' | 'warning' }> = {
+  valid: { label: 'gültig', tone: 'success' },
+  invalid: { label: 'ungültig', tone: 'error' },
+  failed: { label: 'nicht geprüft', tone: 'warning' },
+}
+// The qualified answer per field, as the BZSt gives it.
+const VAT_RESULTS: Record<string, string> = { A: 'stimmt', B: 'weicht ab', C: 'nicht angefragt', D: 'vom Land nicht geliefert' }
+function vatResults(c: VatIdCheck): string {
+  const fields: [string, string | null][] = [['Name', c.resultName], ['Straße', c.resultStreet], ['PLZ', c.resultPostcode], ['Ort', c.resultCity]]
+  return fields.filter(([, v]) => v !== null).map(([k, v]) => `${k} ${VAT_RESULTS[v!] ?? v}`).join(' · ')
 }
 
 const SALES_COLORS: Record<string, 'neutral' | 'info' | 'success' | 'error'> = { draft: 'neutral', sent: 'info', accepted: 'success', rejected: 'error', invoiced: 'success' }
@@ -254,6 +277,41 @@ const salesLabel = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QU
 
       <!-- On phones the records come first, the form after them; side by side on wide screens. -->
       <div v-if="page" class="order-first space-y-4 lg:order-none">
+        <UCard v-if="page.vatCheckable || page.vatChecks.length > 0">
+          <template #header>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="font-semibold text-highlighted">
+                Prüfung der USt-IdNr.
+              </h2>
+              <UButton v-if="page.vatCheckable" size="sm" color="neutral" variant="outline" icon="i-lucide-shield-check" :loading="busy === 'vat-check'" @click="checkVatId">
+                Jetzt prüfen
+              </UButton>
+            </div>
+          </template>
+          <p class="mb-3 text-xs text-muted">
+            Beim Bundeszentralamt für Steuern (qualifizierte Bestätigung mit Name und Adresse). Läuft automatisch, bevor eine Rechnung an diesen Kunden festgeschrieben wird; eine ungültige USt-IdNr. verhindert das Festschreiben. Jede Antwort bleibt als Nachweis gespeichert.
+          </p>
+          <p v-if="page.vatChecks.length === 0" class="text-sm text-muted">
+            Noch nicht geprüft.
+          </p>
+          <ul v-else class="divide-y divide-default text-sm">
+            <li v-for="c in page.vatChecks" :key="c.id" class="space-y-0.5 py-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <strong>{{ c.vatId }}</strong>
+                <UBadge :color="VAT_OUTCOMES[c.outcome]!.tone" variant="subtle" size="sm" :label="VAT_OUTCOMES[c.outcome]!.label" />
+                <span class="text-muted">{{ time(c.queriedAt ?? c.createdAt) }}</span>
+              </div>
+              <p>{{ c.message }}</p>
+              <p v-if="vatResults(c)" class="text-muted">
+                {{ vatResults(c) }}
+              </p>
+              <p class="text-xs text-muted">
+                <span v-if="c.queryId">Abfrage-ID {{ c.queryId }}</span><span v-if="c.validFrom"> · gültig ab {{ day(c.validFrom) }}</span><span v-if="c.validUntil"> · bis {{ day(c.validUntil) }}</span><span v-if="c.invoiceId"> · beim Festschreiben einer Rechnung</span>
+              </p>
+            </li>
+          </ul>
+        </UCard>
+
         <CustomerAppointments v-if="customer" :customer="{ id: customer.id, name: customer.name }" />
 
         <UCard>
