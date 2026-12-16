@@ -1,13 +1,13 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { euro } from '../../shared/lib/erp'
-import { appText, type ContractSource, contractState, mergeVariable, parseVariable, pickContract, renews } from '../../shared/lib/maintenance'
+import { appText, type ContractSource, contractState, mergeVariable, parseVariable, pickContract, renews, UNLIMITED } from '../../shared/lib/maintenance'
 import { GitHubClient, type HttpTransport } from '../../server/lib/github/client'
 import { MaintenanceVariableSync, VARIABLE, type VariableState, type VariableStore } from '../../server/lib/github/maintenanceVariable'
 import { contractAnswer } from '../../server/lib/status/receiver'
 
 const yearly: ContractSource = {
-  active: true, renews: true, intervalMonths: 12, nextDate: '2027-01-01', endDate: null,
+  active: true, renews: true, intervalMonths: 12, nextDate: '2027-01-01', endDate: null, free: false,
   lines: [{ quantityMilli: 1000, unitPriceCents: 12000, vatRate: 0, discountBp: 0 }],
 }
 
@@ -36,6 +36,19 @@ describe('maintenance contracts', () => {
     expect(pickContract([old, current])).toBe(current)
     expect(pickContract([current, old])).toBe(current)
     expect(pickContract([])).toBeNull()
+  })
+
+  it('never invoices a free contract and keeps maintenance without end', () => {
+    const free = { ...yearly, free: true }
+    expect(renews(free)).toBe(false)
+    expect(contractState(free)).toEqual({ until: UNLIMITED, renewal: null })
+    expect(appText(contractState(free))).toBe('Ablauf Wartungsvertrag: unbefristet.')
+    // It reaches furthest, whatever else the app has.
+    expect(pickContract([contractState(yearly), contractState(free)])).toEqual({ until: UNLIMITED, renewal: null })
+    // Paused, it ends like any other contract.
+    expect(appText(contractState({ ...free, active: false }))).toBe('Der Wartungsvertrag läuft am 31.12.2026 aus.')
+    // The variable gets the word the template's wartung.php knows.
+    expect(mergeVariable('', new Map([['marinekompanie-app', contractState(free).until]]), [])).toBe('marinekompanie-app unbefristet')
   })
 
   it('answers the app with cents and currency', () => {

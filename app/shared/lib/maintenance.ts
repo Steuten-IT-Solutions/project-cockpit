@@ -13,6 +13,12 @@ import { addDays, day, euro, type Line, totals } from './erp'
 // "Maintenance until" is the last day already invoiced: the day before the next invoice.
 // While the contract renews, the background job creates the next draft on that date and
 // the date moves on by the interval, so the variable follows within 15 minutes.
+//
+// A free contract ("kostenlos") is the exception: it never creates invoices and maintenance
+// has no end, written as "unbefristet" like the template's wartung.php expects.
+
+/** "Maintenance until" of a free contract: the word the template's wartung.php knows. */
+export const UNLIMITED = 'unbefristet'
 
 /** The fields of a recurring invoice that decide the contract's state. */
 export interface ContractSource {
@@ -21,22 +27,31 @@ export interface ContractSource {
   intervalMonths: number
   nextDate: string
   endDate: string | null
+  /** Free of charge and without end: no invoices, maintenance "unbefristet". */
+  free: boolean
   lines: Pick<Line, 'quantityMilli' | 'unitPriceCents' | 'vatRate' | 'discountBp'>[]
 }
 
 export interface ContractState {
-  /** Last day with maintenance so far (YYYY-MM-DD). */
+  /** Last day with maintenance so far (YYYY-MM-DD), or UNLIMITED for a free contract. */
   until: string
   /** null: the contract is not renewed (switched off, paused or past its end date). */
   renewal: { date: string, months: number, amountCents: number } | null
 }
 
 /** Does the contract still create invoices? Same rule as the background job (subscriptions.ts). */
-export function renews(s: Pick<ContractSource, 'active' | 'renews' | 'nextDate' | 'endDate'>): boolean {
-  return s.active && s.renews && (s.endDate === null || s.nextDate <= s.endDate)
+export function renews(s: Pick<ContractSource, 'active' | 'renews' | 'nextDate' | 'endDate' | 'free'>): boolean {
+  return s.active && s.renews && !s.free && (s.endDate === null || s.nextDate <= s.endDate)
+}
+
+/** Is this a free contract without end? Switched off (inactive), it ends like any other. */
+export function unlimited(state: ContractState): boolean {
+  return state.until === UNLIMITED
 }
 
 export function contractState(s: ContractSource): ContractState {
+  // Paused (inactive) still means "no more maintenance", also for a free contract.
+  if (s.free && s.active) return { until: UNLIMITED, renewal: null }
   return {
     until: addDays(s.nextDate, -1),
     renewal: renews(s) ? { date: s.nextDate, months: s.intervalMonths, amountCents: totals(s.lines).gross } : null,
@@ -45,6 +60,9 @@ export function contractState(s: ContractSource): ContractState {
 
 /** Several contracts of one app (e.g. an old and a new one): the one reaching furthest counts. */
 export function pickContract(states: ContractState[]): ContractState | null {
+  // A free contract without end reaches furthest of all.
+  const free = states.find(unlimited)
+  if (free !== undefined) return free
   let best: ContractState | null = null
   for (const s of states) {
     const key = s.renewal?.date ?? s.until
@@ -60,6 +78,8 @@ function months(n: number): string {
 
 /** What the app shows its admins, for the preview in the ERP (the app has its own texts). */
 export function appText(state: ContractState): string {
+  // The app shows this line from the update list (wartungsabo.ts in the template).
+  if (unlimited(state)) return 'Ablauf Wartungsvertrag: unbefristet.'
   if (state.renewal !== null) {
     return `Der Wartungsvertrag verlängert sich am ${day(state.renewal.date)} um ${months(state.renewal.months)} für ${euro(state.renewal.amountCents)}.`
   }

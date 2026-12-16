@@ -398,6 +398,8 @@ function timeClockFromBody(body: Body, unit: string): { startTime: string, endTi
 export interface SubscriptionInput {
   customerId: number, projectId: number | null, name: string, intervalMonths: number, nextDate: string
   endDate: string | null, note: string | null, active: boolean, maintenance: boolean, renews: boolean
+  /** Free maintenance without end: never invoiced (see shared/lib/maintenance.ts). */
+  free: boolean
 }
 
 export function subscriptionFromBody(body: Body, known: { customers: number[], projects: number[] }): SubscriptionInput | string {
@@ -418,9 +420,11 @@ export function subscriptionFromBody(body: Body, known: { customers: number[], p
   // A maintenance contract names the company app through its project (the app's repository).
   const maintenance = field(body, 'maintenance') === true
   if (maintenance && projectId === null) return 'Bitte bei einem Wartungsvertrag das Projekt der Kompanie-App wählen.'
+  // "Free" only exists for maintenance: a plain recurring invoice that never invoices is no use.
+  const free = maintenance && field(body, 'free') === true
   return {
     customerId, projectId, name, intervalMonths, nextDate, endDate, note: cleanText(field(body, 'note'), 2000, true), active: field(body, 'active') !== false,
-    maintenance, renews: field(body, 'renews') !== false,
+    maintenance, renews: field(body, 'renews') !== false, free,
   }
 }
 
