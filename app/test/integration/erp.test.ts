@@ -177,7 +177,7 @@ describe('ERP', () => {
     photo.append('file', new Blob([readFileSync(join(import.meta.dirname, '../../../tests/fixtures/logo.png'))], { type: 'image/png' }), 'beleg.png')
     photo.append('category', 'hosting')
     expect((await upload('/api/erp/incoming', photo)).json.statusMessage).toContain('keine E-Rechnung')
-    for (const [k, v] of Object.entries({ supplierName: 'Steuten IT Solutions', number: 'X-1', issueDate: '2026-11-02', net: '10', tax: '1,90', iban: 'GB82 WEST 1234 5698 7654 32' })) photo.append(k, v)
+    for (const [k, v] of Object.entries({ supplierName: 'Christian Steuten', number: 'X-1', issueDate: '2026-11-02', net: '10', tax: '1,90', iban: 'GB82 WEST 1234 5698 7654 32' })) photo.append(k, v)
     const second = await upload('/api/erp/incoming', photo)
     expect(second.status).toBe(200)
     expect((second.json.warnings as string[])[0]).toContain('weicht von früheren Rechnungen')
