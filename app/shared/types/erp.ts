@@ -304,6 +304,8 @@ export interface Subscription {
   maintenance: boolean
   /** false: not renewed any more; no further drafts, the app shows when maintenance ends. */
   renews: boolean
+  /** Maintenance free of charge and without end: no invoices, the app shows "unbefristet". */
+  free: boolean
   lines: Line[]
 }
 

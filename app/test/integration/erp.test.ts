@@ -357,6 +357,14 @@ describe('ERP', () => {
     expect((await send('POST', '/api/refresh', {})).status).toBe(200)
     const after = await client.json<{ subscriptions: { name: string, nextDate: string, maintenance: boolean, renews: boolean }[] }>('/api/erp/subscriptions')
     expect(after.subscriptions.find(s => s.name === 'Wartung App')).toMatchObject({ nextDate: '2026-01-01', maintenance: true, renews: false })
+
+    // A free contract never creates drafts, even when renewal is on and its date has passed.
+    expect((await send('POST', '/api/erp/subscriptions', { ...contract, projectId: 1, name: 'Wartung frei', renews: true, free: true })).status).toBe(200)
+    expect((await send('POST', '/api/refresh', {})).status).toBe(200)
+    const free = (await client.json<{ subscriptions: { id: number, name: string, nextDate: string, free: boolean }[] }>('/api/erp/subscriptions'))
+      .subscriptions.find(s => s.name === 'Wartung frei')!
+    expect(free).toMatchObject({ nextDate: '2026-01-01', free: true })
+    expect((await send('POST', `/api/erp/subscriptions/${free.id}/bill`, {})).status).toBe(422)
   })
 
   it('bills the open time entries of a month as one draft per customer', async () => {

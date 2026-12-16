@@ -165,6 +165,9 @@ describe('receiver', () => {
     })
     await sql('UPDATE subscriptions SET renews = 0 WHERE id = 4')
     expect((await send(heartbeat({ installation: id, kompanie: `${ORG}/kompanie-c` }))).maintenance).toEqual({ until: '2026-12-31', renewal: null })
+    // Free without end: no contract in the answer, the app shows "unbefristet" from the update list.
+    await sql('UPDATE subscriptions SET free = 1 WHERE id = 4')
+    expect((await send(heartbeat({ installation: id, kompanie: `${ORG}/kompanie-c` }))).maintenance).toBeNull()
   })
 
   it('accepts format 1 unsigned', async () => {
