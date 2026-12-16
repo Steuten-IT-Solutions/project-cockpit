@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, loggedIn } from './client'
+import { accessToken, callTool, toolNames } from './mcp-tools'
 import { resetDatabase, sql, startServer, stopServer } from './setup'
 
 // The page "Umsatzsteuer": § 13b months from incoming invoices, the case set by hand, the
@@ -71,6 +72,14 @@ describe('VAT return', () => {
     const changed = (await vat(2025)).vat.months.find(m => m.period === '2025-11')!
     expect(changed).toMatchObject({ changedSinceFiling: true, fields: { kz84: 0, kz83: 1900 } })
     expect((await send('POST', '/api/erp/vat/returns', { period: '2025-11', filedOn: '2025-12-10' })).json.message).toBe('Berichtigte Voranmeldung November 2025 als abgegeben vermerkt.')
+
+    // Claude reads the same months over MCP, with the unit in each Kennzahl's name.
+    const [user] = await sql("SELECT id FROM users WHERE username = 'christian'") as { id: number }[]
+    const token = await accessToken(user!.id, 'erp:read')
+    expect(await toolNames(token)).toContain('get_vat_return')
+    const mcp = (await callTool(token, 'get_vat_return', { year: 2025 })).structuredContent as { months: Record<string, unknown>[] }
+    expect(mcp.months.find(m => m.period === '2025-11')).toMatchObject({ kz46Euro: 100, kz47Cents: 1900, kz84Euro: 0, kz83Cents: 1900, changedSinceFiling: false, label: 'November 2025' })
+    expect((mcp.months.find(m => m.period === '2025-11')!.filed as { corrected: boolean, kz85Cents: number }[]).map(f => [f.corrected, f.kz85Cents])).toEqual([[false, 329], [true, 0]])
 
     // Filed returns are kept as filed.
     await expect(sql('UPDATE vat_returns SET filed_on = ?', ['2025-12-11'])).rejects.toThrow()

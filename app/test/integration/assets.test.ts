@@ -6,6 +6,7 @@ import mysql from 'mysql2/promise'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { yearDepreciation } from '../../server/lib/erp/assets'
 import { type Client, loggedIn } from './client'
+import { accessToken, callTool, toolNames } from './mcp-tools'
 import { databaseUrl, resetDatabase, sql, startServer, stopServer } from './setup'
 
 // The page "Anlagen": assets from incoming invoices and from private property, their
@@ -95,5 +96,22 @@ describe('fixed assets', () => {
     expect((await send('DELETE', `/api/erp/assets/${laptopAsset}`)).status).toBe(200)
     expect((await send('GET', `/api/erp/assets/${laptopAsset}`)).status).toBe(404)
     expect((await send('GET', '/api/erp/assets?year=2026')).json.candidates).toHaveLength(1)
+  })
+
+  it('lists and adds assets over MCP', async () => {
+    const [user] = await sql("SELECT id FROM users WHERE username = 'christian'") as { id: number }[]
+    const read = await accessToken(user!.id, 'erp:read')
+    const drafts = await accessToken(user!.id, 'erp:read erp:draft')
+    expect(await toolNames(read)).toContain('list_assets')
+    expect(await toolNames(read)).not.toContain('create_asset')
+    expect(await toolNames(drafts)).toContain('create_asset')
+
+    const stand = { name: 'vivo Monitorständer', kind: 'tangible', origin: 'contribution', acquiredOn: '2026-06-01', cost: 60.06, net: 60.06, method: 'gwg', note: 'Einlage' }
+    expect((await callTool(drafts, 'create_asset', { ...stand, method: 'linear' })).isError).toBe(true)
+    const created = await callTool(drafts, 'create_asset', stand)
+    expect(created.structuredContent).toMatchObject({ created: 'asset', costCents: 6006, costEur: '60,06\u00a0€' })
+    const list = (await callTool(read, 'list_assets', { year: 2026 })).structuredContent as { assets: { name: string }[], totals: { gwgCents: number } }
+    expect(list.assets.map(a => a.name)).toContain('vivo Monitorständer')
+    expect(list.totals.gwgCents).toBeGreaterThanOrEqual(6006)
   })
 })
