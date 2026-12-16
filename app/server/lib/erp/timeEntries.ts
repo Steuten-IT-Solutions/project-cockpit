@@ -92,6 +92,36 @@ export class TimeRepository {
     })
   }
 
+  /**
+   * The monthly run (monthlyBilling.ts): every customer's open entries up to the month's last
+   * day become one draft (several if over 100 entries, an invoice's limit). Recorded in
+   * time_billing_runs once all drafts exist; otherwise the next run tries the rest again,
+   * and entries billed already are not billed twice (they carry their invoice).
+   */
+  async billMonth(month: string, monthEnd: string, invoices: InvoiceRepository, now: string): Promise<{ drafts: number, errors: string[] } | null> {
+    const done = await one<{ month: string }>(this.pool, 'SELECT month FROM time_billing_runs WHERE month >= ? LIMIT 1', [month])
+    if (done !== null) return null
+    const open = await rows<{ id: number, customerId: number }>(this.pool, `SELECT id, customer_id AS customerId FROM time_entries
+      WHERE invoice_id IS NULL AND work_date <= ? ORDER BY customer_id, work_date, id`, [monthEnd])
+    const byCustomer = new Map<number, number[]>()
+    for (const e of open) byCustomer.set(e.customerId, [...byCustomer.get(e.customerId) ?? [], e.id])
+    let drafts = 0
+    const errors: string[] = []
+    for (const [customerId, ids] of byCustomer) {
+      for (let i = 0; i < ids.length; i += 100) {
+        try {
+          await this.bill(ids.slice(i, i + 100), invoices, now)
+          drafts++
+        }
+        catch (e) {
+          errors.push(`Kunde ${customerId}: ${(e as Error).message}`)
+        }
+      }
+    }
+    if (errors.length === 0) await exec(this.pool, 'INSERT INTO time_billing_runs (month, drafts, ran_at) VALUES (?, ?, ?)', [month, drafts, now])
+    return { drafts, errors }
+  }
+
   /** Issued orders, to file entries under them. */
   async orders(): Promise<{ id: number, name: string, customerId: number }[]> {
     return rows(this.pool, `SELECT id, number AS name, customer_id AS customerId FROM sales_documents WHERE kind = 'order' AND status <> 'draft' ORDER BY issue_date DESC, id DESC`)
