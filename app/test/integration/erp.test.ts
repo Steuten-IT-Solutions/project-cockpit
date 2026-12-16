@@ -6,7 +6,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ImapFlow } from 'imapflow'
 import { createPool } from 'mysql2/promise'
 import { InvoiceEngine } from '../../server/lib/erp/engine'
+import { InvoiceRepository } from '../../server/lib/erp/invoices'
 import { fetchMailbox } from '../../server/lib/erp/mailbox'
+import { monthEnd } from '../../server/lib/erp/monthlyBilling'
+import { TimeRepository } from '../../server/lib/erp/timeEntries'
 import type { IncomingMailFile, InvoiceDetail, InvoiceSummary, MailboxSettings } from '../../shared/types/erp'
 import { type Client, loggedIn } from './client'
 import { BASE, databaseUrl, resetDatabase, sql, startServer, stopServer } from './setup'
@@ -353,6 +356,27 @@ describe('ERP', () => {
     expect((await send('POST', '/api/refresh', {})).status).toBe(200)
     const after = await client.json<{ subscriptions: { name: string, nextDate: string, maintenance: boolean, renews: boolean }[] }>('/api/erp/subscriptions')
     expect(after.subscriptions.find(s => s.name === 'Wartung App')).toMatchObject({ nextDate: '2026-01-01', maintenance: true, renews: false })
+  })
+
+  it('bills the open time entries of a month as one draft per customer', async () => {
+    const pool = createPool({ uri: databaseUrl, dateStrings: true, timezone: 'Z' })
+    try {
+      for (const day of ['2099-01-10', '2099-01-20', '2099-02-05']) {
+        expect((await send('POST', '/api/erp/time', { workDate: day, customerId, description: `Monat ${day}`, quantity: '1', unit: 'HUR', price: '90', vatRate: 0 })).status).toBe(200)
+      }
+      const time = new TimeRepository(pool)
+      const result = await time.billMonth('2099-01', monthEnd('2099-01'), new InvoiceRepository(pool), '2099-02-01 05:00:00')
+      expect(result).toEqual({ drafts: 1, errors: [] })
+      const entries = await sql(`SELECT work_date AS workDate, invoice_id AS invoiceId FROM time_entries WHERE description LIKE 'Monat %' ORDER BY work_date`) as { workDate: string, invoiceId: number | null }[]
+      expect(entries[0]!.invoiceId).not.toBeNull()
+      expect(entries[1]!.invoiceId).toBe(entries[0]!.invoiceId)
+      expect(entries[2]!.invoiceId).toBeNull() // February waits for its own run
+      // The month is recorded: the next 15-minute run does nothing.
+      expect(await time.billMonth('2099-01', monthEnd('2099-01'), new InvoiceRepository(pool), '2099-02-01 05:15:00')).toBeNull()
+    }
+    finally {
+      await pool.end()
+    }
   })
 
   it('exports a ZIP and sums the year', async () => {

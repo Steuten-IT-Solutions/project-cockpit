@@ -267,6 +267,9 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
           </UButton>
         </div>
       </template>
+      <p class="mb-2 text-xs text-muted">
+        Am 1. jedes Monats ab 6 Uhr wird alles bis Ende des Vormonats automatisch abgerechnet: ein Rechnungsentwurf je Kunde, den du prüfst und versendest.
+      </p>
       <p v-if="open.length === 0" class="text-sm text-muted">
         Nichts offen.
       </p>
