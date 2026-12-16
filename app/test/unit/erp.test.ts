@@ -319,6 +319,15 @@ describe('forms', () => {
     const time = { workDate: '2026-11-26', customerId: '3', description: 'Arbeit', quantity: '1,5', unit: 'HUR', price: '90', vatRate: 0 }
     expect(timeFromBody(time, { customers: [3], projects: [], orders: [] }, true)).toMatchObject({ quantityMilli: 1500, unitPriceCents: 9000 })
     expect(timeFromBody(time, { customers: [], projects: [], orders: [] }, true)).toBe('Bitte einen Kunden wählen.')
+    // Hours from start and end: rounded up to started quarter hours, the typed quantity is ignored.
+    const known = { customers: [3], projects: [], orders: [] }
+    expect(timeFromBody({ ...time, quantity: '', startTime: '9:00', endTime: '11:10' }, known, true)).toMatchObject({ startTime: '09:00', endTime: '11:10', quantityMilli: 2250 })
+    expect(timeFromBody({ ...time, quantity: '7', startTime: '09:00', endTime: '09:15' }, known, true)).toMatchObject({ quantityMilli: 250 })
+    expect(timeFromBody({ ...time, startTime: '09:00', endTime: '' }, known, true)).toBe('Bitte Beginn und Ende angeben.')
+    expect(timeFromBody({ ...time, quantity: '' }, known, true)).toBe('Bitte Beginn und Ende angeben.')
+    expect(timeFromBody({ ...time, startTime: '09:00', endTime: '09:00' }, known, true)).toBe('Beginn und Ende sind gleich: bitte die Uhrzeiten prüfen.')
+    // Flat services keep their quantity; times are not stored for them.
+    expect(timeFromBody({ ...time, unit: 'C62', startTime: '09:00', endTime: '10:00' }, known, true)).toMatchObject({ startTime: null, endTime: null, quantityMilli: 1500 })
   })
 })
 

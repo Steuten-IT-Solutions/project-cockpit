@@ -13,7 +13,8 @@ import { exec, one, rows, transaction } from './sql'
 // deleted, which frees the entries again.
 
 const COLUMNS = `t.id, t.work_date AS workDate, t.customer_id AS customerId, c.name AS customerName, t.project_id AS projectId,
-  t.order_id AS orderId, o.number AS orderNumber, t.description, t.quantity_milli AS quantityMilli, t.unit,
+  t.order_id AS orderId, o.number AS orderNumber, t.description,
+  TIME_FORMAT(t.start_time, '%H:%i') AS startTime, TIME_FORMAT(t.end_time, '%H:%i') AS endTime, t.quantity_milli AS quantityMilli, t.unit,
   t.unit_price_cents AS unitPriceCents, t.vat_rate AS vatRate, t.invoice_id AS invoiceId, i.number AS invoiceNumber, i.status AS invoiceStatus`
 const FROM = `FROM time_entries t JOIN customers c ON c.id = t.customer_id
   LEFT JOIN sales_documents o ON o.id = t.order_id LEFT JOIN invoices i ON i.id = t.invoice_id`
@@ -40,16 +41,16 @@ export class TimeRepository {
   }
 
   async add(t: TimeInput, now: string): Promise<number> {
-    return (await exec(this.pool, `INSERT INTO time_entries (work_date, customer_id, project_id, order_id, description, quantity_milli, unit,
-      unit_price_cents, vat_rate, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [t.workDate, t.customerId, t.projectId, t.orderId, t.description, t.quantityMilli, t.unit, t.unitPriceCents, t.vatRate, now, now])).insertId
+    return (await exec(this.pool, `INSERT INTO time_entries (work_date, customer_id, project_id, order_id, description, start_time, end_time,
+      quantity_milli, unit, unit_price_cents, vat_rate, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [t.workDate, t.customerId, t.projectId, t.orderId, t.description, t.startTime, t.endTime, t.quantityMilli, t.unit, t.unitPriceCents, t.vatRate, now, now])).insertId
   }
 
   /** false if the entry is billed already (then the invoice draft is the place to change it). */
   async update(id: number, t: TimeInput, now: string): Promise<boolean> {
-    return (await exec(this.pool, `UPDATE time_entries SET work_date = ?, customer_id = ?, project_id = ?, order_id = ?, description = ?, quantity_milli = ?,
-      unit = ?, unit_price_cents = ?, vat_rate = ?, updated_at = ? WHERE id = ? AND invoice_id IS NULL`,
-    [t.workDate, t.customerId, t.projectId, t.orderId, t.description, t.quantityMilli, t.unit, t.unitPriceCents, t.vatRate, now, id])).affectedRows > 0
+    return (await exec(this.pool, `UPDATE time_entries SET work_date = ?, customer_id = ?, project_id = ?, order_id = ?, description = ?, start_time = ?,
+      end_time = ?, quantity_milli = ?, unit = ?, unit_price_cents = ?, vat_rate = ?, updated_at = ? WHERE id = ? AND invoice_id IS NULL`,
+    [t.workDate, t.customerId, t.projectId, t.orderId, t.description, t.startTime, t.endTime, t.quantityMilli, t.unit, t.unitPriceCents, t.vatRate, now, id])).affectedRows > 0
   }
 
   async delete(id: number): Promise<boolean> {

@@ -316,10 +316,11 @@ describe('ERP', () => {
   })
 
   it('bills time entries and recurring invoices as drafts', async () => {
-    for (const day of ['2026-11-24', '2026-11-25']) {
-      expect((await send('POST', '/api/erp/time', { workDate: day, customerId, description: `Arbeit ${day}`, quantity: '2', unit: 'HUR', price: '90', vatRate: 0 })).status).toBe(200)
-    }
-    const { entries } = await client.json<{ entries: { id: number }[] }>('/api/erp/time')
+    // One entry with typed hours (as before), one from start and end: 1:50 h are billed as 2 h.
+    expect((await send('POST', '/api/erp/time', { workDate: '2026-11-24', customerId, description: 'Arbeit 2026-11-24', quantity: '2', unit: 'HUR', price: '90', vatRate: 0 })).status).toBe(200)
+    expect((await send('POST', '/api/erp/time', { workDate: '2026-11-25', customerId, description: 'Arbeit 2026-11-25', startTime: '09:00', endTime: '10:50', unit: 'HUR', price: '90', vatRate: 0 })).status).toBe(200)
+    const { entries } = await client.json<{ entries: { id: number, startTime: string | null, endTime: string | null, quantityMilli: number }[] }>('/api/erp/time')
+    expect(entries.find(e => e.startTime !== null)).toMatchObject({ startTime: '09:00', endTime: '10:50', quantityMilli: 2000 })
     const billed = await send('POST', '/api/erp/time/bill', { ids: entries.map(e => e.id) })
     const { invoice } = await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${billed.json.invoiceId as number}`)
     expect(invoice).toMatchObject({ grossCents: 36000, deliveryDate: '2026-11-25', note: 'Leistungszeitraum 24.11.2026 – 25.11.2026' })

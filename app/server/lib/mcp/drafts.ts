@@ -151,11 +151,13 @@ const addTimeEntry: DraftTool = {
     projectId: { ...ID, description: 'Optional: Projekt (id aus list_projects).' },
     orderId: { ...ID, description: 'Optional: Auftrag (id aus list_sales_documents mit kind order).' },
     description: { type: 'string', maxLength: 500, description: 'Was gemacht wurde.' },
-    quantity: { ...NUMBER, description: 'Menge, z. B. 1.5 Stunden.' },
+    startTime: { type: 'string', pattern: '^\\d{1,2}:\\d{2}$', description: 'Bei Einheit HUR: Beginn, z. B. 09:00. Mit endTime wird die Menge daraus berechnet (auf angefangene Viertelstunden aufgerundet); quantity dann weglassen.' },
+    endTime: { type: 'string', pattern: '^\\d{1,2}:\\d{2}$', description: 'Bei Einheit HUR: Ende, z. B. 11:10 (vor dem Beginn = über Mitternacht).' },
+    quantity: { ...NUMBER, description: 'Menge, z. B. 1.5 Stunden. Nicht nötig, wenn startTime und endTime angegeben sind.' },
     unit: UNIT,
     price: { type: 'number', minimum: 0, description: 'Preis je Einheit netto in Euro. Für einen Artikel den Preis aus list_articles mit customerId und date (effectivePriceCents) nehmen: er berücksichtigt Kunden-, Kategorie- und Sonderpreise.' },
     vatRate: VAT,
-  }, ['workDate', 'customerId', 'description', 'quantity', 'unit', 'price', 'vatRate']),
+  }, ['workDate', 'customerId', 'description', 'unit', 'price', 'vatRate']),
   run: async (args, { services }) => {
     const body = args.all()
     const entry = checked(await timeInput(services.master, services.pool, { ...body, quantity: germanNumber(body.quantity), price: germanNumber(body.price) }))

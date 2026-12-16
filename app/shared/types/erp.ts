@@ -310,6 +310,9 @@ export interface TimeEntry {
   orderId: number | null
   orderNumber: string | null
   description: string
+  /** "HH:MM" when the hours were entered as start and end, else null. */
+  startTime: string | null
+  endTime: string | null
   quantityMilli: number
   unit: string
   unitPriceCents: number

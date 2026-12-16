@@ -2,6 +2,7 @@
 import { day, euro, lineNet, priceText, quantity, today, UNITS } from '#shared/lib/erp'
 import { effectivePrice, PRICE_HINTS, priceFor } from '#shared/lib/prices'
 import type { CatalogItem, Choice, TimeEntry } from '#shared/types/erp'
+import { clockDuration, hoursFromClock } from '#shared/lib/workTime'
 
 // Time and services to bill later. Tick the open entries of one customer and turn them
 // into a draft invoice.
@@ -19,15 +20,29 @@ const { data, refresh } = await useFetch<Page>('/api/erp/time')
 const { busy, run } = useAction()
 
 const NONE = 'none'
-const empty = () => ({ workDate: data.value?.today ?? '', customerId: '', projectId: NONE, orderId: NONE, description: '', quantity: '1', unit: 'HUR', price: '', vatRate: data.value?.smallBusiness === false ? 19 : 0 })
+const empty = () => ({ workDate: data.value?.today ?? '', customerId: '', projectId: NONE, orderId: NONE, description: '', startTime: '', endTime: '', quantity: '1', unit: 'HUR', price: '', vatRate: data.value?.smallBusiness === false ? 19 : 0 })
 const form = reactive(empty())
-/** After saving, the next entry keeps date, customer, project and price: usually the same day's work. */
+/**
+ * After saving, the next entry keeps date, customer, project and price: usually the same day's
+ * work. It starts when the last one ended.
+ */
 function next() {
-  Object.assign(form, { ...empty(), workDate: form.workDate, customerId: form.customerId, projectId: form.projectId, price: form.price })
+  Object.assign(form, { ...empty(), workDate: form.workDate, customerId: form.customerId, projectId: form.projectId, price: form.price, startTime: form.endTime })
   editId.value = null
+  legacy.value = false
 }
 const editId = ref<number | null>(null)
 const error = ref<string | null>(null)
+// Hours are entered as start and end; the server rounds the time up to started quarter hours
+// (shared/lib/workTime.ts). Entries recorded before that have no times: they keep their typed
+// hours until start and end are filled in.
+const legacy = ref(false)
+const byClock = computed(() => form.unit === 'HUR')
+const clock = computed(() => {
+  if (form.startTime === '' || form.endTime === '') return null
+  const result = hoursFromClock(form.startTime, form.endTime)
+  return typeof result === 'string' ? { error: result } : result
+})
 
 const customerItems = computed(() => (data.value?.customers ?? []).map(c => ({ value: String(c.id), label: c.name })))
 const projectItems = computed(() => [{ value: NONE, label: '– kein Projekt –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
@@ -69,7 +84,9 @@ watch(() => form.customerId, (value) => {
 })
 
 function payload() {
-  return { ...form, projectId: form.projectId === NONE ? '' : form.projectId, orderId: form.orderId === NONE ? '' : form.orderId }
+  // Hours come from start and end; only an older entry without times still sends its quantity.
+  const quantity = byClock.value && !legacy.value ? '' : form.quantity
+  return { ...form, quantity, projectId: form.projectId === NONE ? '' : form.projectId, orderId: form.orderId === NONE ? '' : form.orderId }
 }
 // An entry being edited saves itself shortly after each change; a new one has the "Erfassen" button.
 const auto = useAutoSave({
@@ -112,11 +129,12 @@ async function edit(e: TimeEntry) {
   error.value = null
   Object.assign(form, {
     workDate: e.workDate, customerId: String(e.customerId), projectId: e.projectId !== null ? String(e.projectId) : NONE,
-    orderId: e.orderId !== null ? String(e.orderId) : NONE, description: e.description, quantity: quantity(e.quantityMilli),
+    orderId: e.orderId !== null ? String(e.orderId) : NONE, description: e.description, startTime: e.startTime ?? '', endTime: e.endTime ?? '', quantity: quantity(e.quantityMilli),
     unit: e.unit, price: priceText(e.unitPriceCents), vatRate: e.vatRate,
   })
   // A stored entry keeps its price; only a newly picked article proposes one.
   article.value = null
+  legacy.value = e.unit === 'HUR' && e.startTime === null
   editId.value = e.id
   auto.reset()
   document.getElementById('time-form')?.scrollIntoView({ behavior: 'smooth' })
@@ -184,8 +202,22 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
         <UFormField label="Was hast du gemacht?" required help="Die erste Zeile wird zur Bezeichnung der Rechnungsposition.">
           <UTextarea v-model="form.description" :rows="2" :maxlength="500" autoresize class="w-full" />
         </UFormField>
+        <div v-if="byClock" class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <UFormField label="Beginn" :required="!legacy">
+            <UInput v-model="form.startTime" type="time" class="w-full" />
+          </UFormField>
+          <UFormField label="Ende" :required="!legacy">
+            <UInput v-model="form.endTime" type="time" class="w-full" />
+          </UFormField>
+          <div class="col-span-2 self-end pb-1 text-sm" aria-live="polite">
+            <span v-if="clock === null && legacy" class="text-muted">Bisher {{ form.quantity }} Std. ohne Uhrzeiten erfasst.</span>
+            <span v-else-if="clock === null" class="text-muted">Wird auf volle Viertelstunden aufgerundet.</span>
+            <span v-else-if="'error' in clock" class="text-error">{{ clock.error }}</span>
+            <span v-else><strong>{{ quantity(clock.quantityMilli) }} Std.</strong> <span class="text-muted">(gearbeitet {{ clockDuration(clock.minutes) }} Std.)</span></span>
+          </div>
+        </div>
         <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <UFormField label="Menge">
+          <UFormField v-if="!byClock" label="Menge">
             <UInput v-model="form.quantity" inputmode="decimal" class="w-full" />
           </UFormField>
           <UFormField label="Einheit">
@@ -233,7 +265,7 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
               {{ e.description }}
             </p>
             <p class="text-xs text-muted">
-              {{ quantity(e.quantityMilli) }} {{ UNITS[e.unit] }} × {{ euro(e.unitPriceCents) }} = {{ euro(lineNet(e)) }}
+              <span v-if="e.startTime && e.endTime">{{ e.startTime }}–{{ e.endTime }} Uhr · </span>{{ quantity(e.quantityMilli) }} {{ UNITS[e.unit] }} × {{ euro(e.unitPriceCents) }} = {{ euro(lineNet(e)) }}
             </p>
           </div>
           <div class="flex gap-2">
