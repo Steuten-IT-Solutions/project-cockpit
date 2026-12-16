@@ -214,6 +214,9 @@ final class InvoicingTest extends TestCase
         self::assertSame('Es ist keine Zahlung fällig.', $free->evaluate('string(//ram:SpecifiedTradePaymentTerms/ram:Description)'));
         self::assertSame(0.0, $free->evaluate('count(//ram:SpecifiedTradePaymentTerms/ram:DueDateDateTime)'));
         self::assertTrue($samples['wartung-kostenlos']->nothingDue());
+        // The delivery block is never empty (PEPPOL-EN16931-R008): the buyer is the deliver-to party.
+        self::assertSame($samples['wartung-kostenlos']->buyer->name, $free->evaluate('string(//ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:Name)'));
+        self::assertSame($samples['wartung-kostenlos']->buyer->city, $free->evaluate('string(//ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:PostalTradeAddress/ram:CityName)'));
 
         $mixed = self::xpath(ZugferdXml::xml($samples['zeitraeume']));
         self::assertSame(0.0, $mixed->evaluate('count(//ram:ApplicableHeaderTradeSettlement/ram:BillingSpecifiedPeriod)'), 'Different periods: no invoice period.');
@@ -225,6 +228,7 @@ final class InvoicingTest extends TestCase
         $plain = self::xpath(ZugferdXml::xml($samples['kleinunternehmer']));
         self::assertSame('20261115', $plain->evaluate('string(//ram:ActualDeliverySupplyChainEvent/ram:OccurrenceDateTime/udt:DateTimeString)'));
         self::assertSame(0.0, $plain->evaluate('count(//ram:BillingSpecifiedPeriod)'));
+        self::assertSame(0.0, $plain->evaluate('count(//ram:ShipToTradeParty)'), 'With a delivery date no extra deliver-to party.');
     }
 
     public function testWritesSkontoIntoThePaymentTerms(): void

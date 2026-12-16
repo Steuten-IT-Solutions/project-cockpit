@@ -67,6 +67,13 @@ final class ZugferdXml
         // (BG-26), with the invoice period (BG-14) when all lines share one.
         if (!$invoice->periodsOnAllLines()) {
             $b->setDocumentSupplyChainEvent($invoice->deliveryDate);
+        } else {
+            // Without BT-72 the delivery block (ram:ApplicableHeaderTradeDelivery) would be an
+            // empty element, which the CII schema requires but validators flag (Peppol rule
+            // PEPPOL-EN16931-R008, "no empty elements"). The buyer receives the service, so the
+            // buyer is named as the deliver-to party (BG-13 with BT-70 and address BG-15).
+            $b->setDocumentShipTo($buyer->name);
+            $b->setDocumentShipToAddress($buyer->street, null, null, $buyer->postcode, $buyer->city, $buyer->country);
         }
         $period = $invoice->commonPeriod();
         if ($period !== null) {
