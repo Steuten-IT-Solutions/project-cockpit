@@ -231,7 +231,7 @@ async function sendReminder() {
 
 const EVENTS: Record<string, string> = {
   'created': 'Angelegt', 'finalized': 'Festgeschrieben', 'sent': 'Gesendet an', 'payment': 'Zahlung', 'payment-deleted': 'Zahlung gelöscht',
-  'reminded': 'Gemahnt', 'cancelled': 'Storniert', 'corrected': 'Rechnungskorrektur',
+  'reminded': 'Gemahnt', 'cancelled': 'Storniert', 'corrected': 'Rechnungskorrektur', 'vat-check': 'USt-IdNr. beim BZSt geprüft',
 }
 const state = computed(() => INVOICE_STATES[invoice.value?.state ?? 'draft']!)
 // Files open in a new tab, or as a download in the installed app (see useOpenFile).
