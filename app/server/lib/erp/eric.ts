@@ -13,6 +13,10 @@ import { join } from 'node:path'
 
 export const ERIC_MISSING = 'ERiC ist auf dem Server nicht eingerichtet (cockpit-setup eric).'
 const TIMEOUT_MS = 120_000
+/** The helper's answer when ERiC's library is not found (not an ERiC code). */
+const ERIC_NOT_INSTALLED = -2
+
+export class EricError extends Error {}
 
 export interface EricAnswer { rc: number, text: string, result: unknown, server: string, pdf: string | null }
 
@@ -29,7 +33,9 @@ export function ericRunner(appDir: string, python = 'python3'): EricRun {
     child.on('error', reject)
     child.on('close', (code) => {
       try {
-        resolve(JSON.parse(out) as EricAnswer)
+        const answer = JSON.parse(out) as EricAnswer
+        if (answer.rc === ERIC_NOT_INSTALLED) reject(new EricError(ERIC_MISSING))
+        else resolve(answer)
       }
       catch {
         // A missing library ends in a Python traceback with OSError from ctypes.
@@ -41,7 +47,6 @@ export function ericRunner(appDir: string, python = 'python3'): EricRun {
   })
 }
 
-export class EricError extends Error {}
 
 /** ERiC's code for "valid, but with hints": the data can be sent. */
 export const ERIC_HINTS = 610001003

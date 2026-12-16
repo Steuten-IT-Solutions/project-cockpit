@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { day, euro } from '#shared/lib/erp'
+import type { ElsterState } from '#shared/lib/elster'
 import { periodLabel, VAT_CASE_LABELS, VAT_CASES, type VatCase, type VatFields, type VatInvoice, type VatSuggestion } from '#shared/lib/vat'
 
 // The VAT return (Umsatzsteuer-Voranmeldung). As a small business the company only owes the
 // VAT on services from companies abroad (§ 13b UStG); this page shows for which months a return
-// is due and the values to type into Mein ELSTER. The computing is in shared/lib/vat.ts.
+// is due, sends it over ELSTER or records that it was typed into Mein ELSTER. The computing is
+// in shared/lib/vat.ts, the sending in server/lib/erp/elster.ts.
 useHead({ title: 'Umsatzsteuer · Cockpit' })
 
 interface Line { invoice: VatInvoice, vatCase: VatCase, suggested: VatSuggestion, baseCents: number | null }
@@ -26,6 +28,11 @@ interface Answer {
 
 const year = ref<number | null>(null)
 const { data, refresh } = await useFetch<Answer>('/api/erp/vat', { query: computed(() => (year.value === null ? {} : { year: year.value })) })
+// Sending over ELSTER: settings and transmissions (components VatElsterSettings, VatElsterMonth).
+const { data: elster, refresh: refreshElster } = await useFetch<ElsterState>('/api/erp/vat/elster', { query: computed(() => (year.value === null ? {} : { year: year.value })) })
+async function afterSend() {
+  await Promise.all([refresh(), refreshElster()])
+}
 const { busy, run } = useAction()
 const yearItems = computed(() => {
   const current = data.value?.currentYear ?? new Date().getFullYear()
@@ -112,7 +119,7 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
       title="In den Einstellungen ist die Kleinunternehmerregelung aus. Diese Seite rechnet nur die Steuer nach § 13b; deine eigenen Umsätze und die Vorsteuer fehlen noch." />
     <UAlert
       v-if="data.taxNumber === null" color="neutral" variant="subtle" icon="i-lucide-info"
-      title="In den Einstellungen fehlt die Steuernummer. Für die Abgabe in Mein ELSTER brauchst du sie nicht hier, für den späteren Versand aus dem ERP schon."
+      title="In den Firmendaten fehlt die Steuernummer. Für die Abgabe in Mein ELSTER brauchst du sie hier nicht, für den Versand aus dem ERP schon."
       :actions="[{ label: 'Zu den Einstellungen', to: '/erp/settings?tab=firma#firma-steuern', color: 'neutral', variant: 'outline' }]" />
     <UAlert
       v-if="data.vat.review.length > 0" color="warning" variant="subtle" icon="i-lucide-list-checks"
@@ -181,12 +188,19 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
           </ul>
         </details>
 
+        <VatElsterMonth
+          v-if="elster && m.period < data.today.slice(0, 7) && m.missingRates.length === 0 && (m.filed.length === 0 || m.changedSinceFiling)"
+          :period="m.period" :state="elster" :corrected="m.filed.length > 0" @sent="afterSend" />
+
         <div v-if="m.filed.length > 0" class="text-xs text-muted">
           <p v-for="f in m.filed" :key="f.id">
             {{ f.corrected ? 'Berichtigte Voranmeldung' : 'Voranmeldung' }} abgegeben am {{ day(f.filedOn) }} ({{ f.method === 'elster' ? 'aus dem ERP' : 'in Mein ELSTER' }}): Kz 83 {{ euro(f.fields.kz83) }}
           </p>
         </div>
         <div v-if="m.period < data.today.slice(0, 7) && (m.filed.length === 0 || m.changedSinceFiling)" class="flex flex-wrap items-end gap-2">
+          <p class="basis-full text-xs text-muted">
+            Oder in Mein ELSTER abgegeben? Dann hier vermerken:
+          </p>
           <UFormField label="Abgegeben am">
             <UInput :model-value="filedDate(m.period)" type="date" :max="data.today" @update:model-value="(v: string) => { filedOn[m.period] = v }" />
           </UFormField>
@@ -198,6 +212,8 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
         </div>
       </div>
     </UCard>
+
+    <VatElsterSettings v-if="elster" :state="elster" @changed="refreshElster" />
 
     <UCard v-if="data.vat.rates.length > 0">
       <template #header>
