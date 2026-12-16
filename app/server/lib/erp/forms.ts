@@ -5,6 +5,7 @@ import { isLanguage, type Language } from '#shared/lib/language'
 import { type PaymentConditions, skontoFromForm } from '#shared/lib/paymentTerms'
 import { fullName, isSalutation, type PersonName, type Salutation, splitName } from '#shared/lib/personName'
 import type { PriceInput } from '#shared/lib/prices'
+import { hoursFromClock } from '#shared/lib/workTime'
 
 // Validation of the ERP's forms. Each function takes the request body and returns the
 // clean values or a German message for the user. Pure, unit tested.
@@ -334,6 +335,8 @@ export function incomingFromBody(body: Body, projectIds: number[]): IncomingInpu
 
 export interface TimeInput {
   workDate: string, customerId: number, projectId: number | null, orderId: number | null, description: string
+  /** "HH:MM" for hours worked from start to end, else null (flat services, older entries). */
+  startTime: string | null, endTime: string | null
   quantityMilli: number, unit: string, unitPriceCents: number, vatRate: number
 }
 
@@ -348,16 +351,37 @@ export function timeFromBody(body: Body, known: { customers: number[], projects:
   if (orderId === 'invalid' || (orderId !== null && !known.orders.includes(orderId))) return 'Unbekannter Auftrag.'
   const description = cleanText(field(body, 'description'), 500, true)
   if (description === null) return 'Bitte beschreiben, was du gemacht hast.'
-  const quantityMilli = parseQuantity(String(field(body, 'quantity') ?? ''))
-  if (quantityMilli === null) return 'Die Menge muss eine positive Zahl mit höchstens drei Nachkommastellen sein, z. B. 1,5.'
   const unit = String(field(body, 'unit') ?? '')
   if (!(unit in UNITS)) return 'Unbekannte Einheit.'
+  const clock = timeClockFromBody(body, unit)
+  if (typeof clock === 'string') return clock
+  const quantityMilli = clock?.quantityMilli ?? parseQuantity(String(field(body, 'quantity') ?? ''))
+  if (quantityMilli === null) {
+    return unit === 'HUR' && String(field(body, 'quantity') ?? '').trim() === ''
+      ? 'Bitte Beginn und Ende angeben.'
+      : 'Die Menge muss eine positive Zahl mit höchstens drei Nachkommastellen sein, z. B. 1,5.'
+  }
   const unitPriceCents = parseAmount(String(field(body, 'price') ?? ''))
   if (unitPriceCents === null) return 'Der Preis muss ein Betrag wie 90,00 sein.'
   const vatRate = Number(field(body, 'vatRate'))
   if (!(VAT_RATES as readonly number[]).includes(vatRate)) return 'Unbekannter Steuersatz.'
   if (smallBusiness && vatRate !== 0) return 'Als Kleinunternehmer darfst du keine Umsatzsteuer ausweisen (§ 19 UStG).'
-  return { workDate, customerId, projectId, orderId, description, quantityMilli, unit, unitPriceCents, vatRate }
+  return { workDate, customerId, projectId, orderId, description, startTime: clock?.startTime ?? null, endTime: clock?.endTime ?? null, quantityMilli, unit, unitPriceCents, vatRate }
+}
+
+/**
+ * Hours from start and end (shared/lib/workTime.ts): the quantity is the worked time
+ * rounded up to full quarter hours, computed here so it always matches the two times.
+ * null if neither time is given (a flat service, or an older entry with a typed quantity).
+ */
+function timeClockFromBody(body: Body, unit: string): { startTime: string, endTime: string, quantityMilli: number } | string | null {
+  const start = String(field(body, 'startTime') ?? '').trim()
+  const end = String(field(body, 'endTime') ?? '').trim()
+  if (unit !== 'HUR' || (start === '' && end === '')) return null
+  if (start === '' || end === '') return 'Bitte Beginn und Ende angeben.'
+  const hours = hoursFromClock(start, end)
+  if (typeof hours === 'string') return hours
+  return { startTime: hours.startTime, endTime: hours.endTime, quantityMilli: hours.quantityMilli }
 }
 
 export interface SubscriptionInput {

@@ -61,6 +61,9 @@ describe('MCP draft tools', () => {
     expect(time).toMatchObject({ created: 'time_entry' })
     const [entry] = await sql('SELECT quantity_milli FROM time_entries WHERE id = ?', [time.id]) as { quantity_milli: number }[]
     expect(entry!.quantity_milli).toBe(250)
+    const clocked = (await callTool(writer, 'add_time_entry', { workDate: '2026-12-01', customerId, description: 'Server', startTime: '14:00', endTime: '14:20', unit: 'HUR', price: 90, vatRate: 0 })).structuredContent!
+    const [rounded] = await sql('SELECT quantity_milli FROM time_entries WHERE id = ?', [clocked.id]) as { quantity_milli: number }[]
+    expect(rounded!.quantity_milli).toBe(500)
 
     const customer = (await callTool(writer, 'create_customer', { kind: 'private', name: 'Erika Muster', street: 'Weg 1', postcode: '48143', city: 'Münster' })).structuredContent!
     expect(customer).toMatchObject({ created: 'customer', name: 'Erika Muster' })
