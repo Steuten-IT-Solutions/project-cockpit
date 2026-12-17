@@ -76,6 +76,9 @@ final class JsonDocumentTest extends TestCase
         $data = self::document();
         $data['lines'][0]['discountBp'] = 1000;
         self::assertSame(12150, JsonDocument::invoice($data)->grossTotal(), '10 % off 135.00 €.');
+        self::assertNull(JsonDocument::invoice($data)->lines[0]->discountReason);
+        $data['lines'][0]['discountReason'] = 'Treuerabatt';
+        self::assertSame('Treuerabatt', JsonDocument::invoice($data)->lines[0]->discountReasonText());
 
         $correction = ['type' => '381', 'precedingNumber' => 'R-2026-0001', 'correction' => true, 'number' => 'R-2026-0002'] + $data;
         $options = JsonDocument::options($correction, JsonDocument::invoice($correction));

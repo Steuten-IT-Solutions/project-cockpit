@@ -27,6 +27,8 @@ export interface Line {
   vatRate: number
   /** Discount on the line in hundredths of a percent: 1000 = 10 %, 0 = none. */
   discountBp: number
+  /** Why the discount is given ("Treuerabatt"), printed beside it; null without a discount. */
+  discountReason?: string | null
   /**
    * Service period of the line (YYYY-MM-DD), e.g. the maintenance year of a recurring
    * invoice. Only invoice lines store it; both or neither are set.
@@ -45,6 +47,8 @@ export interface LineForm {
   vatRate: number
   /** Discount in percent as German text ("10", "12,5"); empty for none. */
   discount: string
+  /** Reason for the discount, optional; ignored without a discount. */
+  discountReason?: string
   /** Service period (YYYY-MM-DD); empty for none. Only invoices show these fields. */
   periodFrom?: string
   periodTo?: string
@@ -213,7 +217,15 @@ export function lineFromForm(form: Partial<LineForm>, position: number, smallBus
   if ((fromText !== '' && periodFrom === null) || (toText !== '' && periodTo === null)) return `Position ${position}: Der Leistungszeitraum ist kein gültiges Datum.`
   if ((periodFrom === null) !== (periodTo === null)) return `Position ${position}: Bitte Beginn und Ende des Leistungszeitraums angeben (oder beide leer lassen).`
   if (periodFrom !== null && periodTo !== null && periodTo < periodFrom) return `Position ${position}: Der Leistungszeitraum endet vor seinem Beginn.`
-  return { name, description: cleanText(form.description, 500, true), quantityMilli, unit: form.unit, unitPriceCents, vatRate, discountBp, periodFrom, periodTo }
+  return { name, description: cleanText(form.description, 500, true), quantityMilli, unit: form.unit, unitPriceCents, vatRate, discountBp, discountReason: discountReasonOf(form.discountReason, discountBp), periodFrom, periodTo }
+}
+
+/**
+ * The stored reason of a discount: cleaned, at most 100 characters, and null when there is no
+ * discount, so that a reason left over from an earlier discount never shows up on a document.
+ */
+export function discountReasonOf(value: unknown, discountBp: number): string | null {
+  return discountBp > 0 ? cleanText(value, 100) : null
 }
 
 /** All lines of a document; at least one, at most 100. */
@@ -233,7 +245,7 @@ export function lineToForm(line: Line): LineForm {
   return {
     name: line.name, description: line.description ?? '', quantity: quantity(line.quantityMilli),
     unit: line.unit, price: priceText(line.unitPriceCents), vatRate: line.vatRate, discount: percentText(line.discountBp),
-    periodFrom: line.periodFrom ?? '', periodTo: line.periodTo ?? '',
+    discountReason: line.discountReason ?? '', periodFrom: line.periodFrom ?? '', periodTo: line.periodTo ?? '',
   }
 }
 

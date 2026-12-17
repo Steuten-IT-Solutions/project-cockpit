@@ -34,6 +34,7 @@ final class JsonDocument
                 array_key_exists('discountBp', $line) ? self::int($line, 'discountBp') : 0,
                 self::optional($line, 'periodFrom') === null ? null : self::date($line, 'periodFrom'),
                 self::optional($line, 'periodTo') === null ? null : self::date($line, 'periodTo'),
+                self::optional($line, 'discountReason'),
             );
         }
         $seller = self::party(self::map($data, 'seller'), true);

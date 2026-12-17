@@ -66,6 +66,11 @@ function lineSum(line: LineForm): string {
 // the e-invoice then carries it per line, and every amount stays exactly as printed.
 const allDiscount = ref('')
 const allDiscountValid = computed(() => allDiscount.value.trim() !== '' && parsePercent(allDiscount.value) !== null)
+/** The reason field appears only with a discount; without one the server stores no reason. */
+function hasDiscount(line: LineForm): boolean {
+  return (parsePercent(line.discount ?? '') ?? 0) > 0
+}
+
 function discountAll() {
   if (!allDiscountValid.value) return
   for (const line of lines.value) line.discount = allDiscount.value.trim()
@@ -113,6 +118,9 @@ const sum = computed(() => totals(lines.value
           <span class="text-muted">Netto </span><strong>{{ lineSum(line) }}</strong>
         </div>
       </div>
+      <UFormField v-if="hasDiscount(line)" label="Grund für den Rabatt" hint="optional">
+        <UInput v-model="line.discountReason" :maxlength="100" placeholder="z. B. Treuerabatt" class="w-full" />
+      </UFormField>
       <div v-if="periods" class="grid grid-cols-2 gap-2 sm:grid-cols-6">
         <UFormField label="Leistung von" hint="optional" class="sm:col-span-2">
           <UInput v-model="line.periodFrom" type="date" class="w-full" />

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Pool, PoolConnection } from 'mysql2/promise'
-import { addDays, documentNumber, euro, invoiceState, type Line, totals } from '#shared/lib/erp'
+import { addDays, discountReasonOf, documentNumber, euro, invoiceState, type Line, totals } from '#shared/lib/erp'
 import { DRAFT_NUMBER, type Language, languageOf, NOTES } from '#shared/lib/language'
 import type { CompanySettings, InvoiceDetail, InvoiceEvent, InvoiceSummary, Payment, Reminder } from '#shared/types/erp'
 import { EngineInputError, type InvoiceEngine, type PartyDocument, type RenderDocument } from './engine'
@@ -179,9 +179,9 @@ export class InvoiceRepository {
 
   private async writeLines(db: Sql, invoiceId: number, lines: Line[]): Promise<void> {
     for (const [i, l] of lines.entries()) {
-      await exec(db, `INSERT INTO invoice_lines (invoice_id, position, name, description, quantity_milli, unit, unit_price_cents, vat_rate, discount_bp, period_from, period_to)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [invoiceId, i + 1, l.name, l.description, l.quantityMilli, l.unit, l.unitPriceCents, l.vatRate, l.discountBp,
-        l.periodFrom ?? null, l.periodTo ?? null])
+      await exec(db, `INSERT INTO invoice_lines (invoice_id, position, name, description, quantity_milli, unit, unit_price_cents, vat_rate, discount_bp, discount_reason, period_from, period_to)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [invoiceId, i + 1, l.name, l.description, l.quantityMilli, l.unit, l.unitPriceCents, l.vatRate, l.discountBp,
+        discountReasonOf(l.discountReason, l.discountBp), l.periodFrom ?? null, l.periodTo ?? null])
     }
   }
 

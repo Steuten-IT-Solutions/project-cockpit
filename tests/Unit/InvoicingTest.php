@@ -247,6 +247,21 @@ final class InvoicingTest extends TestCase
         self::assertStringNotContainsString('#SKONTO#', $plain->evaluate('string(//ram:SpecifiedTradePaymentTerms/ram:Description)'));
     }
 
+    public function testWritesTheDiscountReasonIntoTheLineAllowance(): void
+    {
+        $samples = Samples::all();
+        // The user's reason is the allowance reason (BT-139); the code stays 95 "Discount".
+        $xpath = self::xpath(ZugferdXml::xml($samples['regelbesteuert']));
+        self::assertSame('Treuerabatt', $xpath->evaluate('string(//ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:Reason)'));
+        self::assertSame('95', $xpath->evaluate('string(//ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:ReasonCode)'));
+        // Without a reason the generic word is written.
+        $free = self::xpath(ZugferdXml::xml($samples['wartung-kostenlos']));
+        self::assertSame('Rabatt', $free->evaluate('string(//ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:Reason)'));
+        // A reason without a discount is ignored.
+        self::assertNull((new InvoiceLine('x', 1000, 'C62', 100, discountReason: 'Kulanz'))->discountReasonText());
+        self::assertNull((new InvoiceLine('x', 1000, 'C62', 100, discountBp: 500, discountReason: '  '))->discountReasonText());
+    }
+
     public function testRejectsHalfOrReversedPeriods(): void
     {
         foreach ([[new DateTimeImmutable('2026-12-01'), null], [new DateTimeImmutable('2026-12-02'), new DateTimeImmutable('2026-12-01')]] as [$from, $to]) {

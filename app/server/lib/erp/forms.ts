@@ -1,6 +1,6 @@
 import { parseAmount } from '#shared/lib/costs'
 import type { ProjectShare } from '#shared/types/erp'
-import { cleanText, CURRENCIES, CUSTOMER_KINDS, INCOMING_CATEGORIES, isEmail, isoDate, isValidIban, isVatId, MAIL_SENDERS, MAIL_TEXT_FIELDS, type MailSenderField, type MailTextField, parsePercent, parseQuantity, SUBSCRIPTION_INTERVALS, euroParts, UNITS, VAT_RATES } from '#shared/lib/erp'
+import { cleanText, CURRENCIES, CUSTOMER_KINDS, discountReasonOf, INCOMING_CATEGORIES, isEmail, isoDate, isValidIban, isVatId, MAIL_SENDERS, MAIL_TEXT_FIELDS, type MailSenderField, type MailTextField, parsePercent, parseQuantity, SUBSCRIPTION_INTERVALS, euroParts, UNITS, VAT_RATES } from '#shared/lib/erp'
 import { isLanguage, type Language } from '#shared/lib/language'
 import { type PaymentConditions, skontoFromForm } from '#shared/lib/paymentTerms'
 import { fullName, isSalutation, type PersonName, type Salutation, splitName } from '#shared/lib/personName'
@@ -344,6 +344,8 @@ export interface TimeInput {
   quantityMilli: number, unit: string, unitPriceCents: number, vatRate: number
   /** Discount in hundredths of a percent (1000 = 10 %), 0 = none. */
   discountBp: number
+  /** Why the discount is given, carried to the invoice position; null without a discount. */
+  discountReason: string | null
 }
 
 export function timeFromBody(body: Body, known: { customers: number[], projects: number[], orders: number[], articles: number[] }, smallBusiness: boolean): TimeInput | string {
@@ -377,7 +379,8 @@ export function timeFromBody(body: Body, known: { customers: number[], projects:
   if (smallBusiness && vatRate !== 0) return 'Als Kleinunternehmer darfst du keine Umsatzsteuer ausweisen (§ 19 UStG).'
   const discountBp = parsePercent(String(field(body, 'discount') ?? ''))
   if (discountBp === null) return 'Der Rabatt muss ein Prozentsatz zwischen 0 und 100 sein, z. B. 10 oder 12,5.'
-  return { workDate, customerId, projectId, orderId, articleId, description: description ?? '', startTime: clock?.startTime ?? null, endTime: clock?.endTime ?? null, quantityMilli, unit, unitPriceCents, vatRate, discountBp }
+  return { workDate, customerId, projectId, orderId, articleId, description: description ?? '', startTime: clock?.startTime ?? null, endTime: clock?.endTime ?? null, quantityMilli, unit, unitPriceCents, vatRate, discountBp,
+    discountReason: discountReasonOf(field(body, 'discountReason'), discountBp) }
 }
 
 /**

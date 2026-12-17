@@ -113,14 +113,15 @@ final class ZugferdXml
                 $b->setDocumentPositionBillingPeriod($line->periodFrom, $line->periodTo);
             }
             if ($line->discountBp > 0) {
-                // Line allowance (BG-27): reason code 95 is "Discount" in UNTDID 5189.
+                // Line allowance (BG-27): reason code 95 is "Discount" in UNTDID 5189; the
+                // reason text (BT-139) is the user's own reason, else the generic word.
                 $b->addDocumentPositionAllowanceCharge(
                     self::eur($line->discountCents()),
                     false,
                     $line->discountBp / 100,
                     self::eur($line->amountBeforeDiscountCents()),
                     '95',
-                    $invoice->texts()->get('discountReason'),
+                    $line->discountReasonText() ?? $invoice->texts()->get('discountReason'),
                 );
             }
             $b->setDocumentPositionLineSummation(self::eur($line->netCents()));
