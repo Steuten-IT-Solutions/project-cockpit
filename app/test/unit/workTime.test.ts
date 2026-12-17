@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clockDuration, clockText, hoursFromClock, parseClock, quarterHoursMilli, workedMinutes } from '../../shared/lib/workTime'
+import { clockDuration, clockText, hoursFromClock, parseClock, prefillFromQuery, quarterHoursMilli, workedMinutes } from '../../shared/lib/workTime'
 
 describe('working time from start and end', () => {
   it('reads clock times', () => {
@@ -31,5 +31,12 @@ describe('working time from start and end', () => {
     expect(hoursFromClock('9', '11')).toContain('Uhrzeit')
     expect(hoursFromClock('10:00', '10:00')).toContain('gleich')
     expect(clockDuration(130)).toBe('2:10')
+  })
+
+  it('takes date, start and end from a link, ignoring broken values', () => {
+    expect(prefillFromQuery({ date: '2026-12-17', start: '9:05', end: '11:10' })).toEqual({ workDate: '2026-12-17', startTime: '09:05', endTime: '11:10' })
+    expect(prefillFromQuery({ date: '2026-02-31', start: '25:00', end: ['10:00'] })).toEqual({ endTime: '10:00' })
+    expect(prefillFromQuery({ date: '2026-13-01', start: 7 })).toEqual({})
+    expect(prefillFromQuery({})).toEqual({})
   })
 })

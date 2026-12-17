@@ -44,3 +44,22 @@ export function hoursFromClock(start: string, end: string): { startTime: string,
   if (minutes === 0) return 'Beginn und Ende sind gleich: bitte die Uhrzeiten prüfen.'
   return { startTime: clockText(from), endTime: clockText(to), minutes, quantityMilli: quarterHoursMilli(minutes) }
 }
+
+/**
+ * Prefill for the time form from a link, e.g. from the stopwatch widget on the phone or the
+ * app shortcut: /erp/time?date=2026-12-17&start=09:00&end=11:10. Only well-formed values are
+ * taken; anything else is ignored, so a broken link opens an empty form instead of an error.
+ */
+export function prefillFromQuery(query: Record<string, unknown>): { workDate?: string, startTime?: string, endTime?: string } {
+  const text = (value: unknown) => (typeof value === 'string' ? value : Array.isArray(value) && typeof value[0] === 'string' ? value[0] : '')
+  const result: { workDate?: string, startTime?: string, endTime?: string } = {}
+  const date = text(query.date)
+  // A real calendar day only: 2026-02-31 would come back as March 3rd.
+  const parsed = new Date(`${date}T00:00:00Z`)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(date)) result.workDate = date
+  const start = parseClock(text(query.start))
+  if (start !== null) result.startTime = clockText(start)
+  const end = parseClock(text(query.end))
+  if (end !== null) result.endTime = clockText(end)
+  return result
+}
