@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { InvoiceDetail, VatIdCheck } from '../../shared/types/erp'
 import { type Client, loggedIn } from './client'
+import { accessToken, callTool } from './mcp-tools'
 import { resetDatabase, sql, startServer, stopServer } from './setup'
 
 // The BZSt check of EU customers' VAT ids: by hand on the customer's page and automatically
@@ -79,6 +80,13 @@ describe('VAT id check', () => {
     const checks = (await send('GET', `/api/erp/customers/${id}`)).json.vatChecks as VatIdCheck[]
     expect(checks.map(c => [c.vatId, c.outcome, c.status])).toEqual([['ATU99999999', 'invalid', 'evatr-2001'], ['ATU11111111', 'valid', 'evatr-0000']])
     expect(checks[1]).toMatchObject({ resultName: 'A', resultCity: 'A', queryId: expect.stringMatching(/^q\d+$/), queriedAt: '2026-12-16 19:39:38', invoiceId: null })
+
+    // Claude reads the same checks with the customer over MCP.
+    const [user] = await sql("SELECT id FROM users WHERE username = 'christian'") as { id: number }[]
+    const mcp = (await callTool(await accessToken(user!.id, 'erp:read'), 'get_customer', { id })).structuredContent as { vatCheckable: boolean, vatChecks: { vatId: string, summary: string }[] }
+    expect(mcp.vatCheckable).toBe(true)
+    expect(mcp.vatChecks.map(c => c.vatId)).toEqual(['ATU99999999', 'ATU11111111'])
+    expect(mcp.vatChecks[1]!.summary).toContain('gültig')
 
     // The proof cannot be changed or removed.
     await expect(sql('UPDATE vat_id_checks SET outcome = ?', ['valid'])).rejects.toThrow()
