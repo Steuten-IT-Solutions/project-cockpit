@@ -21,7 +21,8 @@
 #   bin/server-setup.sh mail-m365 <MX host of Microsoft 365>|off
 #                                MAIL_DOMAIN's mailboxes live in Microsoft 365: this server keeps
 #                                receiving (stragglers, the further domains, local mail) but
-#                                relays all of it to Microsoft; "off" delivers locally again
+#                                relays all of it to Microsoft and stops Dovecot (IMAP 993) and
+#                                the login ports 465/587; "off" delivers locally again
 #
 # The new cockpit in Nuxt (app/), see app/README.md, "Cutover":
 #   bin/server-setup.sh node     Node.js, /etc/cockpit/app.env from config.php, systemd units;
@@ -418,7 +419,8 @@ EOF
     cat > /etc/letsencrypt/renewal-hooks/deploy/cockpit-mail.sh <<'EOF'
 #!/bin/sh
 # Postfix and Dovecot read their certificate at start; pick up a renewed one.
-systemctl reload postfix dovecot
+# try-reload-or-restart leaves a stopped Dovecot (Microsoft 365 mode) alone.
+systemctl try-reload-or-restart postfix dovecot
 EOF
     chmod 755 /etc/letsencrypt/renewal-hooks/deploy/cockpit-mail.sh
 
@@ -467,10 +469,14 @@ EOF
     newaliases
 
     # Postfix. With Microsoft 365 (mail_m365) MAIL_DOMAIN is relayed instead of delivered here.
-    local mailbox_domains="$MAIL_DOMAIN" relay=""
+    # Then nobody logs in here any more either: no IMAP (Dovecot stops) and no submission
+    # ports 465/587 (their login is checked by Dovecot). The cockpit sends through sendmail or
+    # Microsoft Graph and needs neither.
+    local mailbox_domains="$MAIL_DOMAIN" relay="" local_boxes=1
     if [ -s "$M365_FILE" ]; then
         mailbox_domains=""
         relay="$MAIL_DOMAIN"
+        local_boxes=""
     fi
     postconf -e \
         "myhostname = $MAIL_HOST" \
@@ -510,17 +516,21 @@ EOF
         'authorized_submit_users = root, cockpit'
     postconf -X smtpd_tls_cert_file smtpd_tls_key_file
     local port
-    for port in submission submissions; do
-        postconf -M "$port/inet=$port inet n - y - - smtpd"
-        postconf -P \
-            "$port/inet/syslog_name=postfix/$port" \
-            "$port/inet/smtpd_sasl_auth_enable=yes" \
-            "$port/inet/smtpd_client_restrictions=permit_sasl_authenticated,reject" \
-            "$port/inet/smtpd_sender_restrictions=reject_sender_login_mismatch" \
-            "$port/inet/smtpd_relay_restrictions=permit_sasl_authenticated,reject" \
-            "$port/inet/milter_macro_daemon_name=ORIGINATING"
-    done
-    postconf -P 'submission/inet/smtpd_tls_security_level=encrypt' 'submissions/inet/smtpd_tls_wrappermode=yes'
+    if [ -n "$local_boxes" ]; then
+        for port in submission submissions; do
+            postconf -M "$port/inet=$port inet n - y - - smtpd"
+            postconf -P \
+                "$port/inet/syslog_name=postfix/$port" \
+                "$port/inet/smtpd_sasl_auth_enable=yes" \
+                "$port/inet/smtpd_client_restrictions=permit_sasl_authenticated,reject" \
+                "$port/inet/smtpd_sender_restrictions=reject_sender_login_mismatch" \
+                "$port/inet/smtpd_relay_restrictions=permit_sasl_authenticated,reject" \
+                "$port/inet/milter_macro_daemon_name=ORIGINATING"
+        done
+        postconf -P 'submission/inet/smtpd_tls_security_level=encrypt' 'submissions/inet/smtpd_tls_wrappermode=yes'
+    else
+        postconf -MX submission/inet submissions/inet
+    fi
     postfix_transport
     # The archive step changes smtpd_recipient_restrictions above; keep its settings.
     [ ! -f /etc/piler/piler.conf ] || postfix_archive
@@ -646,27 +656,42 @@ EOF
     fi
     rspamd_settings
 
-    # Firewall and fail2ban for the mail ports.
+    # Firewall and fail2ban for the mail ports. Port 25 always stays open: the further domains
+    # and Microsoft's journal reports arrive there.
+    local login_jails=true
     ufw allow 25/tcp
-    ufw allow 465/tcp
-    ufw allow 587/tcp
-    ufw allow 993/tcp
-    cat > /etc/fail2ban/jail.d/cockpit-mail.local <<'EOF'
+    for port in 465 587 993; do
+        if [ -n "$local_boxes" ]; then
+            ufw allow "$port/tcp"
+        else
+            ufw delete allow "$port/tcp" > /dev/null 2>&1 || true
+        fi
+    done
+    [ -n "$local_boxes" ] || login_jails=false
+    cat > /etc/fail2ban/jail.d/cockpit-mail.local <<EOF
 [postfix]
 enabled = true
 backend = systemd
 
 [postfix-sasl]
-enabled = true
+enabled = $login_jails
 backend = systemd
 
 [dovecot]
-enabled = true
+enabled = $login_jails
 backend = systemd
 EOF
 
-    systemctl enable --now redis-server rspamd postfix dovecot
-    systemctl restart redis-server rspamd dovecot postfix
+    systemctl enable --now redis-server rspamd postfix
+    if [ -n "$local_boxes" ]; then
+        systemctl enable --now dovecot
+        systemctl restart redis-server rspamd dovecot postfix
+    else
+        # Stopped and disabled, not removed: the configuration and /var/vmail stay for
+        # "mail-m365 off". The old mail is in the archive (piler) and in Microsoft 365.
+        systemctl disable --now dovecot
+        systemctl restart redis-server rspamd postfix
+    fi
     systemctl restart fail2ban
 
     local dkim
@@ -703,6 +728,8 @@ EOF
 
 Microsoft 365 mode: mail for $MAIL_DOMAIN (and the further domains) is relayed to
 $(cat "$M365_FILE"); nothing is delivered into the mailboxes here any more.
+Dovecot is stopped, ports 465, 587 and 993 are closed. Ignore step 1 above.
+The old mailboxes stay read-only in /var/vmail (and in the backup).
 EOF
     fi
 }
@@ -715,8 +742,9 @@ EOF
 # instead of being delivered into Dovecot. Only known addresses are accepted
 # (relay_recipient_maps = the mailboxes, plus the forwardings), so the server is no open relay.
 # Sending is unchanged: DKIM signature s2026 and the SPF entry of this server stay valid.
-# Dovecot keeps running, so that Microsoft's IMAP migration can still read the old mailboxes.
-# "off" removes the file and delivers locally again (rollback).
+# Dovecot stops and the login ports close (the IMAP migration to Microsoft is finished); the
+# old mailboxes stay in /var/vmail. "off" removes the file, starts Dovecot again and delivers
+# locally again (rollback).
 mail_m365() {
     local mx="${1:-}"
     [ -n "$mx" ] || die "usage: $0 mail-m365 <MX host of Microsoft 365, e.g. contoso-com.mail.protection.outlook.com>|off"
@@ -756,6 +784,7 @@ mail_password() {
         [ "$address" = "$box@$MAIL_DOMAIN" ] && found=1
     done
     [ -n "$found" ] || die "unknown mailbox '$address'; mailboxes: $(for box in $MAILBOXES; do printf '%s@%s ' "$box" "$MAIL_DOMAIN"; done)"
+    [ ! -s "$M365_FILE" ] || die "the mailboxes are in Microsoft 365; set the password there"
     [ -f /etc/dovecot/passwd ] || die "run '$0 mail' first"
     local hash
     hash="$(doveadm pw -s ARGON2ID)"
@@ -884,6 +913,7 @@ mail_import() {
         [ "$address" = "$box@$MAIL_DOMAIN" ] && found=1
     done
     [ -n "$found" ] || die "unknown mailbox '$address'"
+    [ ! -s "$M365_FILE" ] || die "the mailboxes are in Microsoft 365; run '$0 mail-m365 off' first"
     local host="${IMPORT_HOST:-imap.ionos.de}" user="${IMPORT_USER:-$address}" password dir
     read -r -s -p "Password of $user at $host: " password
     echo
