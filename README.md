@@ -236,9 +236,13 @@ Dovecot but sends everything for it to Microsoft. That covers mail the server cr
 here because a sender cached the old MX record, and the further domains, whose MX stays on this
 server (`info@steuten-it-solutions.com` is rewritten to `info@steuten-it-solutions.de` as before
 and then relayed). Only known addresses are accepted, so the server is no open relay. Sending
-stays as it is (DKIM `s2026`, the server's SPF entry). Dovecot keeps running so that Microsoft's
-IMAP migration can still copy from the old mailboxes; stop it once the migration is removed.
-`bash server-setup.sh mail-m365 off` delivers locally again (rollback).
+stays as it is (DKIM `s2026`, the server's SPF entry). Nobody logs in here any more: Dovecot
+is stopped and disabled, the submission services (465, 587) are removed and the firewall closes
+465, 587 and 993. Port 25 stays open for the further domains and Microsoft's journal reports.
+The cockpit sends through `sendmail` or Microsoft Graph and needs no login. The old mailboxes
+stay unchanged in `/var/vmail` (and therefore in the backup); their mail is also in the archive
+and in Microsoft 365. `mail-password` and `mail-import` refuse to run in this mode.
+`bash server-setup.sh mail-m365 off` starts Dovecot again and delivers locally again (rollback).
 
 Order: run `mail-m365` right before the domain's MX record moves to Microsoft. The
 forwardings (`invoice@`, `belege@`, `postmaster@`, `abuse@`) must exist as extra addresses in
