@@ -2,7 +2,7 @@
 import { day, euro, lineNet, parsePercent, percentText, priceText, quantity, today, UNITS } from '#shared/lib/erp'
 import { effectivePrice, PRICE_HINTS, priceFor } from '#shared/lib/prices'
 import type { CatalogItem, Choice, TimeEntry } from '#shared/types/erp'
-import { clockDuration, hoursFromClock } from '#shared/lib/workTime'
+import { clockDuration, hoursFromClock, prefillFromQuery } from '#shared/lib/workTime'
 
 // Time and services to bill later. Tick the open entries of one customer and turn them
 // into a draft invoice.
@@ -149,6 +149,14 @@ async function edit(e: TimeEntry) {
 }
 // The global search links here with ?edit=<id>.
 useEditFromQuery(() => data.value?.entries, edit)
+// The stopwatch widget on the phone links here with
+// ?date=…&start=…&end=…: the new entry starts with these, customer and article are picked here.
+const route = useRoute()
+const prefill = prefillFromQuery(route.query)
+if (Object.keys(prefill).length > 0 && route.query.edit === undefined) {
+  Object.assign(form, prefill)
+  onMounted(() => document.getElementById('time-form')?.scrollIntoView())
+}
 
 async function remove(e: TimeEntry) {
   if (await run(`delete-${e.id}`, () => cockpitSend('DELETE', `/api/erp/time/${e.id}`)) !== null) {
