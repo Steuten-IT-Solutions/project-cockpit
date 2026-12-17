@@ -167,8 +167,11 @@ final class InvoicePdf
             if ($line->discountBp > 0) {
                 $pdf->SetX(self::LEFT + 12);
                 $pdf->SetFont('DejaVu', '', 8);
-                $pdf->MultiCell($cols[1][1], 4, self::t($words->get('discount', $words->percent($line->discountBp),
-                    $words->money($line->amountBeforeDiscountCents()), $words->money(-$line->discountCents()))), 0, 'L');
+                $reason = $line->discountReasonText();
+                $text = $reason === null
+                    ? $words->get('discount', $words->percent($line->discountBp), $words->money($line->amountBeforeDiscountCents()), $words->money(-$line->discountCents()))
+                    : $words->get('discountWithReason', $words->percent($line->discountBp), $reason, $words->money($line->amountBeforeDiscountCents()), $words->money(-$line->discountCents()));
+                $pdf->MultiCell($cols[1][1], 4, self::t($text), 0, 'L');
                 $pdf->SetFont('DejaVu', '', 9);
             }
             if ($line->description !== null && trim($line->description) !== '') {

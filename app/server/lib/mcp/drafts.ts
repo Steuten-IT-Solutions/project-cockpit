@@ -67,6 +67,7 @@ const LINES = {
     price: { type: 'number', minimum: 0, description: 'Einzelpreis netto in Euro, höchstens zwei Nachkommastellen.' },
     vatRate: VAT,
     discount: { type: 'number', minimum: 0, maximum: 100, description: 'Optionaler Rabatt in Prozent.' },
+    discountReason: { type: 'string', maxLength: 100, description: 'Optional: Grund für den Rabatt, z. B. „Treuerabatt“. Steht auf dem Beleg; ohne Rabatt ignoriert.' },
     periodFrom: dateSchema('Optional: Beginn des Leistungszeitraums (nur bei Rechnungen sichtbar).'),
     periodTo: dateSchema('Optional: Ende des Leistungszeitraums.'),
   }, ['name', 'quantity', 'unit', 'price', 'vatRate']),
@@ -159,6 +160,7 @@ const addTimeEntry: DraftTool = {
     price: { type: 'number', minimum: 0, description: 'Preis je Einheit netto in Euro. Für einen Artikel den Preis aus list_articles mit customerId und date (effectivePriceCents) nehmen: er berücksichtigt Kunden-, Kategorie- und Sonderpreise.' },
     vatRate: VAT,
     discount: { type: 'number', minimum: 0, maximum: 100, description: 'Optional: Rabatt in Prozent, z. B. 10.' },
+    discountReason: { type: 'string', maxLength: 100, description: 'Optional: Grund für den Rabatt, z. B. „Treuerabatt“. Kommt mit auf die Rechnung; ohne Rabatt ignoriert.' },
   }, ['workDate', 'customerId', 'unit', 'price', 'vatRate']),
   run: async (args, { services }) => {
     const body = args.all()

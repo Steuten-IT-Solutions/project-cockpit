@@ -414,7 +414,7 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
                   {{ l.description }}
                 </p>
                 <p class="text-xs text-muted">
-                  {{ quantity(l.quantityMilli) }} {{ UNITS[l.unit] }} × {{ euro(l.unitPriceCents) }}<span v-if="!data.smallBusiness"> · {{ l.vatRate }} %</span><span v-if="l.discountBp > 0"> · {{ percentText(l.discountBp) }} % Rabatt</span>
+                  {{ quantity(l.quantityMilli) }} {{ UNITS[l.unit] }} × {{ euro(l.unitPriceCents) }}<span v-if="!data.smallBusiness"> · {{ l.vatRate }} %</span><span v-if="l.discountBp > 0"> · {{ percentText(l.discountBp) }} % Rabatt<template v-if="l.discountReason"> ({{ l.discountReason }})</template></span>
                 </p>
               </div>
             </li>

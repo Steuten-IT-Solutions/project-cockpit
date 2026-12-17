@@ -21,6 +21,7 @@ final readonly class InvoiceLine
      * @param int $discountBp discount on the line in hundredths of a percent (1000 = 10 %)
      * @param ?DateTimeImmutable $periodFrom first day of the line's service period (BG-26), e.g. of a maintenance year
      * @param ?DateTimeImmutable $periodTo last day of that period; both or neither are given
+     * @param ?string $discountReason why the discount is given (BT-139), ignored without a discount
      */
     public function __construct(
         public string $name,
@@ -32,6 +33,7 @@ final readonly class InvoiceLine
         public int $discountBp = 0,
         public ?DateTimeImmutable $periodFrom = null,
         public ?DateTimeImmutable $periodTo = null,
+        public ?string $discountReason = null,
     ) {
         if (trim($name) === '') {
             throw new InvalidArgumentException('A line needs a name.');
@@ -57,6 +59,14 @@ final readonly class InvoiceLine
         if ($periodFrom !== null && $periodTo !== null && $periodTo < $periodFrom) {
             throw new InvalidArgumentException('The service period must not end before it starts.');
         }
+    }
+
+    /** The reason of the discount if there is a discount and a reason, else null. */
+    public function discountReasonText(): ?string
+    {
+        $reason = trim($this->discountReason ?? '');
+
+        return $this->discountBp > 0 && $reason !== '' ? $reason : null;
     }
 
     public function hasPeriod(): bool

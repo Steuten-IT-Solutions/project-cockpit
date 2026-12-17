@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { day, euro, lineNet, percentText, priceText, quantity, today, UNITS } from '#shared/lib/erp'
+import { day, euro, lineNet, parsePercent, percentText, priceText, quantity, today, UNITS } from '#shared/lib/erp'
 import { effectivePrice, PRICE_HINTS, priceFor } from '#shared/lib/prices'
 import type { CatalogItem, Choice, TimeEntry } from '#shared/types/erp'
 import { clockDuration, hoursFromClock } from '#shared/lib/workTime'
@@ -20,7 +20,7 @@ const { data, refresh } = await useFetch<Page>('/api/erp/time')
 const { busy, run } = useAction()
 
 const NONE = 'none'
-const empty = () => ({ workDate: data.value?.today ?? '', customerId: '', projectId: NONE, orderId: NONE, articleId: '', description: '', startTime: '', endTime: '', quantity: '1', unit: 'HUR', price: '', discount: '', vatRate: data.value?.smallBusiness === false ? 19 : 0 })
+const empty = () => ({ workDate: data.value?.today ?? '', customerId: '', projectId: NONE, orderId: NONE, articleId: '', description: '', startTime: '', endTime: '', quantity: '1', unit: 'HUR', price: '', discount: '', discountReason: '', vatRate: data.value?.smallBusiness === false ? 19 : 0 })
 const form = reactive(empty())
 /**
  * After saving, the next entry keeps date, customer, project and price: usually the same day's
@@ -38,6 +38,8 @@ const error = ref<string | null>(null)
 // hours until start and end are filled in.
 const legacy = ref(false)
 const byClock = computed(() => form.unit === 'HUR')
+// The reason field appears only with a discount; without one the server stores no reason.
+const hasDiscount = computed(() => (parsePercent(form.discount) ?? 0) > 0)
 const clock = computed(() => {
   if (form.startTime === '' || form.endTime === '') return null
   const result = hoursFromClock(form.startTime, form.endTime)
@@ -136,7 +138,7 @@ async function edit(e: TimeEntry) {
   Object.assign(form, {
     workDate: e.workDate, customerId: String(e.customerId), projectId: e.projectId !== null ? String(e.projectId) : NONE,
     orderId: e.orderId !== null ? String(e.orderId) : NONE, articleId: e.articleId !== null ? String(e.articleId) : '', description: e.description, startTime: e.startTime ?? '', endTime: e.endTime ?? '', quantity: quantity(e.quantityMilli),
-    unit: e.unit, price: priceText(e.unitPriceCents), discount: percentText(e.discountBp), vatRate: e.vatRate,
+    unit: e.unit, price: priceText(e.unitPriceCents), discount: percentText(e.discountBp), discountReason: e.discountReason ?? '', vatRate: e.vatRate,
   })
   // A stored entry keeps its price; only a newly picked article proposes one.
   article.value = null
@@ -247,6 +249,9 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
             <UInput v-model.number="form.vatRate" type="number" class="w-full" />
           </UFormField>
         </div>
+        <UFormField v-if="hasDiscount" label="Grund für den Rabatt" hint="optional, steht auf der Rechnung">
+          <UInput v-model="form.discountReason" :maxlength="100" placeholder="z. B. Treuerabatt" class="w-full" />
+        </UFormField>
         <UButton v-if="editId === null" type="submit" :loading="busy === 'save'">
           Erfassen
         </UButton>
@@ -288,7 +293,7 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
               {{ e.description }}
             </p>
             <p class="text-xs text-muted">
-              <span v-if="e.startTime && e.endTime">{{ e.startTime }}–{{ e.endTime }} Uhr · </span>{{ quantity(e.quantityMilli) }} {{ UNITS[e.unit] }} × {{ euro(e.unitPriceCents) }}<span v-if="e.discountBp > 0"> − {{ percentText(e.discountBp) }} %</span> = {{ euro(lineNet(e)) }}
+              <span v-if="e.startTime && e.endTime">{{ e.startTime }}–{{ e.endTime }} Uhr · </span>{{ quantity(e.quantityMilli) }} {{ UNITS[e.unit] }} × {{ euro(e.unitPriceCents) }}<span v-if="e.discountBp > 0"> − {{ percentText(e.discountBp) }} %<template v-if="e.discountReason"> ({{ e.discountReason }})</template></span> = {{ euro(lineNet(e)) }}
             </p>
           </div>
           <div class="flex gap-2">
