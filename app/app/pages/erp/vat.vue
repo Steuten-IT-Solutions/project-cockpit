@@ -44,6 +44,13 @@ const selectedYear = computed({
   set: (v: number) => { year.value = v },
 })
 
+// Months start folded: only the title and the badges show; a click on the header opens one.
+const opened = ref<string[]>([])
+const isOpen = (period: string) => opened.value.includes(period)
+function toggle(period: string) {
+  opened.value = isOpen(period) ? opened.value.filter(p => p !== period) : [...opened.value, period]
+}
+
 /** Whole euros as the form asks for them ("volle EUR"), e.g. "76 €". */
 const wholeEuro = (value: number) => `${value.toLocaleString('de-DE')}\u00a0€`
 
@@ -234,16 +241,20 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
 
     <UCard v-for="m in data.vat.months" :key="m.period">
       <template #header>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="font-semibold text-highlighted">
+        <button
+          type="button" class="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 text-left"
+          :aria-expanded="isOpen(m.period)" @click="toggle(m.period)">
+          <h2 class="flex items-center gap-1 font-semibold text-highlighted">
+            <UIcon :name="isOpen(m.period) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="size-4 text-muted" />
             {{ periodLabel(m.period) }}
           </h2>
           <span class="flex flex-wrap gap-1">
             <UBadge :color="state(m).color" variant="subtle" :label="state(m).label" />
             <UBadge v-if="showPayment(m)" :color="paymentState(m).color" variant="subtle" :label="paymentState(m).label" icon="i-lucide-banknote" />
           </span>
-        </div>
+        </button>
       </template>
+      <template v-if="isOpen(m.period)" #default>
       <div class="space-y-3">
         <UAlert
           v-if="m.missingRates.length > 0" color="error" variant="subtle" icon="i-lucide-circle-alert"
@@ -397,6 +408,7 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
           </div>
         </div>
       </div>
+      </template>
     </UCard>
 
     <VatElsterSettings v-if="elster" :state="elster" @changed="refreshElster" />
