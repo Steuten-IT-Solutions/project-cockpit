@@ -44,8 +44,10 @@ const selectedYear = computed({
   set: (v: number) => { year.value = v },
 })
 
-// Months start folded: only the title and the badges show; a click on the header opens one.
+// Months and the cards below start folded: only the title and the badges show; a click on the
+// header opens one. Keys: the month ("2026-08"), "rates" and "cases".
 const opened = ref<string[]>([])
+const missingRateCount = computed(() => data.value?.vat.rates.filter(r => r.rate === null).length ?? 0)
 const isOpen = (period: string) => opened.value.includes(period)
 function toggle(period: string) {
   opened.value = isOpen(period) ? opened.value.filter(p => p !== period) : [...opened.value, period]
@@ -241,18 +243,10 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
 
     <UCard v-for="m in data.vat.months" :key="m.period">
       <template #header>
-        <button
-          type="button" class="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 text-left"
-          :aria-expanded="isOpen(m.period)" @click="toggle(m.period)">
-          <h2 class="flex items-center gap-1 font-semibold text-highlighted">
-            <UIcon :name="isOpen(m.period) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="size-4 text-muted" />
-            {{ periodLabel(m.period) }}
-          </h2>
-          <span class="flex flex-wrap gap-1">
-            <UBadge :color="state(m).color" variant="subtle" :label="state(m).label" />
-            <UBadge v-if="showPayment(m)" :color="paymentState(m).color" variant="subtle" :label="paymentState(m).label" icon="i-lucide-banknote" />
-          </span>
-        </button>
+        <FoldHeader :title="periodLabel(m.period)" :open="isOpen(m.period)" @toggle="toggle(m.period)">
+          <UBadge :color="state(m).color" variant="subtle" :label="state(m).label" />
+          <UBadge v-if="showPayment(m)" :color="paymentState(m).color" variant="subtle" :label="paymentState(m).label" icon="i-lucide-banknote" />
+        </FoldHeader>
       </template>
       <template v-if="isOpen(m.period)" #default>
       <div class="space-y-3">
@@ -415,10 +409,11 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
 
     <UCard v-if="data.vat.rates.length > 0">
       <template #header>
-        <h2 class="font-semibold text-highlighted">
-          Amtliche Umrechnungskurse
-        </h2>
+        <FoldHeader title="Amtliche Umrechnungskurse" :open="isOpen('rates')" @toggle="toggle('rates')">
+          <UBadge v-if="missingRateCount > 0" color="error" variant="subtle" :label="`${missingRateCount} fehlt`" />
+        </FoldHeader>
       </template>
+      <template v-if="isOpen('rates')" #default>
       <p class="mb-3 text-sm text-muted">
         Rechnungen in fremder Währung werden mit dem Monatsdurchschnitt umgerechnet, den das Bundesfinanzministerium bekannt gibt (§ 16 Abs. 6 UStG), nicht mit dem Kurs deiner Bank.
         Das ERP holt ihn nach Monatsende bei der Europäischen Zentralbank: Die BMF-Kurse sind deren Monatsdurchschnitte, auf vier Stellen gerundet.
@@ -441,14 +436,16 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
           </span>
         </li>
       </ul>
+      </template>
     </UCard>
 
     <UCard v-if="data.vat.foreign.length > 0">
       <template #header>
-        <h2 class="font-semibold text-highlighted">
-          Steuerfall der Auslandsrechnungen
-        </h2>
+        <FoldHeader title="Steuerfall der Auslandsrechnungen" :open="isOpen('cases')" @toggle="toggle('cases')">
+          <UBadge v-if="data.vat.review.length > 0" color="warning" variant="subtle" :label="`${data.vat.review.length} prüfen`" />
+        </FoldHeader>
       </template>
+      <template v-if="isOpen('cases')" #default>
       <p class="mb-3 text-sm text-muted">
         Das ERP schlägt den Fall nach dem Land des Lieferanten und der Umsatzsteuer auf der Rechnung vor. Ware aus dem Ausland zählt nicht (dafür gibt es die Einfuhrumsatzsteuer beim Zoll).
         Hat eine ausländische Firma dir deutsche Umsatzsteuer berechnet, gilt § 13b nicht. Im Zweifel frag deine Steuerberatung.
@@ -470,6 +467,7 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
             @update:model-value="(v: string) => setCase(f.invoice, v)" />
         </li>
       </ul>
+      </template>
     </UCard>
   </div>
 </template>
