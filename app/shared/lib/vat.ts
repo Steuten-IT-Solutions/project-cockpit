@@ -268,18 +268,40 @@ export function vatTransferReference(taxNumber: string, period: string): string 
   return `${taxNumber.trim()} Umsatzsteuer ${period.slice(5, 7)}/${period.slice(0, 4)}`
 }
 
+/** One field of a transfer: what the page shows and what the copy button puts on the clipboard. */
+export interface VatTransferField { label: string, shown: string, copied: string }
+
 /**
- * The transfer details as text to paste into the banking app (Revolut reads recipient, IBAN,
- * amount and reference from pasted text), one "Label: value" per line.
+ * The transfer details field by field. Banking apps fill one field per paste (Revolut recognised
+ * only the IBAN in a pasted block), so each field gets its own copy button. The IBAN is shown in
+ * groups of four but copied without spaces; the amount is copied without currency.
  */
-export function vatTransferText(bank: { holder: string, iban: string, bic: string | null }, amountCents: number, reference: string): string {
-  const iban = bank.iban.replace(/(.{4})/gu, '$1 ').trim()
+export function vatTransferFields(bank: { holder: string, iban: string, bic: string | null }, amountCents: number, reference: string): VatTransferField[] {
   const amount = (amountCents / 100).toFixed(2).replace('.', ',')
   return [
-    `Empfänger: ${bank.holder}`,
-    `IBAN: ${iban}`,
-    ...(bank.bic === null ? [] : [`BIC: ${bank.bic}`]),
-    `Betrag: ${amount} EUR`,
-    `Verwendungszweck: ${reference}`,
+    { label: 'Empfänger', shown: bank.holder, copied: bank.holder },
+    { label: 'IBAN', shown: bank.iban.replace(/(.{4})/gu, '$1 ').trim(), copied: bank.iban },
+    ...(bank.bic === null ? [] : [{ label: 'BIC', shown: bank.bic, copied: bank.bic }]),
+    { label: 'Betrag', shown: `${amount} €`, copied: amount },
+    { label: 'Verwendungszweck', shown: reference, copied: reference },
+  ]
+}
+
+/**
+ * The text of a GiroCode (EPC QR code, EPC069-12 version 002) for the transfer: banking apps that
+ * scan it fill recipient, IBAN, amount and reference at once. Lines: service tag, version,
+ * character set (1 = UTF-8), SEPA credit transfer, BIC, name (max 70), IBAN, amount, purpose code,
+ * structured reference, unstructured reference (max 140).
+ */
+export function epcQrText(bank: { holder: string, iban: string, bic: string | null }, amountCents: number, reference: string): string {
+  return [
+    'BCD', '002', '1', 'SCT',
+    bank.bic ?? '',
+    bank.holder.slice(0, 70),
+    bank.iban,
+    `EUR${(amountCents / 100).toFixed(2)}`,
+    '',
+    '',
+    reference.slice(0, 140),
   ].join('\n')
 }

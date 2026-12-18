@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { baseCents, easterSunday, holidaysNrw, needsReview, parseRate, rateKey, suggestVatCase, vatDueDate, vatFields, vatMonths, vatPaymentStatus, vatTransferReference, vatTransferText, type VatInvoice } from '../../shared/lib/vat'
+import { baseCents, easterSunday, holidaysNrw, needsReview, parseRate, rateKey, suggestVatCase, vatDueDate, vatFields, vatMonths, vatPaymentStatus, epcQrText, vatTransferFields, vatTransferReference, type VatInvoice } from '../../shared/lib/vat'
 import { vatPaymentFromInput } from '../../server/lib/erp/vat'
 import { bmfRounding, fetchEcbMonthlyRates, parseEcbCsv } from '../../server/lib/erp/ecbRates'
 
@@ -164,8 +164,20 @@ describe('VAT transfer details', () => {
   it('writes the details to paste into the banking app', () => {
     const reference = vatTransferReference(' 123/4567/8901 ', '2026-08')
     expect(reference).toBe('123/4567/8901 Umsatzsteuer 08/2026')
-    expect(vatTransferText({ holder: 'Finanzamt Neuss', iban: 'DE14300000000030001509', bic: 'MARKDEF1300' }, 328, reference)).toBe(
-      'Empfänger: Finanzamt Neuss\nIBAN: DE14 3000 0000 0030 0015 09\nBIC: MARKDEF1300\nBetrag: 3,28 EUR\nVerwendungszweck: 123/4567/8901 Umsatzsteuer 08/2026')
-    expect(vatTransferText({ holder: 'Finanzamt X', iban: 'DE14300000000030001509', bic: null }, 1234, 'r')).not.toContain('BIC')
+    const fields = vatTransferFields({ holder: 'Finanzamt Neuss', iban: 'DE14300000000030001509', bic: 'MARKDEF1300' }, 328, reference)
+    expect(fields.map(f => [f.label, f.shown, f.copied])).toEqual([
+      ['Empfänger', 'Finanzamt Neuss', 'Finanzamt Neuss'],
+      ['IBAN', 'DE14 3000 0000 0030 0015 09', 'DE14300000000030001509'],
+      ['BIC', 'MARKDEF1300', 'MARKDEF1300'],
+      ['Betrag', '3,28 €', '3,28'],
+      ['Verwendungszweck', '123/4567/8901 Umsatzsteuer 08/2026', '123/4567/8901 Umsatzsteuer 08/2026'],
+    ])
+    expect(vatTransferFields({ holder: 'Finanzamt X', iban: 'DE14300000000030001509', bic: null }, 1234, 'r').map(f => f.label)).not.toContain('BIC')
+  })
+
+  it('writes a GiroCode (EPC QR code version 002)', () => {
+    expect(epcQrText({ holder: 'Finanzamt Neuss', iban: 'DE14300000000030001509', bic: 'MARKDEF1300' }, 328, '123/4567/8901 Umsatzsteuer 08/2026').split('\n')).toEqual([
+      'BCD', '002', '1', 'SCT', 'MARKDEF1300', 'Finanzamt Neuss', 'DE14300000000030001509', 'EUR3.28', '', '', '123/4567/8901 Umsatzsteuer 08/2026',
+    ])
   })
 })
