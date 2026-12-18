@@ -188,10 +188,32 @@ describe('transfer confirmations', () => {
     + 'Referenz 123/4567/8901 Umsatzsteuer 08/2026\nGebühr 0,00 €\n'
 
   it('reads the open amount and the day of the transfer', () => {
-    expect(readReceipt(text, 328, '2026-08', '2026-12-18')).toEqual({ amountCents: 328, paidOn: '2026-12-18' })
+    expect(readReceipt(text, 328, '2026-08', '2026-12-18')).toEqual({ amountCents: 328, paidOn: '2026-12-18', otherPeriod: null })
     // Another amount than the open one counts only if it is the only one (here 0,00 is ignored).
-    expect(readReceipt(text, 413, '2026-08', '2026-12-18')).toEqual({ amountCents: 328, paidOn: '2026-12-18' })
+    expect(readReceipt(text, 413, '2026-08', '2026-12-18')).toMatchObject({ amountCents: 328, paidOn: '2026-12-18' })
+    // The reference names August: uploaded for September it is refused.
+    expect(readReceipt(text, 413, '2026-09', '2026-12-18').otherPeriod).toBe('2026-08')
     expect(readReceipt(`${text}Kontostand 1.234,56 €`, 413, '2026-08', '2026-12-18').amountCents).toBeNull()
+  })
+
+  it('reads a Revolut confirmation (pdftotext -layout, numbers changed)', () => {
+    const revolut = [
+      '                         Überweisungsbestätigung',
+      '                                                Generiert am 18.12.2026',
+      'MAX MUSTERMANN',
+      'IBAN      DE00 0000 0000 0000 0000 00          Wertstellungsdatum          2026-12-18',
+      'BIC      REVODEB2XXX                           Veranlassungsdatum          2026-12-18',
+      'Überweisungsdaten',
+      '   Betrag                                     €3.28',
+      '   Gebühr                                     €0',
+      '   Verwendungszweck                123/4567/8901 Umsatzsteuer 08/2026',
+      '   Transaktionsreferenz            REVITR00000000000000000',
+      'Empfängerdaten',
+      '   Name                            Finanzamt Neuss',
+      '   Kontonummer                     DE14 3000 0000 0030 0015 09',
+      '            +370 5 214 3608     ... Handelsregisternummer HRB 249024 B ...',
+    ].join('\n')
+    expect(readReceipt(revolut, 328, '2026-08', '2026-12-18')).toEqual({ amountCents: 328, paidOn: '2026-12-18', otherPeriod: null })
   })
 
   it('takes only a day between the month and today', () => {

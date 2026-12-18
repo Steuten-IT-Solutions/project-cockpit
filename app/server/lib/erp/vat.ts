@@ -248,7 +248,7 @@ export interface VatReceipt { name: string, type: string, content: Buffer }
  * appears, otherwise the only amount on it) and the latest date between the month's start and
  * today. Null where it is not clear; the page then asks to note the payment by hand.
  */
-export function readReceipt(text: string, openCents: number, period: string, today: string): { amountCents: number | null, paidOn: string | null } {
+export function readReceipt(text: string, openCents: number, period: string, today: string): { amountCents: number | null, paidOn: string | null, otherPeriod: string | null } {
   const found = [...new Set([...text.matchAll(RECEIPT_AMOUNT)].map(m => amountCents(m[0].replace(/^-/u, ''))).filter((v): v is number => v !== null && v > 0))]
   const amount = found.includes(openCents) ? openCents : found.length === 1 ? found[0]! : null
   // The latest day counts: a confirmation may also name the invoice or the period, which are older.
@@ -257,7 +257,11 @@ export function readReceipt(text: string, openCents: number, period: string, tod
     const date = dateIso(line)
     if (date !== null && date >= `${period}-01` && date <= today && (paidOn === null || date > paidOn)) paidOn = date
   }
-  return { amountCents: amount, paidOn }
+  // The reference the page suggests ("… Umsatzsteuer 08/2026") names the month: a confirmation
+  // for another month must not be booked here.
+  const ref = /Umsatzsteuer\s+(0[1-9]|1[0-2])\/(\d{4})/u.exec(text)
+  const named = ref === null ? null : `${ref[2]}-${ref[1]}`
+  return { amountCents: amount, paidOn, otherPeriod: named !== null && named !== period ? named : null }
 }
 // An amount with two decimals that is not part of a longer number (IBANs, references).
 const RECEIPT_AMOUNT = /(?<![\d.,])-?\d{1,3}(?:[.,]\d{3})*[.,]\d{2}(?![\d.,]?\d)/gu

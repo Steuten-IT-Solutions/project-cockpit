@@ -35,6 +35,7 @@ export default defineEventHandler(async (event) => {
   if (month === undefined) refuse('Für diesen Monat gibt es keine Voranmeldung.')
   const { text, problem } = await invoiceText(file.data, type)
   const read = readReceipt(text, month.payment.openCents, period, erp.today())
+  if (read.otherPeriod !== null) refuse(`Laut Verwendungszweck gehört diese Überweisung zu ${periodLabel(read.otherPeriod)}. Bitte dort hochladen.`)
   if (read.amountCents === null || read.paidOn === null) {
     const missing = [read.amountCents === null ? 'den Betrag' : null, read.paidOn === null ? 'das Datum' : null].filter(Boolean).join(' und ')
     refuse(`In der Bestätigung habe ich ${missing} nicht sicher erkannt${problem ? ` (${problem})` : ''}. Bitte die Zahlung unten von Hand vermerken und die Bestätigung danach anhängen.`)
