@@ -2,6 +2,7 @@ import type { Pool } from 'mysql2/promise'
 import { isVatPaymentAccount, needsReview, periodOf, rateKey, sameFields, suggestVatCase, VAT_CASES, vatMonths, vatPaymentStatus, type RateTable, type VatCase, type VatFields, type VatInvoice, type VatMonth, type VatPayment, type VatPaymentStatus, vatDueDate, vatFields } from '#shared/lib/vat'
 import { parseAmount } from '#shared/lib/costs'
 import { fetchEcbMonthlyRates } from './ecbRates'
+import { amountCents, dateIso } from './extract'
 import { exec, num, one, rows } from './sql'
 
 // Database side of the VAT return (page "Umsatzsteuer"): reads incoming invoices, the official
@@ -177,11 +178,12 @@ export class VatRepository {
   }
 
   async payments(year: number): Promise<VatPayment[]> {
-    const list = await rows<Record<string, unknown>>(this.pool, `SELECT id, period, paid_on AS paidOn, amount_cents AS amountCents, paid_from AS paidFrom, note
-      FROM vat_payments WHERE period LIKE ? ORDER BY period, paid_on, id`, [`${year}-%`])
+    const list = await rows<Record<string, unknown>>(this.pool, `SELECT id, period, paid_on AS paidOn, amount_cents AS amountCents, paid_from AS paidFrom, note,
+      receipt_name AS receiptName FROM vat_payments WHERE period LIKE ? ORDER BY period, paid_on, id`, [`${year}-%`])
     return list.map(r => ({
       id: num(r.id), period: String(r.period), paidOn: day(r.paidOn), amountCents: num(r.amountCents),
       paidFrom: isVatPaymentAccount(r.paidFrom) ? r.paidFrom : 'business', note: r.note === null ? null : String(r.note),
+      receiptName: r.receiptName === null ? null : String(r.receiptName),
     }))
   }
 
@@ -189,13 +191,33 @@ export class VatRepository {
    * Records a transfer of a month's tax to the tax office. Only for months that have a return
    * (computed or filed), so a typo in the month does not create a payment nobody finds again.
    */
-  async addPayment(input: VatPaymentInput, userId: number | null, now: string): Promise<VatPayment> {
+  async addPayment(input: VatPaymentInput, userId: number | null, now: string, receipt: VatReceipt | null = null): Promise<VatPayment> {
     const data = await this.year(Number(input.period.slice(0, 4)))
     if (!data.months.some(m => m.period === input.period)) throw new VatError('Für diesen Monat gibt es keine Voranmeldung.')
     if (input.paidOn < `${input.period}-01`) throw new VatError('Die Zahlung kann nicht vor dem Monat selbst liegen.')
-    const result = await exec(this.pool, `INSERT INTO vat_payments (period, paid_on, amount_cents, paid_from, note, created_by, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`, [input.period, input.paidOn, input.amountCents, input.paidFrom, input.note, userId, now])
-    return { id: result.insertId, ...input }
+    const result = await exec(this.pool, `INSERT INTO vat_payments (period, paid_on, amount_cents, paid_from, note, receipt_name, receipt_type, receipt, created_by, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [input.period, input.paidOn, input.amountCents, input.paidFrom, input.note,
+      receipt?.name ?? null, receipt?.type ?? null, receipt?.content ?? null, userId, now])
+    return { id: result.insertId, ...input, receiptName: receipt?.name ?? null }
+  }
+
+  /** Attaches (or replaces) the transfer confirmation of a payment. False if the payment does not exist. */
+  async attachReceipt(id: number, receipt: VatReceipt): Promise<boolean> {
+    const result = await exec(this.pool, 'UPDATE vat_payments SET receipt_name = ?, receipt_type = ?, receipt = ? WHERE id = ?', [receipt.name, receipt.type, receipt.content, id])
+    return result.affectedRows > 0
+  }
+
+  async receipt(id: number): Promise<VatReceipt | null> {
+    const row = await one<{ name: string | null, type: string | null, content: Buffer | null }>(this.pool,
+      'SELECT receipt_name AS name, receipt_type AS type, receipt AS content FROM vat_payments WHERE id = ?', [id])
+    if (row === null || row === undefined || row.name === null || row.type === null || row.content === null) return null
+    return { name: row.name, type: row.type, content: Buffer.from(row.content) }
+  }
+
+  /** The month of a payment, null if it does not exist. */
+  async paymentPeriod(id: number): Promise<string | null> {
+    const row = await one<{ period: string }>(this.pool, 'SELECT period FROM vat_payments WHERE id = ?', [id])
+    return row?.period ?? null
   }
 
   /** Removes a payment typed in by mistake. False if it does not exist. */
@@ -217,7 +239,28 @@ function emptyMonth(period: string): VatMonth {
 
 export class VatError extends Error {}
 
-export type VatPaymentInput = Omit<VatPayment, 'id'>
+export type VatPaymentInput = Omit<VatPayment, 'id' | 'receiptName'>
+
+export interface VatReceipt { name: string, type: string, content: Buffer }
+
+/**
+ * What a transfer confirmation says, read from its text: the amount (the open amount if it
+ * appears, otherwise the only amount on it) and the latest date between the month's start and
+ * today. Null where it is not clear; the page then asks to note the payment by hand.
+ */
+export function readReceipt(text: string, openCents: number, period: string, today: string): { amountCents: number | null, paidOn: string | null } {
+  const found = [...new Set([...text.matchAll(RECEIPT_AMOUNT)].map(m => amountCents(m[0].replace(/^-/u, ''))).filter((v): v is number => v !== null && v > 0))]
+  const amount = found.includes(openCents) ? openCents : found.length === 1 ? found[0]! : null
+  // The latest day counts: a confirmation may also name the invoice or the period, which are older.
+  let paidOn: string | null = null
+  for (const line of text.split('\n')) {
+    const date = dateIso(line)
+    if (date !== null && date >= `${period}-01` && date <= today && (paidOn === null || date > paidOn)) paidOn = date
+  }
+  return { amountCents: amount, paidOn }
+}
+// An amount with two decimals that is not part of a longer number (IBANs, references).
+const RECEIPT_AMOUNT = /(?<![\d.,])-?\d{1,3}(?:[.,]\d{3})*[.,]\d{2}(?![\d.,]?\d)/gu
 
 /**
  * Checks a payment as typed on the page or sent by Claude: month "2026-08", day of the transfer

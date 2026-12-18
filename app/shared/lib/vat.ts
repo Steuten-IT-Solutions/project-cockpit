@@ -240,6 +240,8 @@ export interface VatPayment {
   amountCents: number
   paidFrom: VatPaymentAccount
   note: string | null
+  /** File name of the uploaded transfer confirmation, null without one. */
+  receiptName: string | null
 }
 
 export interface VatPaymentStatus {

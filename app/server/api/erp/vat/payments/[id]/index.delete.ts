@@ -1,4 +1,4 @@
-import { VatRepository } from '../../../../lib/erp/vat'
+import { VatRepository } from '../../../../../lib/erp/vat'
 
 // Removes a payment that was recorded by mistake.
 export default defineEventHandler(async (event) => {
