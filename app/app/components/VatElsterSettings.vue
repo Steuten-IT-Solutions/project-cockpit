@@ -11,6 +11,18 @@ const { busy, run } = useAction()
 const { time } = useFormat()
 const csrf = computed(() => useCockpitSession().value?.csrf ?? '')
 
+// Folded like the months; the link "Zu den ELSTER-Einstellungen" (#elster) opens it.
+const route = useRoute()
+// The hash never reaches the server, so it is checked once the page runs in the browser.
+const open = ref(false)
+function openOnHash() {
+  if (route.hash !== '#elster') return
+  open.value = true
+  void nextTick(() => document.getElementById('elster')?.scrollIntoView())
+}
+onMounted(openOnHash)
+watch(() => route.hash, openOnHash)
+
 const read = ref(false)
 async function confirmPrivacy() {
   if (await run('privacy', () => cockpitPost('/api/erp/vat/elster/privacy')) !== null) emit('changed')
@@ -58,15 +70,13 @@ async function removeCertificate() {
 <template>
   <UCard id="elster">
     <template #header>
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="font-semibold text-highlighted">
-          Versand über ELSTER
-        </h2>
+      <FoldHeader title="Versand über ELSTER" :open="open" @toggle="open = !open">
         <UBadge
           :color="state.missing.length === 0 && state.settings.certificateName ? 'success' : 'neutral'" variant="subtle"
           :label="state.missing.length === 0 && state.settings.certificateName ? 'bereit' : 'nicht eingerichtet'" />
-      </div>
+      </FoldHeader>
     </template>
+    <template v-if="open" #default>
 
     <div v-if="!state.settings.privacyConfirmed" class="space-y-3 text-sm">
       <p>
@@ -152,5 +162,6 @@ async function removeCertificate() {
         nur das Cockpit kann sie lesen, nach 90 Tagen werden sie gelöscht.
       </p>
     </div>
+    </template>
   </UCard>
 </template>
