@@ -281,8 +281,8 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
   quotes/orders, recurring invoices, customers, articles, time), `purchasing.ts` (incoming invoices, suppliers,
   costs; year report and company data for super), `documents.ts` (`get_document`: invoice PDF/XML, quote/order PDF,
   incoming invoice file, as text plus image or embedded PDF), `assets.ts` (`list_assets`, `create_asset`: fixed
-  assets, super), `vat.ts` (`get_vat_return`: the VAT return months, read only, super; unlike the page it fetches no
-  ECB rates) and `registry.ts` (the list). Every new ERP page gets its tools here too (read, and drafts where it fits). Amounts keep their cents
+  assets, super), `vat.ts` (`get_vat_return`: the VAT return months with their payments, super; unlike the page it fetches no
+  ECB rates; `record_vat_payment`: notes a transfer to the tax office, with drafts) and `registry.ts` (the list). Every new ERP page gets its tools here too (read, and drafts where it fits). Amounts keep their cents
   and get a euro text next to them (`shape.ts`, `withEuro`); lists are paged (50, at most 200).
   Each tool names its area (`shared/lib/access.ts`); `tools/list` shows only the tools the user's roles
   open, and `tools/call` checks again.

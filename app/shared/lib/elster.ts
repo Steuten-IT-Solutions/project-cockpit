@@ -42,5 +42,7 @@ export interface ElsterState {
   }
   missing: string[]
   missingTest: string[]
+  /** The tax office's account for paying the tax (from ERiC); null without office or ERiC. */
+  bank: { holder: string, iban: string, bic: string | null, bankName: string | null } | null
   transmissions: { id: number, period: string, test: boolean, ok: boolean, ticket: string | null, messages: string[], hasProtocol: boolean, createdAt: string }[]
 }

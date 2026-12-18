@@ -96,6 +96,23 @@ export function serverErrors(serverXml: string): string[] {
 
 export interface TaxOffice { id: string, name: string, state: string }
 
+/** The account of a tax office for tax payments, as ERiC lists it (EricHoleFinanzamtsdaten). */
+export interface TaxOfficeBank { holder: string, iban: string, bic: string | null, bankName: string | null }
+
+/** The first bank account in ERiC's tax office data; null if there is none (test offices). */
+export function readOfficeBank(xml: string): TaxOfficeBank | null {
+  const block = /<Bankverbindung>([\s\S]*?)<\/Bankverbindung>/u.exec(xml)?.[1]
+  if (block === undefined) return null
+  const field = (name: string) => {
+    const value = new RegExp(`<${name}>([^<]+)</${name}>`, 'u').exec(block)?.[1]?.trim()
+    return value === undefined ? null : decode(value)
+  }
+  const iban = field('IBAN')?.replace(/\s/gu, '') ?? null
+  if (iban === null) return null
+  const office = /<Name>([^<]+)<\/Name>/u.exec(xml)?.[1]?.trim()
+  return { holder: field('Kontoinhaber') ?? (office ? `Finanzamt ${decode(office)}` : 'Finanzamt'), iban, bic: field('BIC'), bankName: field('Finanzinstitut') }
+}
+
 /** Thin typed calls on top of a runner, so routes do not deal with the JSON protocol. */
 export class Eric {
   constructor(private readonly run: EricRun) {}
@@ -104,6 +121,12 @@ export class Eric {
     const answer = await this.run({ action: 'offices' })
     if (answer.rc !== 0) throw new EricError(answer.text)
     return answer.result as TaxOffice[]
+  }
+
+  /** The account to pay the tax to; null if ERiC has none for this office. */
+  async officeBank(taxOffice: string): Promise<TaxOfficeBank | null> {
+    const answer = await this.run({ action: 'office', taxOffice })
+    return answer.rc === 0 && typeof answer.result === 'string' ? readOfficeBank(answer.result) : null
   }
 
   /** The tax number from the tax office's letters in the 13-digit ELSTER format; null if ERiC finds it invalid. */

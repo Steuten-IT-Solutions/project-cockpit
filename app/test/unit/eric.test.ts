@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Eric, ERIC_HINTS, readCheck, serverErrors, transferTicket, type EricAnswer, type EricRun } from '../../server/lib/erp/eric'
+import { Eric, ERIC_HINTS, readCheck, serverErrors, transferTicket, type EricAnswer, type EricRun, readOfficeBank } from '../../server/lib/erp/eric'
 
 // The answers below are shaped like those of ERiC 45 (schema EricBearbeiteVorgang.xsd and the
 // ELSTER header schema), recorded with the checks of the UStVA 2026 example.
@@ -54,5 +54,17 @@ describe('Eric', () => {
     const eric = new Eric(async r => (r.taxNumber === '133/8150/8159' ? answer({ result: '5133081508159' }) : answer({ rc: 610001034, text: 'Ungültige Steuernummer.' })))
     expect(await eric.elsterTaxNumber('133/8150/8159', '5133')).toBe('5133081508159')
     expect(await eric.elsterTaxNumber('133/8150/8158', '5133')).toBeNull()
+  })
+})
+
+describe('tax office bank', () => {
+  it('reads the first account of ERiC\'s tax office data', () => {
+    // Shortened answer of EricHoleFinanzamtsdaten for 5122 (Neuss).
+    const xml = '<EricHoleFinanzamtsdaten><Finanzamtsdaten><BuFaNr>5122</BuFaNr><Name>Neuss</Name><BankverbindungListe><Bankverbindung>'
+      + '<IBAN>DE14300000000030001509</IBAN><BIC>MARKDEF1300</BIC><Finanzinstitut>DEUTSCHE BUNDESBANK</Finanzinstitut><Kontoinhaber>Finanzamt Neuss</Kontoinhaber>'
+      + '</Bankverbindung></BankverbindungListe></Finanzamtsdaten></EricHoleFinanzamtsdaten>'
+    expect(readOfficeBank(xml)).toEqual({ holder: 'Finanzamt Neuss', iban: 'DE14300000000030001509', bic: 'MARKDEF1300', bankName: 'DEUTSCHE BUNDESBANK' })
+    expect(readOfficeBank(xml.replace('<Kontoinhaber>Finanzamt Neuss</Kontoinhaber>', ''))?.holder).toBe('Finanzamt Neuss')
+    expect(readOfficeBank('<Finanzamtsdaten><Name>Testfinanzamt</Name></Finanzamtsdaten>')).toBeNull()
   })
 })

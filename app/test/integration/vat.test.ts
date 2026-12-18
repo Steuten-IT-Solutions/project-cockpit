@@ -81,6 +81,25 @@ describe('VAT return', () => {
     expect(mcp.months.find(m => m.period === '2025-11')).toMatchObject({ kz46Euro: 100, kz47Cents: 1900, kz84Euro: 0, kz83Cents: 1900, changedSinceFiling: false, label: 'November 2025' })
     expect((mcp.months.find(m => m.period === '2025-11')!.filed as { corrected: boolean, kz85Cents: number }[]).map(f => [f.corrected, f.kz85Cents])).toEqual([[false, 329], [true, 0]])
 
+    // Paying: November was filed twice, last with Kz 83 = 19,00 €.
+    const pay = (body: Record<string, unknown>) => send('POST', '/api/erp/vat/payments', { period: '2025-11', paidOn: '2025-12-12', amount: '10,00', paidFrom: 'business', ...body })
+    expect((await pay({})).json.message).toBe('Zahlung von 10,00\u00a0€ für November 2025 vermerkt.')
+    expect((await pay({ period: '2025-09' })).json.statusMessage).toBe('Für diesen Monat gibt es keine Voranmeldung.')
+    expect((await pay({ paidOn: '2025-10-31' })).json.statusMessage).toBe('Die Zahlung kann nicht vor dem Monat selbst liegen.')
+    expect((await pay({ paidFrom: 'cash' })).status).toBe(422)
+    const half = (await vat(2025)).vat.months.find(m => m.period === '2025-11') as unknown as { payment: Record<string, number>, payments: { id: number }[] }
+    expect(half.payment).toEqual({ dueCents: 1900, paidCents: 1000, openCents: 900 })
+    const drafts = await accessToken(user!.id, 'erp:read erp:draft')
+    expect(await toolNames(token)).not.toContain('record_vat_payment')
+    expect(await toolNames(drafts)).toContain('record_vat_payment')
+    expect((await callTool(drafts, 'record_vat_payment', { period: '2025-11', paidOn: '2025-12-15', amount: 9, paidFrom: 'private' })).structuredContent).toMatchObject({ created: 'vat_payment', amountCents: 900 })
+    expect((await callTool(drafts, 'record_vat_payment', { period: '2025-09', paidOn: '2025-12-15', amount: 9, paidFrom: 'private' })).isError).toBe(true)
+    const paid = (await callTool(token, 'get_vat_return', { year: 2025 })).structuredContent as { months: Record<string, unknown>[] }
+    expect(paid.months.find(m => m.period === '2025-11')).toMatchObject({ dueCents: 1900, paidCents: 1900, openCents: 0 })
+    expect((await send('DELETE', `/api/erp/vat/payments/${half.payments[0]!.id}`)).json.message).toBe('Zahlung entfernt.')
+    expect((await send('DELETE', `/api/erp/vat/payments/${half.payments[0]!.id}`)).status).toBe(422)
+    expect(((await vat(2025)).vat.months.find(m => m.period === '2025-11') as unknown as { payment: Record<string, number> }).payment.openCents).toBe(1000)
+
     // Filed returns are kept as filed.
     await expect(sql('UPDATE vat_returns SET filed_on = ?', ['2025-12-11'])).rejects.toThrow()
     await expect(sql('DELETE FROM vat_returns')).rejects.toThrow()
