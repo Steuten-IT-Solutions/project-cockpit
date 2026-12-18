@@ -173,6 +173,8 @@ final class InvoicePdf
                 $pdf->SetFont('DejaVu', '', 9);
             }
             if ($line->discountBp > 0) {
+                // A small gap sets the discount apart from the description above it.
+                $pdf->Ln(2);
                 $pdf->SetX(self::LEFT + 12);
                 $pdf->SetFont('DejaVu', '', 8);
                 $reason = $line->discountReasonText();
