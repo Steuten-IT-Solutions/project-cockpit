@@ -75,13 +75,6 @@ export function splitStreet(street: string): { street: string, number: string | 
   return { street: match[1]!, number: match[2]!, addition: match[3]?.trim() || null }
 }
 
-/** "Christian Steuten" → first name "Christian", last name "Steuten" (the last word is the last name). */
-export function splitName(name: string): { first: string | null, last: string } {
-  const words = name.trim().split(/\s+/u)
-  const last = words.pop() ?? ''
-  return { first: words.length > 0 ? words.join(' ') : null, last }
-}
-
 /** Euros with two decimals and a dot, as the schema wants for tax amounts ("17.05", "-3.10", "0.00"). */
 export function euroAmount(cents: number): string {
   const sign = cents < 0 ? '-' : ''
@@ -118,7 +111,6 @@ export function ustvaXml(input: UstvaInput): string {
   const city = elsterText(a.city, 'Ort', 30)
   const phone = a.phone ? elsterText(a.phone, 'Telefon', 20) : null
   const email = a.email ? elsterText(a.email, 'E-Mail', 70) : null
-  const owner = a.ownerName ? splitName(elsterText(a.ownerName, 'Inhabername', 90)) : null
   // The person responsible for the data: the owner, or the company if no owner name is set.
   const supplierName = elsterText(a.ownerName ?? a.company, 'Name des Datenlieferanten', 45)
   const supplierStreet = elsterText(number ? `${street} ${number}${addition ?? ''}` : street, 'Straße', 30)
@@ -180,9 +172,10 @@ export function ustvaXml(input: UstvaInput): string {
     + '                    </DatenLieferant>\n'
     + '                    <Steuerfall>\n'
     + '                        <Unternehmer>\n'
+    // Only the company name: ERiC prints Bezeichnung, Vorname and Name on one line ("Steuten IT
+    // Solutions Christian Steuten"); the owner already appears as the sender of the data above.
+    // The tax number identifies the business, the name fields are optional in the schema.
     + element('Bezeichnung', company, 7)
-    + element('Name', owner?.last ?? null, 7)
-    + element('Vorname', owner?.first ?? null, 7)
     + element('Str', elsterText(street, 'Straße', 33), 7)
     + element('Hausnummer', number, 7)
     + element('HNrZusatz', addition, 7)
