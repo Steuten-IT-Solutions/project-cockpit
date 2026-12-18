@@ -1,11 +1,11 @@
-import { periodLabel, VAT_CASE_LABELS, type VatFields } from '#shared/lib/vat'
-import { VatRepository } from '../erp/vat'
+import { periodLabel, VAT_CASE_LABELS, VAT_PAYMENT_ACCOUNTS, type VatFields } from '#shared/lib/vat'
+import { VatError, VatRepository, vatPaymentFromInput } from '../erp/vat'
 import type { ErpWriter } from './drafts'
 import { withEuro } from './shape'
-import { objectSchema, type ToolDef } from './tools'
+import { objectSchema, type ToolDef, ToolInputError } from './tools'
 
-// The VAT return (page "Umsatzsteuer", shared/lib/vat.ts) for Claude, read only and, like the
-// page, for the role Super. Unlike the page it does not fetch missing ECB rates: a read tool
+// The VAT return (page "Umsatzsteuer", shared/lib/vat.ts) for Claude, like the page for the role
+// Super: reading, and noting a payment to the tax office (with the draft permission). Unlike the page it does not fetch missing ECB rates: a read tool
 // should not write to the database. Months with a missing rate say so in missingRates.
 
 type VatTool = ToolDef<ErpWriter>
@@ -24,6 +24,7 @@ const getVatReturn: VatTool = {
   description: 'Die Umsatzsteuer-Voranmeldungen eines Jahres (Kleinunternehmer mit § 13b-Steuer): je Monat mit § 13b-Rechnungen die Kennzahlen '
     + '(kz46Euro/kz84Euro = Bemessungsgrundlage in ganzen Euro, kz47Cents/kz85Cents = Steuer, kz83Cents = Summe), Fälligkeit, die zugehörigen Eingangsrechnungen, '
     + 'fehlende amtliche Umrechnungskurse, bereits abgegebene Meldungen und ob sich die Werte seitdem geändert haben (dann ist eine berichtigte Meldung nötig). '
+    + 'Je Monat außerdem die vermerkten Zahlungen ans Finanzamt (payments) mit dueCents (zu zahlen: Kz 83 der letzten Abgabe), paidCents und openCents (noch offen). '
     + 'Dazu ausländische Rechnungen, die noch jemand prüfen muss, und die verwendeten Kurse (BMF-Monatsdurchschnitt). Abgeben geht nur im Cockpit.',
   area: 'super',
   inputSchema: objectSchema({ year: { type: 'integer', minimum: 2000, maximum: 2100, description: 'Jahr, Standard: laufendes Jahr.' } }),
@@ -46,6 +47,10 @@ const getVatReturn: VatTool = {
         })),
         filed: m.filed.map(f => ({ filedOn: f.filedOn, method: f.method, corrected: f.corrected, ticket: f.ticket, ...kennzahlen(f.fields) })),
         changedSinceFiling: m.changedSinceFiling,
+        dueCents: m.payment.dueCents,
+        paidCents: m.payment.paidCents,
+        openCents: m.payment.openCents,
+        payments: m.payments.map(p => ({ id: p.id, paidOn: p.paidOn, amountCents: p.amountCents, paidFrom: VAT_PAYMENT_ACCOUNTS[p.paidFrom], note: p.note })),
       })),
       toReview: data.review.map(r => ({
         id: r.invoice.id, supplierName: r.invoice.supplierName, number: r.invoice.number, issueDate: r.invoice.issueDate,
@@ -56,4 +61,33 @@ const getVatReturn: VatTool = {
   },
 }
 
-export const VAT_TOOLS: VatTool[] = [getVatReturn]
+const recordVatPayment: VatTool = {
+  name: 'record_vat_payment',
+  title: 'Zahlung der Umsatzsteuer vermerken',
+  description: 'Vermerkt, dass die Umsatzsteuer eines Monats ans Finanzamt überwiesen wurde (das ERP zahlt nicht selbst, es hält nur fest). '
+    + 'Vorher mit get_vat_return den offenen Betrag (openCents) prüfen und dem Benutzer Monat, Tag und Betrag zeigen. Entfernen geht nur im Cockpit.',
+  area: 'super',
+  writes: true,
+  inputSchema: objectSchema({
+    period: { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$', description: 'Monat der Voranmeldung, JJJJ-MM.' },
+    paidOn: { type: 'string', format: 'date', description: 'Tag der Überweisung, JJJJ-MM-TT.' },
+    amount: { type: 'number', exclusiveMinimum: 0, description: 'Gezahlter Betrag in Euro, z. B. 3.28.' },
+    paidFrom: { type: 'string', enum: Object.keys(VAT_PAYMENT_ACCOUNTS), description: 'Konto: business = Geschäftskonto, private = Privatkonto (zählt als Einlage).' },
+    note: { type: 'string', maxLength: 255, description: 'Optional: Notiz, z. B. Verwendungszweck.' },
+  }, ['period', 'paidOn', 'amount', 'paidFrom']),
+  run: async (args, { services, user }) => {
+    const body = args.all()
+    const input = vatPaymentFromInput({ ...body, amount: typeof body.amount === 'number' ? body.amount.toFixed(2).replace('.', ',') : body.amount }, services.today())
+    if (typeof input === 'string') throw new ToolInputError(input)
+    try {
+      const payment = await new VatRepository(services.pool).addPayment(input, user.id, services.now())
+      return withEuro({ created: 'vat_payment', id: payment.id, period: payment.period, paidOn: payment.paidOn, amountCents: payment.amountCents, page: `/erp/vat?year=${payment.period.slice(0, 4)}` })
+    }
+    catch (e) {
+      if (e instanceof VatError) throw new ToolInputError(e.message)
+      throw e
+    }
+  },
+}
+
+export const VAT_TOOLS: VatTool[] = [getVatReturn, recordVatPayment]

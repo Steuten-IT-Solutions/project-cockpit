@@ -1,5 +1,6 @@
 import type { Pool } from 'mysql2/promise'
-import { needsReview, periodOf, rateKey, sameFields, suggestVatCase, VAT_CASES, vatMonths, type RateTable, type VatCase, type VatFields, type VatInvoice, type VatMonth, vatDueDate, vatFields } from '#shared/lib/vat'
+import { isVatPaymentAccount, needsReview, periodOf, rateKey, sameFields, suggestVatCase, VAT_CASES, vatMonths, vatPaymentStatus, type RateTable, type VatCase, type VatFields, type VatInvoice, type VatMonth, type VatPayment, type VatPaymentStatus, vatDueDate, vatFields } from '#shared/lib/vat'
+import { parseAmount } from '#shared/lib/costs'
 import { fetchEcbMonthlyRates } from './ecbRates'
 import { exec, num, one, rows } from './sql'
 
@@ -23,6 +24,9 @@ export interface VatPeriod extends VatMonth {
   filed: VatReturnRecord[]
   /** The values differ from the latest filed return: a corrected return is needed. */
   changedSinceFiling: boolean
+  /** Transfers to the tax office for this month, the oldest first. */
+  payments: VatPayment[]
+  payment: VatPaymentStatus
 }
 
 export interface VatYear {
@@ -121,17 +125,24 @@ export class VatRepository {
 
   /** Everything the page shows for a year. */
   async year(year: number): Promise<VatYear> {
-    const [invoices, rateRows, filed] = await Promise.all([this.invoices(year), this.rateRows(), this.filed(year)])
+    const [invoices, rateRows, filed, payments] = await Promise.all([this.invoices(year), this.rateRows(), this.filed(year), this.payments(year)])
     const rates: RateTable = new Map([...rateRows.entries()].map(([key, r]) => [key, r.rate]))
     const computed = vatMonths(invoices, rates)
-    // A month with a filed return stays visible even if its invoices were moved away since,
-    // because then a corrected return (with zero) is needed.
-    const periods = [...new Set([...computed.map(m => m.period), ...filed.map(f => f.period)])].sort()
+    // A month with a filed return (or a payment) stays visible even if its invoices were moved
+    // away since, because then a corrected return (with zero) is needed.
+    const periods = [...new Set([...computed.map(m => m.period), ...filed.map(f => f.period), ...payments.map(p => p.period)])].sort()
     const months: VatPeriod[] = periods.map((period) => {
       const month = computed.find(m => m.period === period) ?? emptyMonth(period)
       const records = filed.filter(f => f.period === period)
+      const paid = payments.filter(p => p.period === period)
       const latest = records.at(-1)
-      return { ...month, filed: records, changedSinceFiling: latest !== undefined && !sameFields(latest.fields, month.fields) }
+      return {
+        ...month,
+        filed: records,
+        changedSinceFiling: latest !== undefined && !sameFields(latest.fields, month.fields),
+        payments: paid,
+        payment: vatPaymentStatus(month.fields.kz83, latest?.fields.kz83 ?? null, paid),
+      }
     })
     const foreign = invoices
       .filter(i => i.vatCase !== null || !suggestVatCase(i, i.supplierCountry).sure || suggestVatCase(i, i.supplierCountry).vatCase !== 'none')
@@ -164,6 +175,33 @@ export class VatRepository {
     const record = await one<{ createdAt: string }>(this.pool, 'SELECT created_at AS createdAt FROM vat_returns WHERE id = ?', [result.insertId])
     return { id: result.insertId, period, fields: month.fields, corrected, method, filedOn, ticket, note, createdAt: String(record?.createdAt ?? now) }
   }
+
+  async payments(year: number): Promise<VatPayment[]> {
+    const list = await rows<Record<string, unknown>>(this.pool, `SELECT id, period, paid_on AS paidOn, amount_cents AS amountCents, paid_from AS paidFrom, note
+      FROM vat_payments WHERE period LIKE ? ORDER BY period, paid_on, id`, [`${year}-%`])
+    return list.map(r => ({
+      id: num(r.id), period: String(r.period), paidOn: day(r.paidOn), amountCents: num(r.amountCents),
+      paidFrom: isVatPaymentAccount(r.paidFrom) ? r.paidFrom : 'business', note: r.note === null ? null : String(r.note),
+    }))
+  }
+
+  /**
+   * Records a transfer of a month's tax to the tax office. Only for months that have a return
+   * (computed or filed), so a typo in the month does not create a payment nobody finds again.
+   */
+  async addPayment(input: VatPaymentInput, userId: number | null, now: string): Promise<VatPayment> {
+    const data = await this.year(Number(input.period.slice(0, 4)))
+    if (!data.months.some(m => m.period === input.period)) throw new VatError('Für diesen Monat gibt es keine Voranmeldung.')
+    if (input.paidOn < `${input.period}-01`) throw new VatError('Die Zahlung kann nicht vor dem Monat selbst liegen.')
+    const result = await exec(this.pool, `INSERT INTO vat_payments (period, paid_on, amount_cents, paid_from, note, created_by, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`, [input.period, input.paidOn, input.amountCents, input.paidFrom, input.note, userId, now])
+    return { id: result.insertId, ...input }
+  }
+
+  /** Removes a payment typed in by mistake. False if it does not exist. */
+  async deletePayment(id: number): Promise<boolean> {
+    return (await exec(this.pool, 'DELETE FROM vat_payments WHERE id = ?', [id])).affectedRows > 0
+  }
 }
 
 /** "2026-01" → "2025-12". */
@@ -178,3 +216,22 @@ function emptyMonth(period: string): VatMonth {
 }
 
 export class VatError extends Error {}
+
+export type VatPaymentInput = Omit<VatPayment, 'id'>
+
+/**
+ * Checks a payment as typed on the page or sent by Claude: month "2026-08", day of the transfer
+ * (not in the future), amount in euros as text ("3,28") and the account. Returns the German
+ * message for the user if something is wrong.
+ */
+export function vatPaymentFromInput(body: Record<string, unknown>, today: string): VatPaymentInput | string {
+  const period = typeof body.period === 'string' ? body.period : ''
+  const paidOn = typeof body.paidOn === 'string' ? body.paidOn : ''
+  const amountCents = typeof body.amount === 'string' ? parseAmount(body.amount) : null
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return 'Ungültiger Monat.'
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn) || Number.isNaN(Date.parse(paidOn)) || paidOn > today) return 'Bitte den Tag der Zahlung angeben (nicht in der Zukunft).'
+  if (amountCents === null || amountCents === 0) return 'Bitte den gezahlten Betrag in Euro angeben, z. B. 3,28.'
+  if (!isVatPaymentAccount(body.paidFrom)) return 'Bitte angeben, von welchem Konto du gezahlt hast.'
+  const note = typeof body.note === 'string' && body.note.trim() !== '' ? body.note.trim().slice(0, 255) : null
+  return { period, paidOn, amountCents, paidFrom: body.paidFrom, note }
+}

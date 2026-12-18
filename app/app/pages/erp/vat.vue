@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { day, euro } from '#shared/lib/erp'
 import type { ElsterState } from '#shared/lib/elster'
-import { periodLabel, VAT_CASE_LABELS, VAT_CASES, type VatCase, type VatFields, type VatInvoice, type VatSuggestion } from '#shared/lib/vat'
+import { periodLabel, VAT_CASE_LABELS, VAT_CASES, VAT_PAYMENT_ACCOUNTS, vatTransferReference, vatTransferText, type VatCase, type VatFields, type VatInvoice, type VatPayment, type VatPaymentAccount, type VatPaymentStatus, type VatSuggestion } from '#shared/lib/vat'
 
 // The VAT return (Umsatzsteuer-Voranmeldung). As a small business the company only owes the
 // VAT on services from companies abroad (§ 13b UStG); this page shows for which months a return
@@ -11,7 +11,7 @@ useHead({ title: 'Umsatzsteuer · Cockpit' })
 
 interface Line { invoice: VatInvoice, vatCase: VatCase, suggested: VatSuggestion, baseCents: number | null }
 interface Filed { id: number, period: string, fields: VatFields, corrected: boolean, method: string, filedOn: string, note: string | null }
-interface Month { period: string, dueDate: string, lines: Line[], missingRates: string[], fields: VatFields, filed: Filed[], changedSinceFiling: boolean }
+interface Month { period: string, dueDate: string, lines: Line[], missingRates: string[], fields: VatFields, filed: Filed[], changedSinceFiling: boolean, payments: VatPayment[], payment: VatPaymentStatus }
 interface Answer {
   vat: {
     year: number
@@ -76,6 +76,73 @@ async function markFiled(m: Month) {
   if (ok !== null) await refresh()
 }
 
+// Payments: the ERP does not pay, it only notes the transfers to the tax office, so the page
+// shows which months are still open. Shown once the month is over and something is owed.
+const showPayment = (m: Month) => data.value !== null && data.value !== undefined && m.period < data.value.today.slice(0, 7) && (m.payment.dueCents > 0 || m.payments.length > 0)
+function paymentState(m: Month): MonthState {
+  const p = m.payment
+  if (p.openCents === 0) return { label: 'bezahlt', color: 'success' }
+  if (p.openCents < 0) return { label: `${euro(-p.openCents)} zu viel gezahlt`, color: 'warning' }
+  const late = data.value !== null && data.value !== undefined && data.value.today > m.dueDate
+  return { label: p.paidCents > 0 ? `${euro(p.openCents)} offen` : `nicht bezahlt: ${euro(p.openCents)}`, color: late ? 'error' : 'warning' }
+}
+interface PaymentForm { paidOn: string, amount: string, paidFrom: VatPaymentAccount }
+const paymentForms = ref<Record<string, PaymentForm>>({})
+const newPaymentForm = (m: Month): PaymentForm => {
+  const open = Math.max(m.payment.openCents, 0)
+  return { paidOn: data.value?.today ?? '', amount: open === 0 ? '' : (open / 100).toFixed(2).replace('.', ','), paidFrom: 'business' }
+}
+// One form per month, prefilled with today and the open amount; filled outside the template so
+// rendering does not change state.
+watch(data, (d) => {
+  for (const m of d?.vat.months ?? []) {
+    if (paymentForms.value[m.period] === undefined) paymentForms.value[m.period] = newPaymentForm(m)
+  }
+}, { immediate: true })
+const paymentForm = (m: Month): PaymentForm => paymentForms.value[m.period] ?? newPaymentForm(m)
+const accountItems = Object.entries(VAT_PAYMENT_ACCOUNTS).map(([value, label]) => ({ value, label }))
+async function addPayment(m: Month) {
+  const ok = await run(`pay-${m.period}`, () => cockpitPost('/api/erp/vat/payments', { period: m.period, ...paymentForm(m) }))
+  if (ok !== null) {
+    // The next form starts again from what is still open.
+    paymentForms.value = Object.fromEntries(Object.entries(paymentForms.value).filter(([k]) => k !== m.period))
+    await refresh()
+    // refresh() replaces data, so the watcher above prefills the form again with the new open amount.
+  }
+}
+// Transfer details to paste into the banking app: the tax office's account comes from ERiC
+// (chosen office on this page), the tax number from the company data.
+const toast = useToast()
+const transferText = (m: Month) => {
+  const bank = elster.value?.bank ?? null
+  const taxNumber = data.value?.taxNumber ?? null
+  if (bank === null || taxNumber === null || m.payment.openCents <= 0) return null
+  return vatTransferText(bank, m.payment.openCents, vatTransferReference(taxNumber, m.period))
+}
+async function copyTransfer(m: Month) {
+  const text = transferText(m)
+  if (text === null) return
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.add({ title: 'Überweisungsdaten kopiert', description: 'In der Banking-App beim Überweisen einfügen und vor dem Absenden prüfen.', color: 'success' })
+  }
+  catch {
+    toast.add({ title: 'Kopieren hat nicht geklappt', description: 'Bitte die Daten von Hand abschreiben.', color: 'error' })
+  }
+}
+
+// Removing asks once more: the first click only arms the button.
+const armed = ref<number | null>(null)
+async function removePayment(p: VatPayment) {
+  if (armed.value !== p.id) {
+    armed.value = p.id
+    return
+  }
+  const ok = await run(`unpay-${p.id}`, () => cockpitSend('DELETE', `/api/erp/vat/payments/${p.id}`))
+  armed.value = null
+  if (ok !== null) await refresh()
+}
+
 // The case of a foreign invoice: "auto" stands for the ERP's suggestion (stored as NULL).
 const caseItems = (s: VatSuggestion) => [
   { value: 'auto', label: `Vorschlag: ${VAT_CASE_LABELS[s.vatCase]}` },
@@ -137,7 +204,10 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
           <h2 class="font-semibold text-highlighted">
             {{ periodLabel(m.period) }}
           </h2>
-          <UBadge :color="state(m).color" variant="subtle" :label="state(m).label" />
+          <span class="flex flex-wrap gap-1">
+            <UBadge :color="state(m).color" variant="subtle" :label="state(m).label" />
+            <UBadge v-if="showPayment(m)" :color="paymentState(m).color" variant="subtle" :label="paymentState(m).label" icon="i-lucide-banknote" />
+          </span>
         </div>
       </template>
       <div class="space-y-3">
@@ -209,6 +279,53 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
             @click="markFiled(m)">
             {{ m.filed.length > 0 ? 'Berichtigung vermerken' : 'Als abgegeben vermerken' }}
           </UButton>
+        </div>
+
+        <div v-if="showPayment(m)" class="space-y-2 border-t border-default pt-3">
+          <h3 class="text-sm font-medium text-highlighted">
+            Zahlung ans Finanzamt
+          </h3>
+          <p class="text-xs text-muted">
+            Die Steuer überweist du selbst (fällig am {{ day(m.dueDate) }}).
+            {{ m.filed.length > 0 ? 'Zu zahlen ist der abgegebene Betrag' : 'Zu zahlen ist der Betrag, den du abgibst' }}: {{ euro(m.payment.dueCents) }}{{ m.payment.paidCents > 0 ? `, gezahlt ${euro(m.payment.paidCents)}` : '' }}.
+          </p>
+          <ul v-if="m.payments.length > 0" class="divide-y divide-default text-sm">
+            <li v-for="p in m.payments" :key="p.id" class="flex flex-wrap items-center justify-between gap-2 py-1">
+              <span>{{ day(p.paidOn) }} · {{ euro(p.amountCents) }} · {{ VAT_PAYMENT_ACCOUNTS[p.paidFrom] }}<template v-if="p.note">
+                · {{ p.note }}
+              </template></span>
+              <UButton
+                size="xs" :color="armed === p.id ? 'error' : 'neutral'" variant="ghost" icon="i-lucide-trash-2" :loading="busy === `unpay-${p.id}`"
+                :aria-label="`Zahlung vom ${day(p.paidOn)} entfernen`" @click="removePayment(p)">
+                {{ armed === p.id ? 'Wirklich entfernen?' : '' }}
+              </UButton>
+            </li>
+          </ul>
+          <div v-if="m.payment.openCents > 0" class="space-y-1">
+            <template v-if="transferText(m) !== null">
+              <pre class="rounded-md bg-elevated p-2 text-xs whitespace-pre-wrap">{{ transferText(m) }}</pre>
+              <UButton color="neutral" variant="outline" icon="i-lucide-copy" @click="copyTransfer(m)">
+                Überweisungsdaten kopieren
+              </UButton>
+            </template>
+            <p v-else class="text-xs text-muted">
+              Für die Überweisungsdaten unten unter „Versand über ELSTER“ dein Finanzamt wählen und in den Firmendaten die Steuernummer eintragen.
+            </p>
+          </div>
+          <div v-if="m.payment.openCents > 0" class="flex flex-wrap items-end gap-2">
+            <UFormField label="Bezahlt am">
+              <UInput v-model="paymentForm(m).paidOn" type="date" :max="data.today" />
+            </UFormField>
+            <UFormField label="Betrag in €">
+              <UInput v-model="paymentForm(m).amount" inputmode="decimal" class="w-28" placeholder="z. B. 3,28" />
+            </UFormField>
+            <UFormField label="Von">
+              <USelect v-model="paymentForm(m).paidFrom" :items="accountItems" class="w-44" />
+            </UFormField>
+            <UButton icon="i-lucide-banknote" :loading="busy === `pay-${m.period}`" @click="addPayment(m)">
+              Zahlung vermerken
+            </UButton>
+          </div>
         </div>
       </div>
     </UCard>

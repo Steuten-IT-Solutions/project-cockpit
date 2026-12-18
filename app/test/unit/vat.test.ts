@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { baseCents, easterSunday, holidaysNrw, needsReview, parseRate, rateKey, suggestVatCase, vatDueDate, vatFields, vatMonths, type VatInvoice } from '../../shared/lib/vat'
+import { baseCents, easterSunday, holidaysNrw, needsReview, parseRate, rateKey, suggestVatCase, vatDueDate, vatFields, vatMonths, vatPaymentStatus, vatTransferReference, vatTransferText, type VatInvoice } from '../../shared/lib/vat'
+import { vatPaymentFromInput } from '../../server/lib/erp/vat'
 import { bmfRounding, fetchEcbMonthlyRates, parseEcbCsv } from '../../server/lib/erp/ecbRates'
 
 const invoice = (over: Partial<VatInvoice> = {}): VatInvoice => ({
@@ -136,5 +137,35 @@ describe('ECB rates', () => {
     const failing = (async () => new Response('', { status: 500 })) as unknown as typeof fetch
     expect(await fetchEcbMonthlyRates('USD', '2026-08', '2026-11', failing)).toEqual(new Map())
     expect(await fetchEcbMonthlyRates('us$', '2026-08', '2026-11', ok)).toEqual(new Map())
+  })
+})
+
+describe('VAT payments', () => {
+  it('owes what was filed, before filing what is computed', () => {
+    expect(vatPaymentStatus(344, null, [])).toEqual({ dueCents: 344, paidCents: 0, openCents: 344 })
+    // Changed after filing: the tax office still books the filed 3,28 € until a correction is filed.
+    expect(vatPaymentStatus(400, 328, [{ amountCents: 200 }, { amountCents: 128 }])).toEqual({ dueCents: 328, paidCents: 328, openCents: 0 })
+    expect(vatPaymentStatus(328, 328, [{ amountCents: 500 }]).openCents).toBe(-172)
+  })
+
+  it('checks a typed payment', () => {
+    const ok = { period: '2026-08', paidOn: '2026-12-18', amount: '3,28', paidFrom: 'business' }
+    expect(vatPaymentFromInput(ok, '2026-12-18')).toEqual({ period: '2026-08', paidOn: '2026-12-18', amountCents: 328, paidFrom: 'business', note: null })
+    expect(vatPaymentFromInput({ ...ok, note: '  USt 08/26 ' }, '2026-12-18')).toMatchObject({ note: 'USt 08/26' })
+    expect(vatPaymentFromInput({ ...ok, period: '2026-13' }, '2026-12-18')).toBe('Ungültiger Monat.')
+    expect(vatPaymentFromInput({ ...ok, paidOn: '2026-12-19' }, '2026-12-18')).toContain('nicht in der Zukunft')
+    expect(vatPaymentFromInput({ ...ok, amount: '0' }, '2026-12-18')).toContain('Betrag')
+    expect(vatPaymentFromInput({ ...ok, amount: 'drei' }, '2026-12-18')).toContain('Betrag')
+    expect(vatPaymentFromInput({ ...ok, paidFrom: 'cash' }, '2026-12-18')).toContain('Konto')
+  })
+})
+
+describe('VAT transfer details', () => {
+  it('writes the details to paste into the banking app', () => {
+    const reference = vatTransferReference(' 123/4567/8901 ', '2026-08')
+    expect(reference).toBe('123/4567/8901 Umsatzsteuer 08/2026')
+    expect(vatTransferText({ holder: 'Finanzamt Neuss', iban: 'DE14300000000030001509', bic: 'MARKDEF1300' }, 328, reference)).toBe(
+      'Empfänger: Finanzamt Neuss\nIBAN: DE14 3000 0000 0030 0015 09\nBIC: MARKDEF1300\nBetrag: 3,28 EUR\nVerwendungszweck: 123/4567/8901 Umsatzsteuer 08/2026')
+    expect(vatTransferText({ holder: 'Finanzamt X', iban: 'DE14300000000030001509', bic: null }, 1234, 'r')).not.toContain('BIC')
   })
 })

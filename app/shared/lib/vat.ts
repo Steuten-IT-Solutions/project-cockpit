@@ -226,3 +226,60 @@ export function parseRate(text: string): number | null {
   const value = Number(t)
   return value > 0 ? value : null
 }
+
+/** The accounts a tax payment can come from; a payment from the private account is a contribution (Einlage). */
+export const VAT_PAYMENT_ACCOUNTS = { business: 'Geschäftskonto', private: 'Privatkonto' } as const
+export type VatPaymentAccount = keyof typeof VAT_PAYMENT_ACCOUNTS
+export const isVatPaymentAccount = (value: unknown): value is VatPaymentAccount => value === 'business' || value === 'private'
+
+/** A transfer of the tax of one month to the tax office, recorded by hand. */
+export interface VatPayment {
+  id: number
+  period: string
+  paidOn: string
+  amountCents: number
+  paidFrom: VatPaymentAccount
+  note: string | null
+}
+
+export interface VatPaymentStatus {
+  /** What the tax office gets for the month: Kz 83 of the latest filed return, before filing the computed one. */
+  dueCents: number
+  paidCents: number
+  /** Still to pay; negative if more was paid than is due (the office pays it back or sets it off). */
+  openCents: number
+}
+
+/**
+ * How much of a month's tax is paid. The amount owed is what was filed, because that is what the
+ * tax office books; a change after filing only counts once the corrected return is filed.
+ */
+export function vatPaymentStatus(computedKz83: number, filedKz83: number | null, payments: { amountCents: number }[]): VatPaymentStatus {
+  const dueCents = filedKz83 ?? computedKz83
+  const paidCents = payments.reduce((s, p) => s + p.amountCents, 0)
+  return { dueCents, paidCents, openCents: dueCents - paidCents }
+}
+
+/**
+ * The reference of a tax transfer. The tax offices ask for the tax number, the kind of tax and
+ * the period (finanzamt.nrw.de/zahlung), e.g. "123/4567/8901 Umsatzsteuer 08/2026".
+ */
+export function vatTransferReference(taxNumber: string, period: string): string {
+  return `${taxNumber.trim()} Umsatzsteuer ${period.slice(5, 7)}/${period.slice(0, 4)}`
+}
+
+/**
+ * The transfer details as text to paste into the banking app (Revolut reads recipient, IBAN,
+ * amount and reference from pasted text), one "Label: value" per line.
+ */
+export function vatTransferText(bank: { holder: string, iban: string, bic: string | null }, amountCents: number, reference: string): string {
+  const iban = bank.iban.replace(/(.{4})/gu, '$1 ').trim()
+  const amount = (amountCents / 100).toFixed(2).replace('.', ',')
+  return [
+    `Empfänger: ${bank.holder}`,
+    `IBAN: ${iban}`,
+    ...(bank.bic === null ? [] : [`BIC: ${bank.bic}`]),
+    `Betrag: ${amount} EUR`,
+    `Verwendungszweck: ${reference}`,
+  ].join('\n')
+}

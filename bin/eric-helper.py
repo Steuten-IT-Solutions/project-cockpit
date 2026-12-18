@@ -87,6 +87,7 @@ def main():
     lib.EricVersion.argtypes = [ctypes.c_void_p]
     lib.EricHoleFinanzamtLandNummern.argtypes = [ctypes.c_void_p]
     lib.EricHoleFinanzaemter.argtypes = [ctypes.c_char_p, ctypes.c_void_p]
+    lib.EricHoleFinanzamtsdaten.argtypes = [ctypes.c_char_p, ctypes.c_void_p]
     lib.EricZertifikatOeffnenAusBytes.argtypes = [ctypes.POINTER(ctypes.c_uint32), ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p]
     lib.EricCloseHandleToCertificate.argtypes = [ctypes.c_uint32]
 
@@ -139,6 +140,12 @@ def main():
                         if office_id:
                             offices.append({"id": office_id, "name": office_name, "state": name})
             answer.update(rc=rc, result=offices)
+        elif action == "office":
+            # Address and bank accounts of one tax office as ERiC knows them (XML), for the transfer
+            # of the tax. Test offices have no data (rc ERIC_GLOBAL_KEINE_DATEN_VORHANDEN).
+            result = buffer()
+            rc = lib.EricHoleFinanzamtsdaten(request["taxOffice"].encode(), result)
+            answer.update(rc=rc, result=content(result))
         elif action == "taxnumber":
             # The number as printed on letters of the tax office into the 13-digit ELSTER format;
             # ERiC also checks it (check digit). The tax office is needed for all federal states.
