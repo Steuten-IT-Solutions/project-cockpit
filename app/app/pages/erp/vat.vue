@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import QRCode from 'qrcode'
 import { day, euro } from '#shared/lib/erp'
 import type { ElsterState } from '#shared/lib/elster'
-import { periodLabel, VAT_CASE_LABELS, VAT_CASES, VAT_PAYMENT_ACCOUNTS, vatTransferReference, vatTransferText, type VatCase, type VatFields, type VatInvoice, type VatPayment, type VatPaymentAccount, type VatPaymentStatus, type VatSuggestion } from '#shared/lib/vat'
+import { periodLabel, VAT_CASE_LABELS, VAT_CASES, VAT_PAYMENT_ACCOUNTS, epcQrText, vatTransferFields, vatTransferReference, type VatCase, type VatFields, type VatInvoice, type VatPayment, type VatPaymentAccount, type VatPaymentStatus, type VatSuggestion } from '#shared/lib/vat'
 
 // The VAT return (Umsatzsteuer-Voranmeldung). As a small business the company only owes the
 // VAT on services from companies abroad (§ 13b UStG); this page shows for which months a return
@@ -113,21 +114,30 @@ async function addPayment(m: Month) {
 // Transfer details to paste into the banking app: the tax office's account comes from ERiC
 // (chosen office on this page), the tax number from the company data.
 const toast = useToast()
-const transferText = (m: Month) => {
+const transferFields = (m: Month) => {
   const bank = elster.value?.bank ?? null
   const taxNumber = data.value?.taxNumber ?? null
   if (bank === null || taxNumber === null || m.payment.openCents <= 0) return null
-  return vatTransferText(bank, m.payment.openCents, vatTransferReference(taxNumber, m.period))
+  return vatTransferFields(bank, m.payment.openCents, vatTransferReference(taxNumber, m.period))
 }
-async function copyTransfer(m: Month) {
-  const text = transferText(m)
-  if (text === null) return
+// GiroCode (EPC QR code) per month, made in the browser on request: scanned with the banking
+// app on the phone, it fills all fields of the transfer at once.
+const qrCodes = ref<Record<string, string>>({})
+async function showQr(m: Month) {
+  const bank = elster.value?.bank ?? null
+  const taxNumber = data.value?.taxNumber ?? null
+  if (bank === null || taxNumber === null || m.payment.openCents <= 0) return
+  const text = epcQrText(bank, m.payment.openCents, vatTransferReference(taxNumber, m.period))
+  qrCodes.value = { ...qrCodes.value, [m.period]: await QRCode.toDataURL(text, { errorCorrectionLevel: 'M', margin: 2, width: 240 }) }
+}
+
+async function copyField(label: string, value: string) {
   try {
-    await navigator.clipboard.writeText(text)
-    toast.add({ title: 'Überweisungsdaten kopiert', description: 'In der Banking-App beim Überweisen einfügen und vor dem Absenden prüfen.', color: 'success' })
+    await navigator.clipboard.writeText(value)
+    toast.add({ title: `${label} kopiert`, color: 'success', icon: 'i-lucide-check' })
   }
   catch {
-    toast.add({ title: 'Kopieren hat nicht geklappt', description: 'Bitte die Daten von Hand abschreiben.', color: 'error' })
+    toast.add({ title: 'Kopieren hat nicht geklappt', description: 'Bitte von Hand abschreiben.', color: 'error' })
   }
 }
 
@@ -302,11 +312,25 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
             </li>
           </ul>
           <div v-if="m.payment.openCents > 0" class="space-y-1">
-            <template v-if="transferText(m) !== null">
-              <pre class="rounded-md bg-elevated p-2 text-xs whitespace-pre-wrap">{{ transferText(m) }}</pre>
-              <UButton color="neutral" variant="outline" icon="i-lucide-copy" @click="copyTransfer(m)">
-                Überweisungsdaten kopieren
+            <ul v-if="transferFields(m) !== null" class="divide-y divide-default rounded-md bg-elevated px-2 text-sm">
+              <li v-for="f in transferFields(m)!" :key="f.label" class="flex items-center justify-between gap-2 py-1">
+                <span class="min-w-0">
+                  <span class="block text-xs text-muted">{{ f.label }}</span>
+                  <span class="block break-all text-highlighted">{{ f.shown }}</span>
+                </span>
+                <UButton
+                  color="neutral" variant="ghost" icon="i-lucide-copy" :aria-label="`${f.label} kopieren`"
+                  @click="copyField(f.label, f.copied)" />
+              </li>
+            </ul>
+            <template v-if="transferFields(m) !== null">
+              <img v-if="qrCodes[m.period]" :src="qrCodes[m.period]" alt="GiroCode für die Überweisung" class="size-60 rounded-md bg-white">
+              <UButton v-else color="neutral" variant="outline" icon="i-lucide-qr-code" @click="showQr(m)">
+                GiroCode zeigen
               </UButton>
+              <p v-if="qrCodes[m.period]" class="text-xs text-muted">
+                Mit der Banking-App scannen (in vielen Apps unter „Überweisen“ → Kamera/QR-Code), dann Betrag und Verwendungszweck prüfen.
+              </p>
             </template>
             <p v-else class="text-xs text-muted">
               Für die Überweisungsdaten unten unter „Versand über ELSTER“ dein Finanzamt wählen und in den Firmendaten die Steuernummer eintragen.
