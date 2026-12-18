@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { elsterText, euroAmount, isElsterTaxNumber, splitName, splitStreet, ustvaXml, UstvaError, type UstvaInput } from '../../server/lib/erp/ustva'
+import { elsterText, euroAmount, isElsterTaxNumber, splitStreet, ustvaXml, UstvaError, type UstvaInput } from '../../server/lib/erp/ustva'
 
 // The expected XML was checked once against the official schema UStVA-2026.xsd and with
 // ERiC 45 (EricBearbeiteVorgang with ERIC_VALIDIERE): both accepted it.
@@ -35,7 +35,9 @@ describe('ustvaXml', () => {
 
   it('splits the owner and the address as the schema wants them', () => {
     const xml = ustvaXml(input())
-    expect(xml).toMatch(/<Bezeichnung>Steuten IT Solutions<\/Bezeichnung>\s*<Name>Steuten<\/Name>\s*<Vorname>Christian<\/Vorname>\s*<Str>Musterstraße<\/Str>\s*<Hausnummer>12<\/Hausnummer>\s*<HNrZusatz>a<\/HNrZusatz>/u)
+    // The owner is the sender (DatenLieferant); the business is named by its company name only.
+    expect(xml).toMatch(/<Name>Christian Steuten<\/Name>\s*<Strasse>Musterstraße 12a<\/Strasse>/u)
+    expect(xml).toMatch(/<Bezeichnung>Steuten IT Solutions<\/Bezeichnung>\s*<Str>Musterstraße<\/Str>\s*<Hausnummer>12<\/Hausnummer>\s*<HNrZusatz>a<\/HNrZusatz>/u)
     expect(xml).toContain('<DatenLieferant>Steuten IT Solutions;Christian Steuten;;info@example.com;Krefeld;47800;Musterstraße 12a;Deutschland</DatenLieferant>')
   })
 
@@ -54,12 +56,10 @@ describe('helpers', () => {
     expect([0, 5, 344, -95, 123456].map(euroAmount)).toEqual(['0.00', '0.05', '3.44', '-0.95', '1234.56'])
   })
 
-  it('splits streets and names', () => {
+  it('splits streets', () => {
     expect(splitStreet('Musterstraße 12a')).toEqual({ street: 'Musterstraße', number: '12', addition: 'a' })
     expect(splitStreet('Am Markt 3')).toEqual({ street: 'Am Markt', number: '3', addition: null })
     expect(splitStreet('Postfach')).toEqual({ street: 'Postfach', number: null, addition: null })
-    expect(splitName('Anna Maria Muster')).toEqual({ first: 'Anna Maria', last: 'Muster' })
-    expect(splitName('Muster')).toEqual({ first: null, last: 'Muster' })
   })
 
   it('knows the 13-digit tax number format and cleans text', () => {
