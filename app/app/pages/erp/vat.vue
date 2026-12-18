@@ -141,6 +141,30 @@ async function copyField(label: string, value: string) {
   }
 }
 
+// Transfer confirmations (PDF or photo): uploading one for a month notes the payment from it;
+// for a payment noted by hand it is attached afterwards. The server reads amount and day.
+const csrf = computed(() => useCockpitSession().value?.csrf ?? '')
+const { open: openFile } = useOpenFile()
+async function uploadReceipt(event: Event, target: { period: string } | { paymentId: number }) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (file === undefined) return
+  const body = new FormData()
+  body.append('file', file)
+  if ('paymentId' in target) body.append('paymentId', String(target.paymentId))
+  else {
+    body.append('period', target.period)
+    body.append('paidFrom', paymentForms.value[target.period]?.paidFrom ?? 'business')
+  }
+  const key = 'paymentId' in target ? `receipt-${target.paymentId}` : `receipt-${target.period}`
+  const ok = await run(key, () => $fetch<{ message: string }>('/api/erp/vat/payments/receipt', { method: 'POST', body, headers: { 'X-CSRF-Token': csrf.value } }))
+  input.value = ''
+  if (ok !== null) {
+    if ('period' in target) paymentForms.value = Object.fromEntries(Object.entries(paymentForms.value).filter(([k]) => k !== target.period))
+    await refresh()
+  }
+}
+
 // Removing asks once more: the first click only arms the button.
 const armed = ref<number | null>(null)
 async function removePayment(p: VatPayment) {
@@ -304,11 +328,22 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
               <span>{{ day(p.paidOn) }} · {{ euro(p.amountCents) }} · {{ VAT_PAYMENT_ACCOUNTS[p.paidFrom] }}<template v-if="p.note">
                 · {{ p.note }}
               </template></span>
+              <span class="flex items-center gap-1">
+              <UButton
+                v-if="p.receiptName" size="xs" color="neutral" variant="ghost" icon="i-lucide-file-check" :aria-label="`Bestätigung ${p.receiptName} öffnen`"
+                @click="openFile(`/api/erp/vat/payments/${p.id}/receipt`)">
+                Beleg
+              </UButton>
+              <label v-else class="cursor-pointer rounded-md px-2 py-1 text-xs text-primary hover:bg-elevated">
+                {{ busy === `receipt-${p.id}` ? 'Lädt …' : 'Beleg anhängen' }}
+                <input type="file" accept="application/pdf,image/png,image/jpeg" class="sr-only" @change="(e: Event) => uploadReceipt(e, { paymentId: p.id })">
+              </label>
               <UButton
                 size="xs" :color="armed === p.id ? 'error' : 'neutral'" variant="ghost" icon="i-lucide-trash-2" :loading="busy === `unpay-${p.id}`"
                 :aria-label="`Zahlung vom ${day(p.paidOn)} entfernen`" @click="removePayment(p)">
                 {{ armed === p.id ? 'Wirklich entfernen?' : '' }}
               </UButton>
+              </span>
             </li>
           </ul>
           <div v-if="m.payment.openCents > 0" class="space-y-1">
@@ -334,6 +369,16 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
             </template>
             <p v-else class="text-xs text-muted">
               Für die Überweisungsdaten unten unter „Versand über ELSTER“ dein Finanzamt wählen und in den Firmendaten die Steuernummer eintragen.
+            </p>
+          </div>
+          <div v-if="m.payment.openCents > 0" class="space-y-1">
+            <label class="inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-inverted hover:bg-primary/75">
+              <UIcon name="i-lucide-upload" class="size-4" />
+              {{ busy === `receipt-${m.period}` ? 'Wird gelesen …' : 'Überweisungsbestätigung hochladen' }}
+              <input type="file" accept="application/pdf,image/png,image/jpeg" class="sr-only" @change="(e: Event) => uploadReceipt(e, { period: m.period })">
+            </label>
+            <p class="text-xs text-muted">
+              PDF oder Screenshot aus der Banking-App: Das ERP liest Betrag und Datum daraus und vermerkt die Zahlung (Konto wie unten gewählt). Oder von Hand:
             </p>
           </div>
           <div v-if="m.payment.openCents > 0" class="flex flex-wrap items-end gap-2">

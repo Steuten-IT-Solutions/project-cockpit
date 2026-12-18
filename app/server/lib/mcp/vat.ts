@@ -50,7 +50,7 @@ const getVatReturn: VatTool = {
         dueCents: m.payment.dueCents,
         paidCents: m.payment.paidCents,
         openCents: m.payment.openCents,
-        payments: m.payments.map(p => ({ id: p.id, paidOn: p.paidOn, amountCents: p.amountCents, paidFrom: VAT_PAYMENT_ACCOUNTS[p.paidFrom], note: p.note })),
+        payments: m.payments.map(p => ({ id: p.id, paidOn: p.paidOn, amountCents: p.amountCents, paidFrom: VAT_PAYMENT_ACCOUNTS[p.paidFrom], note: p.note, hasReceipt: p.receiptName !== null })),
       })),
       toReview: data.review.map(r => ({
         id: r.invoice.id, supplierName: r.invoice.supplierName, number: r.invoice.number, issueDate: r.invoice.issueDate,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { baseCents, easterSunday, holidaysNrw, needsReview, parseRate, rateKey, suggestVatCase, vatDueDate, vatFields, vatMonths, vatPaymentStatus, epcQrText, vatTransferFields, vatTransferReference, type VatInvoice } from '../../shared/lib/vat'
-import { vatPaymentFromInput } from '../../server/lib/erp/vat'
+import { readReceipt, vatPaymentFromInput } from '../../server/lib/erp/vat'
 import { bmfRounding, fetchEcbMonthlyRates, parseEcbCsv } from '../../server/lib/erp/ecbRates'
 
 const invoice = (over: Partial<VatInvoice> = {}): VatInvoice => ({
@@ -179,5 +179,47 @@ describe('VAT transfer details', () => {
     expect(epcQrText({ holder: 'Finanzamt Neuss', iban: 'DE14300000000030001509', bic: 'MARKDEF1300' }, 328, '123/4567/8901 Umsatzsteuer 08/2026').split('\n')).toEqual([
       'BCD', '002', '1', 'SCT', 'MARKDEF1300', 'Finanzamt Neuss', 'DE14300000000030001509', 'EUR3.28', '', '', '123/4567/8901 Umsatzsteuer 08/2026',
     ])
+  })
+})
+
+describe('transfer confirmations', () => {
+  // Shaped like the text of a banking app's confirmation (pdftotext or OCR of a screenshot).
+  const text = 'Überweisung gesendet\n18. Dez. 2026, 21:40\n-3,28 €\nAn Finanzamt Neuss\nIBAN DE14 3000 0000 0030 0015 09\n'
+    + 'Referenz 123/4567/8901 Umsatzsteuer 08/2026\nGebühr 0,00 €\n'
+
+  it('reads the open amount and the day of the transfer', () => {
+    expect(readReceipt(text, 328, '2026-08', '2026-12-18')).toEqual({ amountCents: 328, paidOn: '2026-12-18', otherPeriod: null })
+    // Another amount than the open one counts only if it is the only one (here 0,00 is ignored).
+    expect(readReceipt(text, 413, '2026-08', '2026-12-18')).toMatchObject({ amountCents: 328, paidOn: '2026-12-18' })
+    // The reference names August: uploaded for September it is refused.
+    expect(readReceipt(text, 413, '2026-09', '2026-12-18').otherPeriod).toBe('2026-08')
+    expect(readReceipt(`${text}Kontostand 1.234,56 €`, 413, '2026-08', '2026-12-18').amountCents).toBeNull()
+  })
+
+  it('reads a Revolut confirmation (pdftotext -layout, numbers changed)', () => {
+    const revolut = [
+      '                         Überweisungsbestätigung',
+      '                                                Generiert am 18.12.2026',
+      'MAX MUSTERMANN',
+      'IBAN      DE00 0000 0000 0000 0000 00          Wertstellungsdatum          2026-12-18',
+      'BIC      REVODEB2XXX                           Veranlassungsdatum          2026-12-18',
+      'Überweisungsdaten',
+      '   Betrag                                     €3.28',
+      '   Gebühr                                     €0',
+      '   Verwendungszweck                123/4567/8901 Umsatzsteuer 08/2026',
+      '   Transaktionsreferenz            REVITR00000000000000000',
+      'Empfängerdaten',
+      '   Name                            Finanzamt Neuss',
+      '   Kontonummer                     DE14 3000 0000 0030 0015 09',
+      '            +370 5 214 3608     ... Handelsregisternummer HRB 249024 B ...',
+    ].join('\n')
+    expect(readReceipt(revolut, 328, '2026-08', '2026-12-18')).toEqual({ amountCents: 328, paidOn: '2026-12-18', otherPeriod: null })
+  })
+
+  it('takes only a day between the month and today', () => {
+    expect(readReceipt('Rechnung vom 27.08.2026\nGesendet 17.12.2026\n3,28 €', 328, '2026-08', '2026-12-18').paidOn).toBe('2026-12-17')
+    expect(readReceipt('Rechnung vom 27.08.2026\nGesendet 19.12.2026\n3,28 €', 328, '2026-08', '2026-12-18').paidOn).toBe('2026-08-27')
+    expect(readReceipt('Gesendet 19.12.2026\n3,28 €', 328, '2026-08', '2026-12-18').paidOn).toBeNull()
+    expect(readReceipt('3,28 €', 328, '2026-08', '2026-12-18').paidOn).toBeNull()
   })
 })

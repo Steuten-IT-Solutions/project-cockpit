@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, loggedIn } from './client'
 import { accessToken, callTool, toolNames } from './mcp-tools'
-import { resetDatabase, sql, startServer, stopServer } from './setup'
+import { BASE, resetDatabase, sql, startServer, stopServer } from './setup'
 
 // The page "Umsatzsteuer": § 13b months from incoming invoices, the case set by hand, the
 // official rates and filed returns that cannot be changed afterwards.
@@ -96,6 +96,24 @@ describe('VAT return', () => {
     expect((await callTool(drafts, 'record_vat_payment', { period: '2025-09', paidOn: '2025-12-15', amount: 9, paidFrom: 'private' })).isError).toBe(true)
     const paid = (await callTool(token, 'get_vat_return', { year: 2025 })).structuredContent as { months: Record<string, unknown>[] }
     expect(paid.months.find(m => m.period === '2025-11')).toMatchObject({ dueCents: 1900, paidCents: 1900, openCents: 0 })
+    // A transfer confirmation attached to a payment noted by hand, handed out as uploaded.
+    const upload = (fields: Record<string, string>, data: Buffer, name = 'ueberweisung.pdf') => {
+      const body = new FormData()
+      for (const [k, v] of Object.entries(fields)) body.append(k, v)
+      body.append('file', new Blob([new Uint8Array(data)]), name)
+      return fetch(`${BASE}/api/erp/vat/payments/receipt`, { method: 'POST', body, headers: { cookie: client.cookie, 'x-csrf-token': client.csrf } })
+    }
+    const pdf = Buffer.from('%PDF-1.4\n% confirmation\n')
+    const paymentId = String(half.payments[0]!.id)
+    expect((await upload({ paymentId }, Buffer.from('not a receipt'))).status).toBe(422)
+    expect(await (await upload({ paymentId }, pdf)).json()).toEqual({ message: 'Überweisungsbestätigung angehängt.' })
+    expect((await upload({ paymentId: '999999' }, pdf)).status).toBe(422)
+    const receipt = await client.request(`/api/erp/vat/payments/${paymentId}/receipt`)
+    expect(receipt.headers.get('content-type')).toContain('application/pdf')
+    expect(Buffer.from(await receipt.arrayBuffer())).toEqual(pdf)
+    const withReceipt = (await vat(2025)).vat.months.find(m => m.period === '2025-11') as unknown as { payments: { id: number, receiptName: string | null }[] }
+    expect(withReceipt.payments.find(p => p.id === half.payments[0]!.id)?.receiptName).toBe('ueberweisung.pdf')
+
     expect((await send('DELETE', `/api/erp/vat/payments/${half.payments[0]!.id}`)).json.message).toBe('Zahlung entfernt.')
     expect((await send('DELETE', `/api/erp/vat/payments/${half.payments[0]!.id}`)).status).toBe(422)
     expect(((await vat(2025)).vat.months.find(m => m.period === '2025-11') as unknown as { payment: Record<string, number> }).payment.openCents).toBe(1000)
