@@ -1,4 +1,4 @@
-import { accountKind, BankRepository, compactIban } from '../../../lib/erp/bank'
+import { accountKind, BankRepository, importBusinessFile } from '../../../lib/erp/bank'
 
 // Upload of a CAMT file (XML, or a ZIP of XML files) as multipart form ("file").
 // The business account (the IBAN in the settings) is stored at once, file and all bookings.
@@ -19,12 +19,7 @@ export default defineEventHandler(async (event) => {
   return erpAction(async () => {
     const { kind, accounts } = accountKind(file.data, settings?.iban ?? null)
     if (kind === 'business') {
-      // Own accounts: the business IBAN; own names: the company and its owner (Einlage, Entnahme).
-      const own = { ibans: settings?.iban ? [compactIban(settings.iban)] : [], names: [settings?.name, settings?.contactName].filter((v): v is string => !!v) }
-      const result = await bank.importBusiness({ name: file.filename ?? 'kontoauszug.xml', data: file.data }, own, erp.now())
-      const known = result.known > 0 ? ` ${result.known} waren schon aus einer früheren Datei bekannt.` : ''
-      const transfers = result.transfers > 0 ? ` ${result.transfers} davon brauchen keine Rechnung (Umbuchungen zwischen eigenen Konten, Zahlungen ans Finanzamt) und wurden beiseitegelegt.` : ''
-      return { kind, stored: true, message: `Geschäftskonto: ${result.added} ${result.added === 1 ? 'Buchung' : 'Buchungen'} eingelesen.${transfers}${known}` }
+      return { kind, stored: true, message: await importBusinessFile(bank, settings, { name: file.filename ?? 'kontoauszug.xml', data: file.data }, erp.now()) }
     }
     if (assignmentsPart === undefined) {
       const preview = await bank.previewPrivate(file.data)

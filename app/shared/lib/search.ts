@@ -144,6 +144,7 @@ export const SEARCH_PAGES: SearchEntry[] = [
   { kind: 'page', title: 'Neue Auftragsbestätigung', detail: 'ERP · Angebote & Aufträge', to: '/erp/sales-document?id=new&kind=order', text: 'auftrag erstellen anlegen' },
   { kind: 'page', title: 'Zeiten', detail: 'ERP', to: '/erp/time', text: 'zeiterfassung stunden aufwand abrechnen' },
   { kind: 'page', title: 'Wiederkehrende Rechnungen', detail: 'ERP', to: '/erp/subscriptions', text: 'abo abonnement monatlich jährlich wartung hosting' },
+  { kind: 'page', title: 'Ablage', detail: 'ERP', to: '/erp/inbox', text: 'ablage ablegen hochladen upload datei dateien einwerfen teilen beleg foto scan pdf kontoauszug überweisung posteingang' },
   { kind: 'page', title: 'Eingangsrechnungen', detail: 'ERP', to: '/erp/incoming', text: 'belege ausgaben lieferanten rechnung erfassen hochladen postfach' },
   { kind: 'page', title: 'Kunden', detail: 'ERP', to: '/erp/customers', text: 'kontakte adressen kunde anlegen sprache englisch english' },
   { kind: 'page', title: 'Artikel', detail: 'ERP', to: '/erp/articles', text: 'katalog leistungen produkte preise preisliste sonderpreis kundenpreis' },

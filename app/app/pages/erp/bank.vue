@@ -96,6 +96,14 @@ async function upload() {
   chosen.value = Object.fromEntries(preview.value.bookings.map(b => [b.key, b.suggestion === null ? '' : String(b.suggestion.invoiceId)]))
 }
 
+// A statement dropped in the Ablage (pages/erp/inbox.vue) arrives here to be read at once.
+onMounted(() => {
+  const handed = takeHandedFile('/erp/bank')
+  if (handed === null) return
+  file.value = handed
+  void upload()
+})
+
 const chosenCount = computed(() => Object.values(chosen.value).filter(v => v !== '').length)
 const doubleChoice = computed(() => {
   const ids = Object.values(chosen.value).filter(v => v !== '')

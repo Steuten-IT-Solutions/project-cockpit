@@ -37,6 +37,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Einkauf & Zeit',
     items: [
+      // The one place to drop any file (pages/erp/inbox.vue); it hands each to its page below.
+      { to: '/erp/inbox', label: 'Ablage', icon: 'i-lucide-folder-input' },
       { to: '/erp/incoming', label: 'Eingangsrechnungen', icon: 'i-lucide-inbox', also: ['/erp/incoming-invoice'] },
       { to: '/erp/suppliers', label: 'Lieferanten', icon: 'i-lucide-truck', also: ['/erp/supplier'] },
       { to: '/erp/bank', label: 'Kontoauszüge', icon: 'i-lucide-landmark' },
@@ -64,7 +66,7 @@ export const QUICK_ACTIONS: (NavItem & { hint: string })[] = [
   { to: '/erp/invoice?id=new', label: 'Neue Rechnung', hint: 'Entwurf anlegen', icon: 'i-lucide-receipt-text' },
   { to: '/erp/sales-document?id=new&kind=quote', label: 'Angebot', hint: 'für einen Kunden', icon: 'i-lucide-file-pen-line' },
   { to: '/erp/time', label: 'Zeit erfassen', hint: 'auf ein Projekt', icon: 'i-lucide-timer' },
-  { to: '/erp/incoming#erfassen', label: 'Beleg erfassen', hint: 'Foto oder PDF', icon: 'i-lucide-camera' },
+  { to: '/erp/inbox', label: 'Ablegen', hint: 'Beleg, Rechnung, Auszug', icon: 'i-lucide-folder-input' },
 ]
 
 /**

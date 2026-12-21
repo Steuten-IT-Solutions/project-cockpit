@@ -1,8 +1,7 @@
-import { euro } from '#shared/lib/erp'
-import { isVatPaymentAccount, periodLabel } from '#shared/lib/vat'
+import { isVatPaymentAccount } from '#shared/lib/vat'
 import { incomingType } from '../../../../lib/erp/files'
 import { invoiceText } from '../../../../lib/erp/ocr'
-import { readReceipt, VatError, VatRepository } from '../../../../lib/erp/vat'
+import { paymentFromReceipt, VatError, VatRepository } from '../../../../lib/erp/vat'
 
 // Upload of a transfer confirmation (PDF or photo from the banking app), multipart field "file".
 // With "paymentId" it is attached to that payment. Otherwise it notes a new payment for "period":
@@ -31,25 +30,12 @@ export default defineEventHandler(async (event) => {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) refuse('Ungültiger Monat.')
   const paidFrom = field('paidFrom') || 'business'
   if (!isVatPaymentAccount(paidFrom)) refuse('Unbekanntes Konto.')
-  const month = (await vat.year(Number(period.slice(0, 4)))).months.find(m => m.period === period)
-  if (month === undefined) refuse('Für diesen Monat gibt es keine Voranmeldung.')
   const { text, problem } = await invoiceText(file.data, type)
-  const read = readReceipt(text, month.payment.openCents, period, erp.today())
-  if (read.otherPeriod !== null) refuse(`Laut Verwendungszweck gehört diese Überweisung zu ${periodLabel(read.otherPeriod)}. Bitte dort hochladen.`)
-  if (read.amountCents === null || read.paidOn === null) {
-    const missing = [read.amountCents === null ? 'den Betrag' : null, read.paidOn === null ? 'das Datum' : null].filter(Boolean).join(' und ')
-    refuse(`In der Bestätigung habe ich ${missing} nicht sicher erkannt${problem ? ` (${problem})` : ''}. Bitte die Zahlung unten von Hand vermerken und die Bestätigung danach anhängen.`)
-  }
   try {
-    await vat.addPayment({ period, paidOn: read.paidOn, amountCents: read.amountCents, paidFrom, note: null }, user.id, erp.now(), receipt)
+    return { message: await paymentFromReceipt(vat, { period, paidFrom, text, problem, receipt, userId: user.id, now: erp.now(), today: erp.today() }) }
   }
   catch (e) {
     if (e instanceof VatError) refuse(e.message)
     throw e
-  }
-  const left = month.payment.openCents - read.amountCents
-  return {
-    message: `Zahlung von ${euro(read.amountCents)} am ${read.paidOn.split('-').reverse().join('.')} für ${periodLabel(period)} vermerkt`
-      + (left > 0 ? `; offen bleiben ${euro(left)}.` : left < 0 ? `; das sind ${euro(-left)} mehr als fällig.` : '.'),
   }
 })

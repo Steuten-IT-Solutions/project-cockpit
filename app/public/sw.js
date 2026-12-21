@@ -56,8 +56,19 @@ self.addEventListener('activate', function (event) {
   );
 });
 
+// The phone's "Teilen" menu (share_target in manifest.webmanifest): Android sends the shared
+// files as a form to /share-target. The worker keeps them in a cache of their own and opens the
+// Ablage, which reads them from there, sends them with the login's CSRF token and deletes the
+// cache (app/pages/erp/inbox.vue). Nothing reaches the server without the logged-in page.
+var SHARE_CACHE = 'cockpit-share';
+var SHARE_MAX_FILES = 20;
+
 self.addEventListener('fetch', function (event) {
   var request = event.request;
+  if (request.method === 'POST' && new URL(request.url).pathname === '/share-target' && new URL(request.url).origin === self.location.origin) {
+    event.respondWith(keepShared(request));
+    return;
+  }
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
 
   // Pages: always from the network. Only when that fails (no network, not an error answer of
@@ -85,6 +96,32 @@ self.addEventListener('fetch', function (event) {
   }
   // Everything else (API, app files): untouched, straight to the network.
 });
+
+function keepShared(request) {
+  return request
+    .formData()
+    .then(function (form) {
+      var files = form.getAll('files').filter(function (f) {
+        return typeof f === 'object' && f !== null && 'size' in f;
+      });
+      return caches.delete(SHARE_CACHE).then(function () {
+        return caches.open(SHARE_CACHE);
+      }).then(function (cache) {
+        return Promise.all(
+          files.slice(0, SHARE_MAX_FILES).map(function (file, i) {
+            var headers = { 'content-type': file.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name || 'datei') };
+            return cache.put('/shared-file/' + i, new Response(file, { headers: headers }));
+          })
+        );
+      });
+    })
+    .then(function () {
+      return Response.redirect('/erp/inbox?shared=1', 303);
+    })
+    .catch(function () {
+      return Response.redirect('/erp/inbox', 303);
+    });
+}
 
 // Web push. Pushes carry no payload; the details are behind the login on the page "Warnungen".
 self.addEventListener('push', function (event) {

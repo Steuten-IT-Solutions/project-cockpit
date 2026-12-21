@@ -1,6 +1,7 @@
 import { canAccess } from '#shared/lib/access'
 import { IncomingRepository } from '../erp/incoming'
 import { InvoiceRepository } from '../erp/invoices'
+import { MailFileRepository } from '../erp/mailbox'
 import { invoiceText } from '../erp/ocr'
 import type { ErpReader } from '../erp/overview'
 import { SalesRepository } from '../erp/sales'
@@ -16,7 +17,7 @@ import { objectSchema, type ToolDef, ToolInputError, WithContent } from './tools
 export const MAX_FILE_BYTES = 5_000_000
 const MAX_TEXT_CHARS = 100_000
 
-const KINDS = ['invoice_pdf', 'invoice_xml', 'sales_pdf', 'incoming_file'] as const
+const KINDS = ['invoice_pdf', 'invoice_xml', 'sales_pdf', 'incoming_file', 'waiting_file'] as const
 
 /** The content items of a file: its text, an image for photos, and the file itself. */
 export async function fileContent(data: Buffer, type: string, name: string, uri: string, readText = invoiceText): Promise<{ items: ContentItem[], text: string | null, problem: string | null }> {
@@ -42,17 +43,17 @@ export async function fileContent(data: Buffer, type: string, name: string, uri:
 export const getDocument: ToolDef<ErpReader> = {
   name: 'get_document',
   title: 'Beleg lesen',
-  description: 'Den Beleg selbst lesen: invoice_pdf / invoice_xml = PDF bzw. E-Rechnung (XML) einer festgeschriebenen Rechnung, sales_pdf = PDF eines ausgestellten Angebots oder Auftrags, incoming_file = die Datei einer Eingangsrechnung (PDF, Foto oder E-Rechnung). Liefert den Text der Datei, Fotos als Bild und PDFs als Datei.',
+  description: 'Den Beleg selbst lesen: invoice_pdf / invoice_xml = PDF bzw. E-Rechnung (XML) einer festgeschriebenen Rechnung, sales_pdf = PDF eines ausgestellten Angebots oder Auftrags, incoming_file = die Datei einer Eingangsrechnung (PDF, Foto oder E-Rechnung), waiting_file = eine Datei, die noch auf das Erfassen wartet (id aus list_waiting_files). Liefert den Text der Datei, Fotos als Bild und PDFs als Datei.',
   // Each kind checks its own area below; the tool is listed for everyone with any of them.
   area: 'user',
   inputSchema: objectSchema({
     kind: { type: 'string', enum: [...KINDS], description: 'Welche Art von Beleg.' },
-    id: { type: 'integer', description: 'ID der Rechnung, des Angebots/Auftrags oder der Eingangsrechnung.' },
+    id: { type: 'integer', description: 'ID der Rechnung, des Angebots/Auftrags, der Eingangsrechnung oder der wartenden Datei.' },
   }, ['kind', 'id']),
   run: async (args, { services, user }) => {
     const kind = args.oneOf('kind', KINDS)
     const id = args.id('id')
-    const area = kind === 'incoming_file' ? 'purchasing' : 'sales'
+    const area = kind === 'incoming_file' || kind === 'waiting_file' ? 'purchasing' : 'sales'
     if (!canAccess(user.roles, area)) throw new ToolInputError('Für diese Belege fehlt dir die Berechtigung.')
 
     let file: { data: Buffer, type: string, name: string } | null = null
@@ -64,12 +65,16 @@ export const getDocument: ToolDef<ErpReader> = {
       const found = await new SalesRepository(services.pool).file(id)
       if (found !== null) file = { data: found.content, type: 'application/pdf', name: `${found.number}.pdf` }
     }
+    else if (kind === 'waiting_file') {
+      const found = await new MailFileRepository(services.pool).file(id)
+      if (found !== null) file = { data: found.content, type: found.type, name: found.name }
+    }
     else {
       const found = await new IncomingRepository(services.pool).file(id)
       if (found !== null) file = { data: found.content, type: found.type, name: found.name }
     }
     if (file === null) {
-      throw new ToolInputError(kind === 'incoming_file' ? 'Diese Eingangsrechnung gibt es nicht.' : 'Dazu gibt es keinen Beleg. Entwürfe haben noch keinen; erst festgeschriebene Rechnungen und ausgestellte Angebote/Aufträge.')
+      throw new ToolInputError(kind === 'incoming_file' ? 'Diese Eingangsrechnung gibt es nicht.' : kind === 'waiting_file' ? 'Diese wartende Datei gibt es nicht.' : 'Dazu gibt es keinen Beleg. Entwürfe haben noch keinen; erst festgeschriebene Rechnungen und ausgestellte Angebote/Aufträge.')
     }
     const { items, text, problem } = await fileContent(file.data, file.type, file.name, `cockpit://${kind}/${id}`)
     return new WithContent({

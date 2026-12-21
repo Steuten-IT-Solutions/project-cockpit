@@ -115,6 +115,14 @@ onBeforeUnmount(() => {
 })
 const fileUrl = computed(() => mailFile.value !== null ? `/api/erp/incoming/mail/${mailFile.value.id}` : localUrl.value)
 
+// From the Ablage (pages/erp/inbox.vue): "?erfassen=<id>" opens that waiting file in the form.
+const route = useRoute()
+onMounted(() => {
+  const id = Number(route.query.erfassen)
+  const item = data.value?.mailFiles.find(m => m.id === id)
+  if (item !== undefined) void enterMailFile(item)
+})
+
 async function ignoreMailFile(item: IncomingMailFile) {
   if (await run(`ignore-${item.id}`, () => cockpitSend('POST', `/api/erp/incoming/mail/${item.id}/ignore`)) !== null) await refresh()
 }
@@ -240,7 +248,7 @@ const { open: openFile, busy: fileBusy } = useOpenFile()
         </div>
       </template>
       <p class="mb-2 text-xs text-muted">
-        E-Mails an {{ data.mailbox ?? 'das Postfach' }} werden alle 15 Minuten abgerufen. E-Rechnungen werden sofort erfasst; andere PDFs und Fotos warten hier, bis du sie erfasst oder ignorierst. Ohne Netz auf dem Handy erfasste Belege landen ebenfalls hier.
+        E-Mails an {{ data.mailbox ?? 'das Postfach' }} werden alle 15 Minuten abgerufen. E-Rechnungen werden sofort erfasst; andere PDFs und Fotos warten hier, bis du sie erfasst oder ignorierst. Belege aus der Ablage und ohne Netz auf dem Handy erfasste landen ebenfalls hier.
       </p>
       <p v-if="data.mailFiles.length === 0" class="text-sm text-muted">
         Nichts zu erfassen.
