@@ -51,7 +51,7 @@ export function canAccess(roles: Role[], area: Area): boolean {
 
 const SALES_PAGES = ['/erp/invoices', '/erp/invoice', '/erp/sales', '/erp/sales-document', '/erp/subscriptions',
   '/erp/customers', '/erp/customer', '/erp/articles', '/erp/article', '/erp/payment-terms', '/erp/customer-categories', '/erp/time']
-const PURCHASING_PAGES = ['/erp/incoming', '/erp/incoming-invoice', '/erp/suppliers', '/erp/supplier', '/costs']
+const PURCHASING_PAGES = ['/erp/inbox', '/erp/incoming', '/erp/incoming-invoice', '/erp/suppliers', '/erp/supplier', '/costs']
 /** Start page and "Mehr" adapt to the roles; "Verbundene Apps" and "Mein Kalender" show only the user's own. */
 const USER_PAGES = ['/', '/erp', '/more', '/connections', '/calendar']
 /** /oauth/authorize: the consent page of the MCP server; it sends to the login itself. */

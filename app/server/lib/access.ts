@@ -21,7 +21,7 @@ const USER = ['/api/badges', '/api/erp/overview', '/api/erp/search',
   '/api/calendar']
 const SALES = ['/api/erp/invoices', '/api/erp/sales', '/api/erp/subscriptions', '/api/erp/customers', '/api/erp/catalog', '/api/erp/payment-terms', '/api/erp/customer-categories', '/api/erp/time']
 /** The mailbox fetch is the button on the incoming invoices page; its settings stay super. */
-const PURCHASING = ['/api/erp/incoming', '/api/erp/suppliers', '/api/erp/mailbox/fetch', '/api/costs']
+const PURCHASING = ['/api/erp/incoming', '/api/erp/inbox', '/api/erp/suppliers', '/api/erp/mailbox/fetch', '/api/costs']
 
 function matches(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`)

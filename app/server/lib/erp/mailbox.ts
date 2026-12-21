@@ -122,6 +122,11 @@ export class MailFileRepository {
     return result.affectedRows
   }
 
+  /** A kept file by its content, with what became of it; null if this file never came. */
+  async bySha(sha256: string): Promise<{ id: number, status: 'new' | 'booked' | 'ignored', incomingInvoiceId: number | null, problem: string | null } | null> {
+    return one(this.pool, 'SELECT id, status, incoming_invoice_id AS incomingInvoiceId, problem FROM incoming_mail_files WHERE sha256 = ?', [sha256])
+  }
+
   async booked(id: number, incomingInvoiceId: number, now: string): Promise<void> {
     await exec(this.pool, `UPDATE incoming_mail_files SET status = 'booked', incoming_invoice_id = ?, problem = NULL, updated_at = ? WHERE id = ?`, [incomingInvoiceId, now, id])
   }

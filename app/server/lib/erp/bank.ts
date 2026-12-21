@@ -130,6 +130,20 @@ export function accountKind(data: Buffer, businessIban: string | null): { kind: 
   return { kind: own.length > 0 && own.every(v => v) ? 'business' : 'private', accounts }
 }
 
+/**
+ * Imports a file of the business account, with the own accounts and names of the settings
+ * (the business IBAN; the company and its owner for Einlage and Entnahme). Returns the message
+ * for the user. Used by the page "Kontoauszüge" and by the Ablage (server/lib/erp/drop.ts).
+ */
+export async function importBusinessFile(bank: BankRepository, settings: { iban: string | null, name: string | null, contactName: string | null } | null,
+  file: { name: string, data: Buffer }, now: string): Promise<string> {
+  const own = { ibans: settings?.iban ? [compactIban(settings.iban)] : [], names: [settings?.name, settings?.contactName].filter((v): v is string => !!v) }
+  const result = await bank.importBusiness(file, own, now)
+  const known = result.known > 0 ? ` ${result.known} waren schon aus einer früheren Datei bekannt.` : ''
+  const transfers = result.transfers > 0 ? ` ${result.transfers} davon brauchen keine Rechnung (Umbuchungen zwischen eigenen Konten, Zahlungen ans Finanzamt) und wurden beiseitegelegt.` : ''
+  return `Geschäftskonto: ${result.added} ${result.added === 1 ? 'Buchung' : 'Buchungen'} eingelesen.${transfers}${known}`
+}
+
 export class BankRepository {
   constructor(private readonly pool: Pool) {}
 

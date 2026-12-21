@@ -241,6 +241,22 @@ export interface IncomingMailFile {
   createdAt: string
 }
 
+/**
+ * What the Ablage (server/lib/erp/drop.ts) did with a dropped file. done: nothing more to do
+ * there; otherwise next says what is left: assign a private bank statement on its page, enter a
+ * waiting receipt, or name the account a tax payment came from (then drop it again with paidFrom).
+ */
+export interface DropResult {
+  area: 'incoming' | 'bank' | 'vat'
+  done: boolean
+  next: 'bank-assign' | 'incoming-enter' | 'vat-account' | null
+  /** The page where the result (or the step left) is. */
+  link: string | null
+  /** The month of a tax payment ("2026-08"), else null. */
+  period: string | null
+  message: string
+}
+
 /** The mailbox settings as shown; the password is never sent back. */
 export interface MailboxSettings {
   host: string | null

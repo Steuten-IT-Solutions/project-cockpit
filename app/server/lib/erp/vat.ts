@@ -1,6 +1,7 @@
 import type { Pool } from 'mysql2/promise'
-import { isVatPaymentAccount, needsReview, periodOf, rateKey, sameFields, suggestVatCase, VAT_CASES, vatMonths, vatPaymentStatus, type RateTable, type VatCase, type VatFields, type VatInvoice, type VatMonth, type VatPayment, type VatPaymentStatus, vatDueDate, vatFields } from '#shared/lib/vat'
+import { isVatPaymentAccount, needsReview, periodLabel, periodOf, rateKey, sameFields, suggestVatCase, VAT_CASES, vatMonths, vatPaymentStatus, type RateTable, type VatCase, type VatFields, type VatInvoice, type VatMonth, type VatPayment, type VatPaymentAccount, type VatPaymentStatus, vatDueDate, vatFields } from '#shared/lib/vat'
 import { parseAmount } from '#shared/lib/costs'
+import { euro } from '#shared/lib/erp'
 import { fetchEcbMonthlyRates } from './ecbRates'
 import { amountCents, dateIso } from './extract'
 import { exec, num, one, rows } from './sql'
@@ -220,6 +221,11 @@ export class VatRepository {
     return row?.period ?? null
   }
 
+  /** Whether this very confirmation is already attached to a payment of the month (dropped twice). */
+  async hasReceipt(period: string, content: Buffer): Promise<boolean> {
+    return (await one(this.pool, 'SELECT id FROM vat_payments WHERE period = ? AND receipt = ?', [period, content])) !== null
+  }
+
   /** Removes a payment typed in by mistake. False if it does not exist. */
   async deletePayment(id: number): Promise<boolean> {
     return (await exec(this.pool, 'DELETE FROM vat_payments WHERE id = ?', [id])).affectedRows > 0
@@ -281,4 +287,29 @@ export function vatPaymentFromInput(body: Record<string, unknown>, today: string
   if (!isVatPaymentAccount(body.paidFrom)) return 'Bitte angeben, von welchem Konto du gezahlt hast.'
   const note = typeof body.note === 'string' && body.note.trim() !== '' ? body.note.trim().slice(0, 255) : null
   return { period, paidOn, amountCents, paidFrom: body.paidFrom, note }
+}
+
+/**
+ * Notes a new payment for `period` from the text of its transfer confirmation (see readReceipt)
+ * and keeps the confirmation with it. Returns the message for the user; throws a VatError with
+ * the German reason if the month, the amount or the day is not clear, so nothing half-read is
+ * stored. Used by the page "Umsatzsteuer" and by the Ablage (server/lib/erp/drop.ts).
+ */
+export async function paymentFromReceipt(vat: VatRepository, input: {
+  period: string, paidFrom: VatPaymentAccount, text: string, problem: string | null, receipt: VatReceipt, userId: number | null, now: string, today: string
+}): Promise<string> {
+  const { period } = input
+  const month = (await vat.year(Number(period.slice(0, 4)))).months.find(m => m.period === period)
+  if (month === undefined) throw new VatError(`Für ${periodLabel(period)} gibt es keine Voranmeldung.`)
+  if (await vat.hasReceipt(period, input.receipt.content)) throw new VatError(`Diese Überweisungsbestätigung ist bei ${periodLabel(period)} schon vermerkt.`)
+  const read = readReceipt(input.text, month.payment.openCents, period, input.today)
+  if (read.otherPeriod !== null) throw new VatError(`Laut Verwendungszweck gehört diese Überweisung zu ${periodLabel(read.otherPeriod)}. Bitte dort hochladen.`)
+  if (read.amountCents === null || read.paidOn === null) {
+    const missing = [read.amountCents === null ? 'den Betrag' : null, read.paidOn === null ? 'das Datum' : null].filter(Boolean).join(' und ')
+    throw new VatError(`In der Bestätigung habe ich ${missing} nicht sicher erkannt${input.problem ? ` (${input.problem})` : ''}. Bitte die Zahlung unter Umsatzsteuer von Hand vermerken und die Bestätigung danach anhängen.`)
+  }
+  await vat.addPayment({ period, paidOn: read.paidOn, amountCents: read.amountCents, paidFrom: input.paidFrom, note: null }, input.userId, input.now, input.receipt)
+  const left = month.payment.openCents - read.amountCents
+  return `Zahlung von ${euro(read.amountCents)} am ${read.paidOn.split('-').reverse().join('.')} für ${periodLabel(period)} vermerkt`
+    + (left > 0 ? `; offen bleiben ${euro(left)}.` : left < 0 ? `; das sind ${euro(-left)} mehr als fällig.` : '.')
 }

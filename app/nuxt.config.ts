@@ -138,6 +138,8 @@ export default defineNuxtConfig({
           + "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'",
       },
     },
+    // drop_file of the MCP server (server/lib/mcp/inbox.ts) sends a file of up to 7.5 MB as base64 (a third more).
+    '/mcp': { security: { requestSizeLimiter: { maxRequestSizeInBytes: 10_500_000, maxUploadFileRequestInBytes: 8_000_000 } } },
     // Bug reports carry a screenshot of up to 2 MB as base64 (the receiver checks its own limits).
     '/_receiver/**': { security: { requestSizeLimiter: { maxRequestSizeInBytes: 3_100_000, maxUploadFileRequestInBytes: 3_100_000 } } },
   },

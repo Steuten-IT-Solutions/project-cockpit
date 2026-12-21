@@ -3,6 +3,7 @@ import { LANGUAGES } from '#shared/lib/language'
 import { SALUTATIONS } from '#shared/lib/personName'
 import { catalogFromBody, categoryFromBody, priceFromBody } from '../erp/forms'
 import { customerInput, draftInput, salesInput, timeInput } from '../erp/input'
+import type { InvoiceEngine } from '../erp/engine'
 import { InvoiceRepository } from '../erp/invoices'
 import type { ErpReader } from '../erp/overview'
 import { SalesRepository } from '../erp/sales'
@@ -21,6 +22,8 @@ import { objectSchema, type ToolDef, ToolInputError } from './tools'
 /** The ERP of the request; writing also needs the current time (UTC). */
 export interface ErpWriter extends ErpReader {
   now: () => string
+  /** Reads e-invoices (needed by drop_file, server/lib/mcp/inbox.ts). */
+  engine: InvoiceEngine
 }
 
 type DraftTool = ToolDef<ErpWriter>
