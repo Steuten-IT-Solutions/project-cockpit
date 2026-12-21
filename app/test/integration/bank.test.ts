@@ -123,7 +123,7 @@ describe('Kontoauszüge', () => {
       <Ntry><Amt Ccy="EUR">190.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><BookgDt><Dt>2026-12-04</Dt></BookgDt>
       <NtryDtls><TxDtls><RmtInf><Ustrd>To pocket EUR Umsatzsteuer</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry></Stmt></BkToCstmrStmt></Document>`
     const result = await upload(pocket, 'pocket.xml')
-    expect(result.json.message).toContain('1 davon sind Umbuchungen')
+    expect(result.json.message).toContain('1 davon brauchen keine Rechnung')
     expect((await page()).transactions.find(t => t.amountCents === -19000)).toMatchObject({ status: 'ignored' })
   })
 
@@ -137,7 +137,7 @@ describe('Kontoauszüge', () => {
     const stored = await upload(pro, 'revolut.csv')
     expect(stored.json).toMatchObject({ kind: 'business', stored: true })
     expect(stored.json.message).toContain('2 Buchungen')
-    expect(stored.json.message).toContain('1 davon sind Umbuchungen')
+    expect(stored.json.message).toContain('1 davon brauchen keine Rechnung')
     const card = (await page()).transactions.find(t => t.amountCents === -1190)!
     expect(card).toMatchObject({ status: 'open', suggestion: { invoiceId: 3 } })
 

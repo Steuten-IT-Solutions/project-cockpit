@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'mysql2/promise'
 import type { BankFile, BankTransaction } from '#shared/types/erp'
-import { type Candidate, isOwnTransfer, type MatchInvoice, type OwnAccounts, OWN_TRANSFER_REASON, suggest, type SupplierHints } from './bankMatch'
+import { type Candidate, type MatchInvoice, noInvoiceReason, type OwnAccounts, suggest, type SupplierHints } from './bankMatch'
 import { type CamtBooking, CamtError, readCamt, type CamtStatement } from './camt'
 import { InvoiceError } from './invoices'
 import { exec, num, one, rows, type Sql, transaction } from './sql'
 import { isRevolutCsv, readRevolutCsv } from './revolutCsv'
 import { isZip, unzip, ZipError } from './unzip'
+import { isXlsx, xlsxAsCsv } from './xlsx'
 
 // Bank statements (Kontoauszüge) as CAMT files, from two kinds of account:
 // - business account: the uploaded file is stored once and never changed or deleted, like a
@@ -28,7 +29,7 @@ export interface ImportResult {
   added: number
   /** Bookings already known from an earlier file. */
   known: number
-  /** Of the added ones, transfers between own accounts, set aside at once. */
+  /** Of the added ones, transfers between own accounts and tax payments, set aside at once. */
   transfers: number
   accounts: string[]
 }
@@ -47,11 +48,12 @@ function xmlFiles(data: Buffer): { format: 'zip' | 'xml', files: Buffer[] } {
  * The statements of an upload: CAMT (XML or ZIP) or Revolut's CSV. A broken or foreign file
  * becomes a German message; so does a file without any booked transaction.
  */
-function readFile(data: Buffer): { container: 'zip' | 'xml' | 'csv', statements: (CamtStatement & { products?: string[] })[] } {
+function readFile(data: Buffer): { container: 'zip' | 'xml' | 'csv' | 'xlsx', statements: (CamtStatement & { products?: string[] })[] } {
   try {
-    const text = data.toString('utf8')
-    const result = !isZip(data) && isRevolutCsv(text)
-      ? { container: 'csv' as const, statements: [readRevolutCsv(text)] }
+    // An Excel file (Revolut's "Excel" statement) is a ZIP too; its sheet is read as CSV.
+    const text = isZip(data) && isXlsx(unzip(data)) ? xlsxAsCsv(data) : data.toString('utf8')
+    const result = isRevolutCsv(text)
+      ? { container: isZip(data) ? 'xlsx' as const : 'csv' as const, statements: [readRevolutCsv(text)] }
       : (() => {
           const { format, files } = xmlFiles(data)
           return { container: format, statements: files.flatMap(f => readCamt(f.toString('utf8'))) }
@@ -147,7 +149,7 @@ export class BankRepository {
     const formats = [...new Set(statements.map(s => s.format))].join(', ')
     return transaction(this.pool, async (db) => {
       const result = await exec(db, `INSERT INTO bank_files (file_name, file_type, file_sha256, format, accounts, from_date, to_date, entries, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [file.name.slice(0, 190), { zip: 'application/zip', xml: 'application/xml', csv: 'text/csv' }[container], sha,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [file.name.slice(0, 190), { zip: 'application/zip', xml: 'application/xml', csv: 'text/csv', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }[container], sha,
         formats.slice(0, 20), accounts.join(', ').slice(0, 255) || null, dates[0] ?? null, dates.at(-1) ?? null, bookings.length, now])
       const fileId = result.insertId
       await exec(db, 'INSERT INTO bank_file_contents (bank_file_id, content, created_at) VALUES (?, ?, ?)', [fileId, file.data, now])
@@ -158,8 +160,9 @@ export class BankRepository {
         if (existing.has(b.key)) continue
         existing.add(b.key)
         const id = await insertBooking(db, b, 'business', fileId, now)
-        if (isOwnTransfer(b, { ibans: [...own.ibans, ...accounts], names: own.names })) {
-          await exec(db, `UPDATE bank_transactions SET status = 'ignored', ignored_reason = ? WHERE id = ?`, [OWN_TRANSFER_REASON, id])
+        const reason = noInvoiceReason(b, { ibans: [...own.ibans, ...accounts], names: own.names })
+        if (reason !== null) {
+          await exec(db, `UPDATE bank_transactions SET status = 'ignored', ignored_reason = ? WHERE id = ?`, [reason, id])
           transfers++
         }
         added++

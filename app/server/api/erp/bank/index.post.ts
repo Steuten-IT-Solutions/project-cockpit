@@ -23,7 +23,7 @@ export default defineEventHandler(async (event) => {
       const own = { ibans: settings?.iban ? [compactIban(settings.iban)] : [], names: [settings?.name, settings?.contactName].filter((v): v is string => !!v) }
       const result = await bank.importBusiness({ name: file.filename ?? 'kontoauszug.xml', data: file.data }, own, erp.now())
       const known = result.known > 0 ? ` ${result.known} waren schon aus einer früheren Datei bekannt.` : ''
-      const transfers = result.transfers > 0 ? ` ${result.transfers} davon sind Umbuchungen zwischen eigenen Konten und wurden beiseitegelegt.` : ''
+      const transfers = result.transfers > 0 ? ` ${result.transfers} davon brauchen keine Rechnung (Umbuchungen zwischen eigenen Konten, Zahlungen ans Finanzamt) und wurden beiseitegelegt.` : ''
       return { kind, stored: true, message: `Geschäftskonto: ${result.added} ${result.added === 1 ? 'Buchung' : 'Buchungen'} eingelesen.${transfers}${known}` }
     }
     if (assignmentsPart === undefined) {

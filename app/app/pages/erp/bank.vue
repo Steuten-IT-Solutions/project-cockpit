@@ -164,7 +164,7 @@ const { open: openFile, busy: fileBusy } = useOpenFile()
     </PageTitle>
     <p class="max-w-3xl text-sm text-muted">
       Lade den Kontoauszug als CAMT-Datei hoch (im Online-Banking meist „Export“ → „CAMT“ oder „camt.053“, auch als ZIP)
-      oder bei Revolut den Kontoauszug als CSV (Revolut Pro bietet kein CAMT).
+      oder bei Revolut den Kontoauszug als CSV oder Excel (Revolut Pro bietet kein CAMT).
       Das Cockpit sucht die Eingangsrechnungen, die eine Abbuchung bezahlt hat. Erst wenn du eine Zuordnung bestätigst,
       gilt die Rechnung als bezahlt, am Buchungstag und mit dem abgebuchten Betrag.
     </p>
@@ -196,7 +196,7 @@ const { open: openFile, busy: fileBusy } = useOpenFile()
         <UAlert v-if="uploadError" color="error" variant="subtle" :title="uploadError" role="alert" />
         <div class="flex flex-wrap items-center gap-2">
           <input
-ref="fileInput" type="file" accept=".xml,.zip,.csv,application/xml,text/xml,application/zip,text/csv"
+ref="fileInput" type="file" accept=".xml,.zip,.csv,.xlsx,application/xml,text/xml,application/zip,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             class="block w-full max-w-md text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-primary/15 file:px-4 file:py-2.5 file:font-medium file:text-primary"
             aria-label="Kontoauszug-Datei" @change="pickFile">
           <UButton v-if="preview === null" icon="i-lucide-upload" :loading="busy === 'upload'" :disabled="file === null" @click="upload">

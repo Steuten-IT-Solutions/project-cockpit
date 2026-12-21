@@ -145,6 +145,19 @@ export function suggest(bookings: MatchBooking[], invoices: MatchInvoice[], hint
 export interface OwnAccounts { ibans: string[], names: string[] }
 
 export const OWN_TRANSFER_REASON = 'Umbuchung zwischen eigenen Konten (automatisch erkannt)'
+export const TAX_OFFICE_REASON = 'Zahlung an das Finanzamt: Steuer, keine Eingangsrechnung (automatisch erkannt). Umsatzsteuer auf der Seite Umsatzsteuer als Zahlung eintragen.'
+
+/** Payments to or from the tax office (Finanzamt, Bundeskasse, Landeshauptkasse). */
+export function isTaxOffice(booking: Pick<MatchBooking, 'counterpartyName' | 'purpose'>): boolean {
+  return [booking.counterpartyName, booking.purpose].some(v => v !== null && /\b(finanzamt|bundeskasse|landeshauptkasse|landesoberkasse|steuerkasse)\b/i.test(v))
+}
+
+/** Why a booking of the business account needs no invoice, or null if it may need one. */
+export function noInvoiceReason(booking: Pick<MatchBooking, 'counterpartyName' | 'counterpartyIban' | 'purpose' | 'bookingText'>, own: OwnAccounts): string | null {
+  if (isOwnTransfer(booking, own)) return OWN_TRANSFER_REASON
+  if (isTaxOffice(booking)) return TAX_OFFICE_REASON
+  return null
+}
 
 /**
  * Whether a booking only moves money between the owner's own accounts: into or out of a

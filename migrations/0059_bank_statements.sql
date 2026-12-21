@@ -9,7 +9,7 @@
 CREATE TABLE bank_files (
     id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     file_name VARCHAR(190) NOT NULL,
-    file_type VARCHAR(60) NOT NULL,
+    file_type VARCHAR(100) NOT NULL,
     file_sha256 CHAR(64) NOT NULL,
     -- What the file held: camt.053 or camt.052 (a ZIP may hold several), the accounts and the period.
     format VARCHAR(20) NOT NULL,
