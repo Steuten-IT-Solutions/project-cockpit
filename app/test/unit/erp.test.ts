@@ -73,7 +73,9 @@ describe('amounts', () => {
 
   it('validates lines with German messages', () => {
     const ok = { name: 'Beratung', description: '', quantity: '1,5', unit: 'HUR', price: '90', vatRate: 0, discount: '' }
-    expect(lineFromForm(ok, 1, true)).toEqual({ name: 'Beratung', description: null, quantityMilli: 1500, unit: 'HUR', unitPriceCents: 9000, vatRate: 0, discountBp: 0, periodFrom: null, periodTo: null })
+    expect(lineFromForm(ok, 1, true)).toEqual({ name: 'Beratung', description: null, quantityMilli: 1500, unit: 'HUR', unitPriceCents: 9000, vatRate: 0, discountBp: 0, discountReason: null, periodFrom: null, periodTo: null })
+    expect(lineFromForm({ ...ok, discount: '5', discountReason: 'Kulanz' }, 1, true)).toMatchObject({ discountBp: 500, discountReason: 'Kulanz' })
+    expect(lineFromForm({ ...ok, discountReason: 'Kulanz' }, 1, true)).toMatchObject({ discountBp: 0, discountReason: null })
     expect(lineFromForm({ ...ok, periodFrom: '2026-12-01', periodTo: '2027-11-30' }, 1, true)).toMatchObject({ periodFrom: '2026-12-01', periodTo: '2027-11-30' })
     expect(lineFromForm({ ...ok, periodFrom: '2026-12-01', periodTo: '' }, 2, true)).toContain('Position 2: Bitte Beginn und Ende')
     expect(lineFromForm({ ...ok, periodFrom: '2026-12-02', periodTo: '2026-12-01' }, 1, true)).toContain('endet vor seinem Beginn')
@@ -235,7 +237,14 @@ describe('texts', () => {
 
   it('turns a time entry into a position', () => {
     expect(entryLine({ workDate: '2026-11-26', description: 'Server eingerichtet\nmit Backup', quantityMilli: 2500, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 }))
-      .toEqual({ name: 'Server eingerichtet', description: 'Leistung am 26.11.2026\nmit Backup', quantityMilli: 2500, unit: 'HUR', unitPriceCents: 9000, vatRate: 0, discountBp: 0 })
+      .toEqual({ name: 'Server eingerichtet', description: 'Leistung am 26.11.2026\nmit Backup', quantityMilli: 2500, unit: 'HUR', unitPriceCents: 9000, vatRate: 0, discountBp: 0, discountReason: null })
+    // With an article: its name is the position, the whole text goes below the date.
+    expect(entryLine({ workDate: '2026-11-26', articleName: 'IT-Support', description: 'Drucker eingerichtet\nWLAN geprüft', quantityMilli: 1000, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 }))
+      .toMatchObject({ name: 'IT-Support', description: 'Leistung am 26.11.2026\nDrucker eingerichtet\nWLAN geprüft' })
+    expect(entryLine({ workDate: '2026-11-26', articleName: 'IT-Support', description: '', quantityMilli: 1000, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 }))
+      .toMatchObject({ name: 'IT-Support', description: 'Leistung am 26.11.2026' })
+    expect(entryLine({ workDate: '2026-11-26', description: 'Arbeit', discountBp: 1000, quantityMilli: 1000, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 })).toMatchObject({ discountBp: 1000, discountReason: null })
+    expect(entryLine({ workDate: '2026-11-26', description: 'Arbeit', discountBp: 1000, discountReason: 'Treuerabatt', quantityMilli: 1000, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 })).toMatchObject({ discountReason: 'Treuerabatt' })
     expect(entryLine({ workDate: '2026-11-26', description: 'Set up server', quantityMilli: 1000, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 }, 'en').description).toBe('Service on 26 Nov 2026')
   })
 })
@@ -274,6 +283,8 @@ describe('forms', () => {
   it('requires the mandatory invoice details of the company', () => {
     const body = { name: 'Steuten IT Solutions', street: 'Weg 1', postcode: '48143', city: 'Münster', vatId: 'DE463748776', iban: 'DE89 3704 0044 0532 0130 00', paymentDays: 14, smallBusiness: true }
     expect(settingsFromBody(body)).toMatchObject({ iban: 'DE89370400440532013000', smallBusiness: true })
+    expect(settingsFromBody({ ...body, ownerName: '  Christian Steuten ' })).toMatchObject({ ownerName: 'Christian Steuten' })
+    expect(settingsFromBody({ ...body, ownerName: '' })).toMatchObject({ ownerName: null })
     expect(settingsFromBody({ ...body, vatId: '' })).toContain('§ 14 Abs. 4 UStG')
     expect(settingsFromBody({ ...body, iban: 'DE00' })).toBe('Die IBAN ist ungültig.')
     expect(settingsFromBody({ ...body, mailFrom: 'Steuten IT <rechnung@example.org>' })).toMatchObject({ mailFrom: 'Steuten IT <rechnung@example.org>' })
@@ -315,8 +326,28 @@ describe('forms', () => {
     expect(incomingFromBody({ kind: 'credit', number: 'G-1', issueDate: '2026-11-01', net: '10', tax: '0', category: 'hosting' }, [])).toMatchObject({ kind: 'credit', relatedId: null })
     expect(incomingFromBody({ number: 'RE-1', issueDate: '2026-11-01', net: '100', category: 'x' }, [])).toBe('Bitte eine Kategorie wählen.')
     const time = { workDate: '2026-11-26', customerId: '3', description: 'Arbeit', quantity: '1,5', unit: 'HUR', price: '90', vatRate: 0 }
-    expect(timeFromBody(time, { customers: [3], projects: [], orders: [] }, true)).toMatchObject({ quantityMilli: 1500, unitPriceCents: 9000 })
-    expect(timeFromBody(time, { customers: [], projects: [], orders: [] }, true)).toBe('Bitte einen Kunden wählen.')
+    expect(timeFromBody(time, { customers: [3], projects: [], orders: [], articles: [5] }, true)).toMatchObject({ quantityMilli: 1500, unitPriceCents: 9000 })
+    expect(timeFromBody(time, { customers: [], projects: [], orders: [], articles: [] }, true)).toBe('Bitte einen Kunden wählen.')
+    // Hours from start and end: rounded up to started quarter hours, the typed quantity is ignored.
+    const known = { customers: [3], projects: [], orders: [], articles: [5] }
+    expect(timeFromBody({ ...time, quantity: '', startTime: '9:00', endTime: '11:10' }, known, true)).toMatchObject({ startTime: '09:00', endTime: '11:10', quantityMilli: 2250 })
+    expect(timeFromBody({ ...time, quantity: '7', startTime: '09:00', endTime: '09:15' }, known, true)).toMatchObject({ quantityMilli: 250 })
+    expect(timeFromBody({ ...time, startTime: '09:00', endTime: '' }, known, true)).toBe('Bitte Beginn und Ende angeben.')
+    expect(timeFromBody({ ...time, quantity: '' }, known, true)).toBe('Bitte Beginn und Ende angeben.')
+    expect(timeFromBody({ ...time, startTime: '09:00', endTime: '09:00' }, known, true)).toBe('Beginn und Ende sind gleich: bitte die Uhrzeiten prüfen.')
+    // With an article the text may stay empty: the article names the position.
+    expect(timeFromBody({ ...time, articleId: '5', description: '' }, known, true)).toMatchObject({ articleId: 5, description: '' })
+    expect(timeFromBody({ ...time, articleId: '6' }, known, true)).toBe('Unbekannter Artikel.')
+    expect(timeFromBody({ ...time, description: '' }, known, true)).toBe('Bitte beschreiben, was du gemacht hast, oder einen Artikel wählen.')
+    // Discount in percent, carried to the invoice position.
+    expect(timeFromBody({ ...time, discount: '12,5' }, known, true)).toMatchObject({ discountBp: 1250 })
+    expect(timeFromBody(time, known, true)).toMatchObject({ discountBp: 0 })
+    // The reason goes along with a discount and is dropped without one.
+    expect(timeFromBody({ ...time, discount: '10', discountReason: '  Treuerabatt ' }, known, true)).toMatchObject({ discountReason: 'Treuerabatt' })
+    expect(timeFromBody({ ...time, discount: '', discountReason: 'Treuerabatt' }, known, true)).toMatchObject({ discountReason: null })
+    expect(timeFromBody({ ...time, discount: '120' }, known, true)).toBe('Der Rabatt muss ein Prozentsatz zwischen 0 und 100 sein, z. B. 10 oder 12,5.')
+    // Flat services keep their quantity; times are not stored for them.
+    expect(timeFromBody({ ...time, unit: 'C62', startTime: '09:00', endTime: '10:00' }, known, true)).toMatchObject({ startTime: null, endTime: null, quantityMilli: 1500 })
   })
 })
 

@@ -7,6 +7,7 @@ import { erpOverview, type ErpReader, searchRecords } from '../erp/overview'
 import { SalesRepository } from '../erp/sales'
 import { SubscriptionRepository } from '../erp/subscriptions'
 import { TimeRepository } from '../erp/timeEntries'
+import { addressDiffers, checkSummary, needsVatIdCheck, VatIdCheckRepository } from '../erp/vatIdCheck'
 import { dateSchema, inRange, matchesText, page, PAGING, withEuro } from './shape'
 import { objectSchema, type ToolDef, ToolInputError } from './tools'
 
@@ -160,7 +161,8 @@ export const getSalesDocument: SalesTool = {
 export const listSubscriptions: SalesTool = {
   name: 'list_subscriptions',
   title: 'Wiederkehrende Rechnungen auflisten',
-  description: 'Wiederkehrende Rechnungen (Abos, Wartungsverträge) mit Rhythmus, nächstem Termin, Ende und Positionen. Standardmäßig nur aktive.',
+  description: 'Wiederkehrende Rechnungen (Abos, Wartungsverträge) mit Rhythmus, nächstem Termin, Ende und Positionen. free = true heißt „kostenlos und unbefristet“: '
+    + 'die Leistung läuft ohne Ende weiter, es werden keine Rechnungen erzeugt. Standardmäßig nur aktive.',
   area: 'sales',
   inputSchema: objectSchema({
     includeInactive: { type: 'boolean', description: 'Auch beendete oder pausierte anzeigen.' },
@@ -207,16 +209,17 @@ export const listCustomers: SalesTool = {
 export const getCustomer: SalesTool = {
   name: 'get_customer',
   title: 'Kunde anzeigen',
-  description: 'Ein Kunde mit Kennzahlen, seinen Rechnungen, Angeboten/Aufträgen und wiederkehrenden Rechnungen.',
+  description: 'Ein Kunde mit Kennzahlen, seinen Rechnungen, Angeboten/Aufträgen, wiederkehrenden Rechnungen und den Prüfungen seiner EU-USt-IdNr. beim BZSt '
+    + '(vatChecks, neueste zuerst; vatCheckable: ob seine USt-IdNr. geprüft werden kann). Prüfen selbst geht im Cockpit oder beim Fertigstellen einer Rechnung.',
   area: 'sales',
   inputSchema: objectSchema({ id: { type: 'integer', description: 'ID des Kunden.' } }, ['id']),
   run: async (args, { services }) => {
     const id = args.id('id')
     const customer = await services.master.customer(id)
     if (customer === null) throw new ToolInputError('Diesen Kunden gibt es nicht.')
-    const [invoices, documents, subscriptions, projects] = await Promise.all([
+    const [invoices, documents, subscriptions, projects, vatChecks] = await Promise.all([
       new InvoiceRepository(services.pool).list(services.today()), new SalesRepository(services.pool).list(),
-      new SubscriptionRepository(services.pool).list(), services.master.projects(),
+      new SubscriptionRepository(services.pool).list(), services.master.projects(), new VatIdCheckRepository(services.pool).forCustomer(id),
     ])
     const own = invoices.filter(i => i.customerId === id)
     const project = projectNames(projects)
@@ -226,7 +229,9 @@ export const getCustomer: SalesTool = {
       figures: customerFigures(own),
       invoices: own.map(i => ({ id: i.id, number: i.number, state: i.state, issueDate: i.issueDate, dueDate: i.dueDate, grossCents: i.grossCents, openCents: openAmount(i) })),
       salesDocuments: documents.filter(d => d.customerId === id).map(d => ({ id: d.id, kind: d.kind, number: d.number, status: d.status, issueDate: d.issueDate, grossCents: d.grossCents })),
-      subscriptions: subscriptions.filter(s => s.customerId === id).map(s => ({ id: s.id, name: s.name, active: s.active, intervalMonths: s.intervalMonths, nextDate: s.nextDate })),
+      subscriptions: subscriptions.filter(s => s.customerId === id).map(s => ({ id: s.id, name: s.name, active: s.active, free: s.free, intervalMonths: s.intervalMonths, nextDate: s.nextDate })),
+      vatChecks: vatChecks.map(c => ({ ...c, summary: checkSummary(c), addressDiffers: addressDiffers(c) })),
+      vatCheckable: needsVatIdCheck(customer),
     })
   },
 }
@@ -295,7 +300,7 @@ export const listTimeEntries: SalesTool = {
     const query = args.string('query')
     const [entries, projects] = await Promise.all([new TimeRepository(services.pool).list(from), services.master.projects()])
     const found = entries.filter(t => inRange(t.workDate, from, to) && (customerId === null || t.customerId === customerId)
-      && (projectId === null || t.projectId === projectId) && (billed === null || (t.invoiceId !== null) === billed) && matchesText([t.description, t.customerName], query))
+      && (projectId === null || t.projectId === projectId) && (billed === null || (t.invoiceId !== null) === billed) && matchesText([t.articleName, t.description, t.customerName], query))
     const project = projectNames(projects)
     const net = (t: { quantityMilli: number, unitPriceCents: number }) => lineNet(t)
     const { items, ...paging } = page(found, args)

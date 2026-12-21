@@ -1,5 +1,5 @@
 import type { Pool } from 'mysql2/promise'
-import { addMonths, type Line, period } from '#shared/lib/erp'
+import { addMonths, discountReasonOf, type Line, period } from '#shared/lib/erp'
 import { type ContractState, contractState, pickContract, renews } from '#shared/lib/maintenance'
 import type { Subscription } from '#shared/types/erp'
 import type { SubscriptionInput } from './forms'
@@ -16,11 +16,11 @@ import { exec, LINE_COLUMNS, one, rows, type Sql, transaction } from './sql'
 const MAX_CATCH_UP = 12
 
 const COLUMNS = `s.id, s.customer_id AS customerId, c.name AS customerName, s.project_id AS projectId, s.name, s.interval_months AS intervalMonths,
-  s.next_date AS nextDate, s.end_date AS endDate, s.note, s.active, s.maintenance, s.renews`
+  s.next_date AS nextDate, s.end_date AS endDate, s.note, s.active, s.maintenance, s.renews, s.free`
 
 /** TINYINT comes back as 0/1; the API answers true/false. */
-function flags<T extends { active: unknown, maintenance: unknown, renews: unknown }>(s: T): T & { active: boolean, maintenance: boolean, renews: boolean } {
-  return { ...s, active: Boolean(s.active), maintenance: Boolean(s.maintenance), renews: Boolean(s.renews) }
+function flags<T extends { active: unknown, maintenance: unknown, renews: unknown, free: unknown }>(s: T): T & { active: boolean, maintenance: boolean, renews: boolean, free: boolean } {
+  return { ...s, active: Boolean(s.active), maintenance: Boolean(s.maintenance), renews: Boolean(s.renews), free: Boolean(s.free) }
 }
 
 export class SubscriptionRepository {
@@ -43,19 +43,20 @@ export class SubscriptionRepository {
   async save(id: number | null, s: SubscriptionInput, lines: Line[], now: string): Promise<number> {
     return transaction(this.pool, async (db) => {
       let target = id
-      const values = [s.customerId, s.projectId, s.name, s.intervalMonths, s.nextDate, s.endDate, s.note, s.active ? 1 : 0, s.maintenance ? 1 : 0, s.renews ? 1 : 0, now]
+      const values = [s.customerId, s.projectId, s.name, s.intervalMonths, s.nextDate, s.endDate, s.note, s.active ? 1 : 0, s.maintenance ? 1 : 0, s.renews ? 1 : 0, s.free ? 1 : 0, now]
       if (target === null) {
-        target = (await exec(db, `INSERT INTO subscriptions (customer_id, project_id, name, interval_months, next_date, end_date, note, active, maintenance, renews, updated_at, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [...values, now])).insertId
+        target = (await exec(db, `INSERT INTO subscriptions (customer_id, project_id, name, interval_months, next_date, end_date, note, active, maintenance, renews, free, updated_at, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [...values, now])).insertId
       }
       else {
-        await exec(db, `UPDATE subscriptions SET customer_id = ?, project_id = ?, name = ?, interval_months = ?, next_date = ?, end_date = ?, note = ?, active = ?, maintenance = ?, renews = ?, updated_at = ?
+        await exec(db, `UPDATE subscriptions SET customer_id = ?, project_id = ?, name = ?, interval_months = ?, next_date = ?, end_date = ?, note = ?, active = ?, maintenance = ?, renews = ?, free = ?, updated_at = ?
           WHERE id = ?`, [...values, target])
         await exec(db, 'DELETE FROM subscription_lines WHERE subscription_id = ?', [target])
       }
       for (const [i, l] of lines.entries()) {
-        await exec(db, `INSERT INTO subscription_lines (subscription_id, position, name, description, quantity_milli, unit, unit_price_cents, vat_rate, discount_bp)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [target, i + 1, l.name, l.description, l.quantityMilli, l.unit, l.unitPriceCents, l.vatRate, l.discountBp])
+        await exec(db, `INSERT INTO subscription_lines (subscription_id, position, name, description, quantity_milli, unit, unit_price_cents, vat_rate, discount_bp, discount_reason)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [target, i + 1, l.name, l.description, l.quantityMilli, l.unit, l.unitPriceCents, l.vatRate, l.discountBp,
+          discountReasonOf(l.discountReason, l.discountBp)])
       }
       return target
     })
@@ -124,7 +125,7 @@ export class SubscriptionRepository {
   async runDue(invoices: InvoiceRepository, today: string, now: string): Promise<number> {
     let created = 0
     for (let round = 0; round < MAX_CATCH_UP; round++) {
-      const due = await rows<{ id: number }>(this.pool, `SELECT id FROM subscriptions WHERE active = 1 AND renews = 1 AND next_date <= ?
+      const due = await rows<{ id: number }>(this.pool, `SELECT id FROM subscriptions WHERE active = 1 AND renews = 1 AND free = 0 AND next_date <= ?
         AND (end_date IS NULL OR next_date <= end_date)`, [today])
       if (due.length === 0) break
       for (const { id } of due) {

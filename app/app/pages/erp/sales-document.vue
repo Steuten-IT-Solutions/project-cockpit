@@ -194,7 +194,7 @@ const { open: openFile, openTab, busy: fileBusy } = useOpenFile()
                 {{ l.description }}
               </p>
               <p class="text-xs text-muted">
-                {{ quantity(l.quantityMilli) }} {{ UNITS[l.unit] }} × {{ euro(l.unitPriceCents) }}<span v-if="l.discountBp > 0"> · {{ percentText(l.discountBp) }} % Rabatt</span>
+                {{ quantity(l.quantityMilli) }} {{ UNITS[l.unit] }} × {{ euro(l.unitPriceCents) }}<span v-if="l.discountBp > 0"> · {{ percentText(l.discountBp) }} % Rabatt<template v-if="l.discountReason"> ({{ l.discountReason }})</template></span>
               </p>
             </li>
           </ul>

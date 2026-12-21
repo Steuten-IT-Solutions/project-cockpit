@@ -231,7 +231,7 @@ async function sendReminder() {
 
 const EVENTS: Record<string, string> = {
   'created': 'Angelegt', 'finalized': 'Festgeschrieben', 'sent': 'Gesendet an', 'payment': 'Zahlung', 'payment-deleted': 'Zahlung gelöscht',
-  'reminded': 'Gemahnt', 'cancelled': 'Storniert', 'corrected': 'Rechnungskorrektur',
+  'reminded': 'Gemahnt', 'cancelled': 'Storniert', 'corrected': 'Rechnungskorrektur', 'vat-check': 'USt-IdNr. beim BZSt geprüft',
 }
 const state = computed(() => INVOICE_STATES[invoice.value?.state ?? 'draft']!)
 // Files open in a new tab, or as a download in the installed app (see useOpenFile).
@@ -414,7 +414,7 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
                   {{ l.description }}
                 </p>
                 <p class="text-xs text-muted">
-                  {{ quantity(l.quantityMilli) }} {{ UNITS[l.unit] }} × {{ euro(l.unitPriceCents) }}<span v-if="!data.smallBusiness"> · {{ l.vatRate }} %</span><span v-if="l.discountBp > 0"> · {{ percentText(l.discountBp) }} % Rabatt</span>
+                  {{ quantity(l.quantityMilli) }} {{ UNITS[l.unit] }} × {{ euro(l.unitPriceCents) }}<span v-if="!data.smallBusiness"> · {{ l.vatRate }} %</span><span v-if="l.discountBp > 0"> · {{ percentText(l.discountBp) }} % Rabatt<template v-if="l.discountReason"> ({{ l.discountReason }})</template></span>
                 </p>
               </div>
             </li>

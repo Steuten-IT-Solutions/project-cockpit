@@ -21,7 +21,8 @@
 #   bin/server-setup.sh mail-m365 <MX host of Microsoft 365>|off
 #                                MAIL_DOMAIN's mailboxes live in Microsoft 365: this server keeps
 #                                receiving (stragglers, the further domains, local mail) but
-#                                relays all of it to Microsoft; "off" delivers locally again
+#                                relays all of it to Microsoft and stops Dovecot (IMAP 993) and
+#                                the login ports 465/587; "off" delivers locally again
 #
 # The new cockpit in Nuxt (app/), see app/README.md, "Cutover":
 #   bin/server-setup.sh node     Node.js, /etc/cockpit/app.env from config.php, systemd units;
@@ -46,6 +47,11 @@
 #                                with a new webhook secret if missing
 #   bin/server-setup.sh ocr      text recognition for incoming invoices without e-invoice data:
 #                                poppler-utils (text of PDFs) and Tesseract with German
+#   bin/server-setup.sh eric <ERiC archive>
+#                                ERiC, the ELSTER library of the tax administration, for sending the
+#                                VAT return from the ERP: unpacks the Linux x86-64 part of the
+#                                downloaded ERiC-*.jar (or a .zip/.tar.gz of it) to /opt/eric; not
+#                                in the repository because its licence forbids passing it on
 #   bin/server-setup.sh harden   extra hardening: Apache shows no version and no folder listings,
 #                                fail2ban also guards the mail archive's password prompt and bans
 #                                repeat offenders for a week, needrestart restarts services after
@@ -413,7 +419,8 @@ EOF
     cat > /etc/letsencrypt/renewal-hooks/deploy/cockpit-mail.sh <<'EOF'
 #!/bin/sh
 # Postfix and Dovecot read their certificate at start; pick up a renewed one.
-systemctl reload postfix dovecot
+# try-reload-or-restart leaves a stopped Dovecot (Microsoft 365 mode) alone.
+systemctl try-reload-or-restart postfix dovecot
 EOF
     chmod 755 /etc/letsencrypt/renewal-hooks/deploy/cockpit-mail.sh
 
@@ -462,10 +469,14 @@ EOF
     newaliases
 
     # Postfix. With Microsoft 365 (mail_m365) MAIL_DOMAIN is relayed instead of delivered here.
-    local mailbox_domains="$MAIL_DOMAIN" relay=""
+    # Then nobody logs in here any more either: no IMAP (Dovecot stops) and no submission
+    # ports 465/587 (their login is checked by Dovecot). The cockpit sends through sendmail or
+    # Microsoft Graph and needs neither.
+    local mailbox_domains="$MAIL_DOMAIN" relay="" local_boxes=1
     if [ -s "$M365_FILE" ]; then
         mailbox_domains=""
         relay="$MAIL_DOMAIN"
+        local_boxes=""
     fi
     postconf -e \
         "myhostname = $MAIL_HOST" \
@@ -505,17 +516,21 @@ EOF
         'authorized_submit_users = root, cockpit'
     postconf -X smtpd_tls_cert_file smtpd_tls_key_file
     local port
-    for port in submission submissions; do
-        postconf -M "$port/inet=$port inet n - y - - smtpd"
-        postconf -P \
-            "$port/inet/syslog_name=postfix/$port" \
-            "$port/inet/smtpd_sasl_auth_enable=yes" \
-            "$port/inet/smtpd_client_restrictions=permit_sasl_authenticated,reject" \
-            "$port/inet/smtpd_sender_restrictions=reject_sender_login_mismatch" \
-            "$port/inet/smtpd_relay_restrictions=permit_sasl_authenticated,reject" \
-            "$port/inet/milter_macro_daemon_name=ORIGINATING"
-    done
-    postconf -P 'submission/inet/smtpd_tls_security_level=encrypt' 'submissions/inet/smtpd_tls_wrappermode=yes'
+    if [ -n "$local_boxes" ]; then
+        for port in submission submissions; do
+            postconf -M "$port/inet=$port inet n - y - - smtpd"
+            postconf -P \
+                "$port/inet/syslog_name=postfix/$port" \
+                "$port/inet/smtpd_sasl_auth_enable=yes" \
+                "$port/inet/smtpd_client_restrictions=permit_sasl_authenticated,reject" \
+                "$port/inet/smtpd_sender_restrictions=reject_sender_login_mismatch" \
+                "$port/inet/smtpd_relay_restrictions=permit_sasl_authenticated,reject" \
+                "$port/inet/milter_macro_daemon_name=ORIGINATING"
+        done
+        postconf -P 'submission/inet/smtpd_tls_security_level=encrypt' 'submissions/inet/smtpd_tls_wrappermode=yes'
+    else
+        postconf -MX submission/inet submissions/inet
+    fi
     postfix_transport
     # The archive step changes smtpd_recipient_restrictions above; keep its settings.
     [ ! -f /etc/piler/piler.conf ] || postfix_archive
@@ -641,27 +656,42 @@ EOF
     fi
     rspamd_settings
 
-    # Firewall and fail2ban for the mail ports.
+    # Firewall and fail2ban for the mail ports. Port 25 always stays open: the further domains
+    # and Microsoft's journal reports arrive there.
+    local login_jails=true
     ufw allow 25/tcp
-    ufw allow 465/tcp
-    ufw allow 587/tcp
-    ufw allow 993/tcp
-    cat > /etc/fail2ban/jail.d/cockpit-mail.local <<'EOF'
+    for port in 465 587 993; do
+        if [ -n "$local_boxes" ]; then
+            ufw allow "$port/tcp"
+        else
+            ufw delete allow "$port/tcp" > /dev/null 2>&1 || true
+        fi
+    done
+    [ -n "$local_boxes" ] || login_jails=false
+    cat > /etc/fail2ban/jail.d/cockpit-mail.local <<EOF
 [postfix]
 enabled = true
 backend = systemd
 
 [postfix-sasl]
-enabled = true
+enabled = $login_jails
 backend = systemd
 
 [dovecot]
-enabled = true
+enabled = $login_jails
 backend = systemd
 EOF
 
-    systemctl enable --now redis-server rspamd postfix dovecot
-    systemctl restart redis-server rspamd dovecot postfix
+    systemctl enable --now redis-server rspamd postfix
+    if [ -n "$local_boxes" ]; then
+        systemctl enable --now dovecot
+        systemctl restart redis-server rspamd dovecot postfix
+    else
+        # Stopped and disabled, not removed: the configuration and /var/vmail stay for
+        # "mail-m365 off". The old mail is in the archive (piler) and in Microsoft 365.
+        systemctl disable --now dovecot
+        systemctl restart redis-server rspamd postfix
+    fi
     systemctl restart fail2ban
 
     local dkim
@@ -698,6 +728,8 @@ EOF
 
 Microsoft 365 mode: mail for $MAIL_DOMAIN (and the further domains) is relayed to
 $(cat "$M365_FILE"); nothing is delivered into the mailboxes here any more.
+Dovecot is stopped, ports 465, 587 and 993 are closed. Ignore step 1 above.
+The old mailboxes stay read-only in /var/vmail (and in the backup).
 EOF
     fi
 }
@@ -710,8 +742,9 @@ EOF
 # instead of being delivered into Dovecot. Only known addresses are accepted
 # (relay_recipient_maps = the mailboxes, plus the forwardings), so the server is no open relay.
 # Sending is unchanged: DKIM signature s2026 and the SPF entry of this server stay valid.
-# Dovecot keeps running, so that Microsoft's IMAP migration can still read the old mailboxes.
-# "off" removes the file and delivers locally again (rollback).
+# Dovecot stops and the login ports close (the IMAP migration to Microsoft is finished); the
+# old mailboxes stay in /var/vmail. "off" removes the file, starts Dovecot again and delivers
+# locally again (rollback).
 mail_m365() {
     local mx="${1:-}"
     [ -n "$mx" ] || die "usage: $0 mail-m365 <MX host of Microsoft 365, e.g. contoso-com.mail.protection.outlook.com>|off"
@@ -751,6 +784,7 @@ mail_password() {
         [ "$address" = "$box@$MAIL_DOMAIN" ] && found=1
     done
     [ -n "$found" ] || die "unknown mailbox '$address'; mailboxes: $(for box in $MAILBOXES; do printf '%s@%s ' "$box" "$MAIL_DOMAIN"; done)"
+    [ ! -s "$M365_FILE" ] || die "the mailboxes are in Microsoft 365; set the password there"
     [ -f /etc/dovecot/passwd ] || die "run '$0 mail' first"
     local hash
     hash="$(doveadm pw -s ARGON2ID)"
@@ -879,6 +913,7 @@ mail_import() {
         [ "$address" = "$box@$MAIL_DOMAIN" ] && found=1
     done
     [ -n "$found" ] || die "unknown mailbox '$address'"
+    [ ! -s "$M365_FILE" ] || die "the mailboxes are in Microsoft 365; run '$0 mail-m365 off' first"
     local host="${IMPORT_HOST:-imap.ionos.de}" user="${IMPORT_USER:-$address}" password dir
     read -r -s -p "Password of $user at $host: " password
     echo
@@ -1360,6 +1395,49 @@ ocr() {
     apt-get install -y -q poppler-utils tesseract-ocr tesseract-ocr-deu
     echo "Installed: $(pdftotext -v 2>&1 | head -1), $(tesseract --version 2>&1 | head -1), languages: $(tesseract --list-langs 2>/dev/null | tail -n +2 | tr '\n' ' ')"
     echo "The cockpit uses them at once; no restart needed."
+}
+
+# ERiC (ELSTER Rich Client) for the VAT return (app/server/lib/erp/eric.ts, bin/eric-helper.py).
+# The archive comes from the developer area of elster.de; the licence forbids putting it into the
+# public repository, so it is copied to the server by hand and installed here.
+ERIC_DIR="/opt/eric"
+ERIC_LOG_DIR="/var/lib/cockpit/eric-log"
+eric_setup() {
+    local archive="$1" tmp found version
+    [ -n "$archive" ] && [ -f "$archive" ] || die "usage: cockpit-setup eric <path to ERiC-…jar, .zip or .tar.gz>"
+    command -v python3 > /dev/null || { apt-get update -q && apt-get install -y -q python3; }
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' RETURN
+    case "$archive" in
+        *.tar.gz|*.tgz) tar -xzf "$archive" -C "$tmp" ;;
+        # A .jar is a zip file. Only the Linux x86-64 part is unpacked (the whole jar is > 500 MB).
+        *) python3 -I -c 'import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+z.extractall(sys.argv[2], [n for n in z.namelist() if "/Linux-x86_64/" in n and ".." not in n])' "$archive" "$tmp" ;;
+    esac
+    found="$(find "$tmp" -path '*/Linux-x86_64/lib/libericapi.so' | head -1)"
+    [ -n "$found" ] || die "no Linux-x86_64/lib/libericapi.so in $archive"
+    found="$(dirname "$(dirname "$found")")"
+    version="$(grep -o 'ERiC-[0-9][0-9.]*' <<< "$found" | head -1)"
+    [ -n "$version" ] || version="ERiC-$(date +%Y%m%d)"
+    install -d -m 755 "$ERIC_DIR/$version"
+    rm -rf "${ERIC_DIR:?}/$version/lib"
+    cp -R "$found/lib" "$ERIC_DIR/$version/"
+    chown -R root:root "$ERIC_DIR/$version"
+    chmod -R u=rwX,go=rX "$ERIC_DIR/$version"
+    ln -sfn "$ERIC_DIR/$version" "$ERIC_DIR/current"
+    # ERiC writes a log of every run (it can contain parts of the sent data); bin/eric-helper.py
+    # deletes runs older than 90 days. Only the cockpit user can read them.
+    install -d -o "$USER_NAME" -g "$USER_NAME" -m 700 /var/lib/cockpit "$ERIC_LOG_DIR"
+    [ -f "$APP/bin/eric-helper.py" ] || die "$APP/bin/eric-helper.py is missing; deploy the cockpit first"
+    runuser -u "$USER_NAME" -- python3 -I "$APP/bin/eric-helper.py" <<< '{"action":"version"}' \
+        | python3 -I -c 'import json, re, sys
+answer = json.load(sys.stdin)
+if answer["rc"] != 0:
+    sys.exit("ERiC does not start: %s" % answer["text"])
+api = re.search(r"<Name>libericapi.so</Name>\s*<Produktversion>([^<]+)</Produktversion>", answer["result"])
+print("ERiC works, version", api.group(1).replace(", ", ".") if api else "unknown")'
+    echo "Installed $version to $ERIC_DIR/current; older versions in $ERIC_DIR can be deleted by hand."
 }
 
 node_setup() {
@@ -2163,7 +2241,8 @@ case "${1:-}" in
     alerts) alerts_setup "${2:-}" ;;
     releases) releases_setup "${2:-}" ;;
     ocr) ocr ;;
+    eric) eric_setup "${2:-}" ;;
     website) website ;;
     harden) harden ;;
-    *) die "usage: $0 base|certs|mail|mail-password <address>|mail-import <address>|mail-m365 <MX host>|off|backup <storage box>|archive|node|rehearsal|rehearsal-stop|cutover|rollback|intern|alerts [address]|releases [owner/repo]|ocr|website|harden" ;;
+    *) die "usage: $0 base|certs|mail|mail-password <address>|mail-import <address>|mail-m365 <MX host>|off|backup <storage box>|archive|node|rehearsal|rehearsal-stop|cutover|rollback|intern|alerts [address]|releases [owner/repo]|ocr|eric <archive>|website|harden" ;;
 esac

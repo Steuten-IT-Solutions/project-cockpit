@@ -50,5 +50,10 @@
   "allowScripts": {
     "esbuild": true,
     "vue-demi": false
+  },
+  "overrides": {
+    "@mapbox/node-pre-gyp": {
+      "tar": "^8.0.2"
+    }
   }
 }

@@ -8,7 +8,7 @@ import { type Language, languageOf } from '#shared/lib/language'
 
 // Own company data (one row), customers and the catalog of products and services.
 
-const SETTINGS_COLUMNS = `name, contact_name AS contactName, street, postcode, city, country, email, phone, website,
+const SETTINGS_COLUMNS = `name, owner_name AS ownerName, contact_name AS contactName, street, postcode, city, country, email, phone, website,
   tax_number AS taxNumber, vat_id AS vatId, iban, bic, bank_name AS bankName, small_business AS smallBusiness,
   payment_days AS paymentDays, exemption_reason AS exemptionReason, mail_from AS mailFrom,
   mail_from_invoice AS mailFromInvoice, mail_from_cancellation AS mailFromCancellation, mail_from_reminder AS mailFromReminder,
@@ -41,18 +41,18 @@ export class MasterData {
   }
 
   async saveSettings(s: SettingsInput, now: string): Promise<void> {
-    const values = [s.name, s.contactName, s.street, s.postcode, s.city, s.country, s.email, s.phone, s.website, s.taxNumber, s.vatId,
+    const values = [s.name, s.ownerName, s.contactName, s.street, s.postcode, s.city, s.country, s.email, s.phone, s.website, s.taxNumber, s.vatId,
       s.iban, s.bic, s.bankName, s.smallBusiness ? 1 : 0, s.paymentDays, s.exemptionReason, s.mailFrom,
       s.mailFromInvoice, s.mailFromCancellation, s.mailFromReminder, s.mailFromQuote, s.mailFromOrder, s.mailText,
       s.mailTextInvoice, s.mailTextCancellation, s.mailTextQuote, s.mailTextOrder,
       s.mailTextEn, s.mailTextInvoiceEn, s.mailTextCancellationEn, s.mailTextQuoteEn, s.mailTextOrderEn, s.exemptionReasonEn, now]
-    await exec(this.db, `INSERT INTO company_settings (id, name, contact_name, street, postcode, city, country, email, phone, website,
+    await exec(this.db, `INSERT INTO company_settings (id, name, owner_name, contact_name, street, postcode, city, country, email, phone, website,
       tax_number, vat_id, iban, bic, bank_name, small_business, payment_days, exemption_reason, mail_from,
       mail_from_invoice, mail_from_cancellation, mail_from_reminder, mail_from_quote, mail_from_order, mail_text,
       mail_text_invoice, mail_text_cancellation, mail_text_quote, mail_text_order,
       mail_text_en, mail_text_invoice_en, mail_text_cancellation_en, mail_text_quote_en, mail_text_order_en, exemption_reason_en, updated_at)
       VALUES (1, ${values.map(() => '?').join(', ')})
-      ON DUPLICATE KEY UPDATE name = VALUES(name), contact_name = VALUES(contact_name), street = VALUES(street),
+      ON DUPLICATE KEY UPDATE name = VALUES(name), owner_name = VALUES(owner_name), contact_name = VALUES(contact_name), street = VALUES(street),
       postcode = VALUES(postcode), city = VALUES(city), country = VALUES(country), email = VALUES(email), phone = VALUES(phone),
       website = VALUES(website), tax_number = VALUES(tax_number), vat_id = VALUES(vat_id), iban = VALUES(iban), bic = VALUES(bic),
       bank_name = VALUES(bank_name), small_business = VALUES(small_business), payment_days = VALUES(payment_days),
@@ -81,7 +81,7 @@ export class MasterData {
   static seller(s: CompanySettings): PartyDocument & { iban: string, bic: string | null, bankName: string | null } {
     return {
       name: s.name, street: s.street, postcode: s.postcode, city: s.city, country: s.country, taxNumber: s.taxNumber, vatId: s.vatId,
-      email: s.email, phone: s.phone, contactName: s.contactName, iban: s.iban, bic: s.bic, bankName: s.bankName,
+      email: s.email, phone: s.phone, contactName: s.contactName, ownerName: s.ownerName, iban: s.iban, bic: s.bic, bankName: s.bankName,
     }
   }
 

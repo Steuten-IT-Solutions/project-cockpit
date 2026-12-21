@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { day, euro, lineNet, priceText, quantity, today, UNITS } from '#shared/lib/erp'
+import { day, euro, lineNet, parsePercent, percentText, priceText, quantity, today, UNITS } from '#shared/lib/erp'
 import { effectivePrice, PRICE_HINTS, priceFor } from '#shared/lib/prices'
 import type { CatalogItem, Choice, TimeEntry } from '#shared/types/erp'
+import { clockDuration, hoursFromClock, prefillFromQuery } from '#shared/lib/workTime'
 
 // Time and services to bill later. Tick the open entries of one customer and turn them
 // into a draft invoice.
@@ -19,15 +20,31 @@ const { data, refresh } = await useFetch<Page>('/api/erp/time')
 const { busy, run } = useAction()
 
 const NONE = 'none'
-const empty = () => ({ workDate: data.value?.today ?? '', customerId: '', projectId: NONE, orderId: NONE, description: '', quantity: '1', unit: 'HUR', price: '', vatRate: data.value?.smallBusiness === false ? 19 : 0 })
+const empty = () => ({ workDate: data.value?.today ?? '', customerId: '', projectId: NONE, orderId: NONE, articleId: '', description: '', startTime: '', endTime: '', quantity: '1', unit: 'HUR', price: '', discount: '', discountReason: '', vatRate: data.value?.smallBusiness === false ? 19 : 0 })
 const form = reactive(empty())
-/** After saving, the next entry keeps date, customer, project and price: usually the same day's work. */
+/**
+ * After saving, the next entry keeps date, customer, project and price: usually the same day's
+ * work, with the same article. It starts when the last one ended.
+ */
 function next() {
-  Object.assign(form, { ...empty(), workDate: form.workDate, customerId: form.customerId, projectId: form.projectId, price: form.price })
+  Object.assign(form, { ...empty(), workDate: form.workDate, customerId: form.customerId, projectId: form.projectId, price: form.price, articleId: form.articleId, startTime: form.endTime })
   editId.value = null
+  legacy.value = false
 }
 const editId = ref<number | null>(null)
 const error = ref<string | null>(null)
+// Hours are entered as start and end; the server rounds the time up to started quarter hours
+// (shared/lib/workTime.ts). Entries recorded before that have no times: they keep their typed
+// hours until start and end are filled in.
+const legacy = ref(false)
+const byClock = computed(() => form.unit === 'HUR')
+// The reason field appears only with a discount; without one the server stores no reason.
+const hasDiscount = computed(() => (parsePercent(form.discount) ?? 0) > 0)
+const clock = computed(() => {
+  if (form.startTime === '' || form.endTime === '') return null
+  const result = hoursFromClock(form.startTime, form.endTime)
+  return typeof result === 'string' ? { error: result } : result
+})
 
 const customerItems = computed(() => (data.value?.customers ?? []).map(c => ({ value: String(c.id), label: c.name })))
 const projectItems = computed(() => [{ value: NONE, label: '– kein Projekt –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
@@ -44,6 +61,13 @@ const catalogItems = computed(() => (data.value?.catalog ?? []).map((c) => {
   return { value: c.id, label: `${c.name} · ${euro(price.unitPriceCents)}${PRICE_HINTS[price.source]}` }
 }))
 const pick = ref<number | undefined>(undefined)
+// The article stays with the entry: on the invoice its name is the position and the text
+// below it says what was done.
+const articleName = computed(() => data.value?.catalog.find(c => String(c.id) === form.articleId)?.name ?? null)
+function dropArticle() {
+  form.articleId = ''
+  article.value = null
+}
 // The article taken last and the price it proposed. If customer or date change afterwards
 // (e.g. the article was picked before the customer), the price follows, unless it was typed over.
 const article = ref<{ item: CatalogItem, price: string } | null>(null)
@@ -51,8 +75,7 @@ watch(pick, (id) => {
   const item = data.value?.catalog.find(c => c.id === id)
   if (item) {
     const price = priceText(priceOf(item).unitPriceCents)
-    Object.assign(form, { unit: item.unit, price, vatRate: data.value?.smallBusiness ? 0 : item.vatRate })
-    if (form.description === '') form.description = item.name
+    Object.assign(form, { articleId: String(item.id), unit: item.unit, price, vatRate: data.value?.smallBusiness ? 0 : item.vatRate })
     article.value = { item, price }
     pick.value = undefined
   }
@@ -69,7 +92,9 @@ watch(() => form.customerId, (value) => {
 })
 
 function payload() {
-  return { ...form, projectId: form.projectId === NONE ? '' : form.projectId, orderId: form.orderId === NONE ? '' : form.orderId }
+  // Hours come from start and end; only an older entry without times still sends its quantity.
+  const quantity = byClock.value && !legacy.value ? '' : form.quantity
+  return { ...form, quantity, projectId: form.projectId === NONE ? '' : form.projectId, orderId: form.orderId === NONE ? '' : form.orderId }
 }
 // An entry being edited saves itself shortly after each change; a new one has the "Erfassen" button.
 const auto = useAutoSave({
@@ -112,17 +137,26 @@ async function edit(e: TimeEntry) {
   error.value = null
   Object.assign(form, {
     workDate: e.workDate, customerId: String(e.customerId), projectId: e.projectId !== null ? String(e.projectId) : NONE,
-    orderId: e.orderId !== null ? String(e.orderId) : NONE, description: e.description, quantity: quantity(e.quantityMilli),
-    unit: e.unit, price: priceText(e.unitPriceCents), vatRate: e.vatRate,
+    orderId: e.orderId !== null ? String(e.orderId) : NONE, articleId: e.articleId !== null ? String(e.articleId) : '', description: e.description, startTime: e.startTime ?? '', endTime: e.endTime ?? '', quantity: quantity(e.quantityMilli),
+    unit: e.unit, price: priceText(e.unitPriceCents), discount: percentText(e.discountBp), discountReason: e.discountReason ?? '', vatRate: e.vatRate,
   })
   // A stored entry keeps its price; only a newly picked article proposes one.
   article.value = null
+  legacy.value = e.unit === 'HUR' && e.startTime === null
   editId.value = e.id
   auto.reset()
   document.getElementById('time-form')?.scrollIntoView({ behavior: 'smooth' })
 }
 // The global search links here with ?edit=<id>.
 useEditFromQuery(() => data.value?.entries, edit)
+// The stopwatch widget on the phone links here with
+// ?date=…&start=…&end=…: the new entry starts with these, customer and article are picked here.
+const route = useRoute()
+const prefill = prefillFromQuery(route.query)
+if (Object.keys(prefill).length > 0 && route.query.edit === undefined) {
+  Object.assign(form, prefill)
+  onMounted(() => document.getElementById('time-form')?.scrollIntoView())
+}
 
 async function remove(e: TimeEntry) {
   if (await run(`delete-${e.id}`, () => cockpitSend('DELETE', `/api/erp/time/${e.id}`)) !== null) {
@@ -178,14 +212,36 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
           </UFormField>
         </div>
         <!-- Own full-width row: article names and prices are long and must stay readable on phones. -->
-        <UFormField v-if="catalogItems.length > 0" label="Artikel übernehmen" help="Setzt Einheit, Preis und Steuersatz, beim leeren Textfeld auch die Bezeichnung.">
-          <USelect v-model="pick" :items="catalogItems" placeholder="Artikel wählen …" :ui="ARTICLE_PICKER_UI" class="w-full" />
+        <UFormField v-if="catalogItems.length > 0" label="Artikel" help="Steht als Position auf der Rechnung und setzt Einheit, Preis und Steuersatz.">
+          <USelect v-model="pick" :items="catalogItems" :placeholder="articleName ?? 'Artikel wählen …'" :ui="ARTICLE_PICKER_UI" class="w-full" />
         </UFormField>
-        <UFormField label="Was hast du gemacht?" required help="Die erste Zeile wird zur Bezeichnung der Rechnungsposition.">
+        <div v-if="articleName" class="flex flex-wrap items-center gap-2 text-sm">
+          <UBadge color="primary" variant="subtle" icon="i-lucide-package">
+            {{ articleName }}
+          </UBadge>
+          <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-x" @click="dropArticle">
+            Ohne Artikel
+          </UButton>
+        </div>
+        <UFormField label="Was hast du gemacht?" :required="!articleName" :help="articleName ? 'Steht auf der Rechnung unter dem Artikel.' : 'Die erste Zeile wird zur Bezeichnung der Rechnungsposition.'">
           <UTextarea v-model="form.description" :rows="2" :maxlength="500" autoresize class="w-full" />
         </UFormField>
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <UFormField label="Menge">
+        <div v-if="byClock" class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <UFormField label="Beginn" :required="!legacy">
+            <UInput v-model="form.startTime" type="time" class="w-full" />
+          </UFormField>
+          <UFormField label="Ende" :required="!legacy">
+            <UInput v-model="form.endTime" type="time" class="w-full" />
+          </UFormField>
+          <div class="col-span-2 self-end pb-1 text-sm" aria-live="polite">
+            <span v-if="clock === null && legacy" class="text-muted">Bisher {{ form.quantity }} Std. ohne Uhrzeiten erfasst.</span>
+            <span v-else-if="clock === null" class="text-muted">Wird auf volle Viertelstunden aufgerundet.</span>
+            <span v-else-if="'error' in clock" class="text-error">{{ clock.error }}</span>
+            <span v-else><strong>{{ quantity(clock.quantityMilli) }} Std.</strong> <span class="text-muted">(gearbeitet {{ clockDuration(clock.minutes) }} Std.)</span></span>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
+          <UFormField v-if="!byClock" label="Menge">
             <UInput v-model="form.quantity" inputmode="decimal" class="w-full" />
           </UFormField>
           <UFormField label="Einheit">
@@ -194,10 +250,16 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
           <UFormField label="Preis (€)">
             <UInput v-model="form.price" inputmode="decimal" placeholder="90,00" class="w-full" />
           </UFormField>
+          <UFormField label="Rabatt (%)">
+            <UInput v-model="form.discount" inputmode="decimal" placeholder="0" class="w-full" />
+          </UFormField>
           <UFormField v-if="!data.smallBusiness" label="USt. (%)">
             <UInput v-model.number="form.vatRate" type="number" class="w-full" />
           </UFormField>
         </div>
+        <UFormField v-if="hasDiscount" label="Grund für den Rabatt" hint="optional, steht auf der Rechnung">
+          <UInput v-model="form.discountReason" :maxlength="100" placeholder="z. B. Treuerabatt" class="w-full" />
+        </UFormField>
         <UButton v-if="editId === null" type="submit" :loading="busy === 'save'">
           Erfassen
         </UButton>
@@ -221,19 +283,25 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
           </UButton>
         </div>
       </template>
+      <p class="mb-2 text-xs text-muted">
+        Am 1. jedes Monats ab 6 Uhr wird alles bis Ende des Vormonats automatisch abgerechnet: ein Rechnungsentwurf je Kunde, den du prüfst und versendest.
+      </p>
       <p v-if="open.length === 0" class="text-sm text-muted">
         Nichts offen.
       </p>
       <ul v-else class="divide-y divide-default">
         <li v-for="e in open" :key="e.id" class="flex flex-wrap items-start gap-3 py-2">
-          <UCheckbox :model-value="selected.includes(e.id)" :aria-label="`${e.description} auswählen`" @update:model-value="toggle(e.id, $event === true)" />
+          <UCheckbox :model-value="selected.includes(e.id)" :aria-label="`${e.articleName ?? e.description} auswählen`" @update:model-value="toggle(e.id, $event === true)" />
           <div class="min-w-0 flex-1 text-sm">
             <strong>{{ day(e.workDate) }}</strong> · {{ e.customerName }}<span v-if="e.orderNumber" class="text-muted"> · {{ e.orderNumber }}</span>
+            <p v-if="e.articleName" class="font-medium">
+              {{ e.articleName }}
+            </p>
             <p class="whitespace-pre-line">
               {{ e.description }}
             </p>
             <p class="text-xs text-muted">
-              {{ quantity(e.quantityMilli) }} {{ UNITS[e.unit] }} × {{ euro(e.unitPriceCents) }} = {{ euro(lineNet(e)) }}
+              <span v-if="e.startTime && e.endTime">{{ e.startTime }}–{{ e.endTime }} Uhr · </span>{{ quantity(e.quantityMilli) }} {{ UNITS[e.unit] }} × {{ euro(e.unitPriceCents) }}<span v-if="e.discountBp > 0"> − {{ percentText(e.discountBp) }} %<template v-if="e.discountReason"> ({{ e.discountReason }})</template></span> = {{ euro(lineNet(e)) }}
             </p>
           </div>
           <div class="flex gap-2">
@@ -256,7 +324,7 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
       </template>
       <ul class="divide-y divide-default text-sm">
         <li v-for="e in billed" :key="e.id" class="flex flex-wrap justify-between gap-2 py-1">
-          <span>{{ day(e.workDate) }} · {{ e.customerName }} · {{ e.description.split('\n')[0] }}</span>
+          <span>{{ day(e.workDate) }} · {{ e.customerName }} · {{ e.articleName ?? e.description.split('\n')[0] }}</span>
           <NuxtLink :to="`/erp/invoice?id=${e.invoiceId}`" class="text-muted underline">
             {{ e.invoiceNumber ?? 'Entwurf' }}
           </NuxtLink>

@@ -7,6 +7,8 @@ import type { Salutation } from '../lib/personName'
 
 export interface CompanySettings {
   name: string
+  /** Owner's first and last name (sole proprietorship); printed on every document. */
+  ownerName: string | null
   contactName: string | null
   street: string
   postcode: string
@@ -76,6 +78,38 @@ export interface Customer {
 }
 
 /** A customer category (Kundenkategorie), e.g. "Privat" or "Verein"; the price list can have prices per category. */
+/** valid: the BZSt confirmed the id; invalid: not issued, not valid then, or wrong format; failed: no answer. */
+export type VatIdCheckOutcome = 'valid' | 'invalid' | 'failed'
+
+/** One stored confirmation query of a customer's EU VAT id at the BZSt (server/lib/erp/vatIdCheck.ts). */
+export interface VatIdCheck {
+  id: number
+  customerId: number
+  /** The invoice whose finalizing ran the check; null for a check started by hand. */
+  invoiceId: number | null
+  vatId: string
+  requesterVatId: string
+  name: string | null
+  street: string | null
+  postcode: string | null
+  city: string | null
+  outcome: VatIdCheckOutcome
+  /** The BZSt's answer code, e.g. evatr-0000; null when it could not be reached. */
+  status: string | null
+  message: string
+  /** Qualified answer per field: A matches, B differs, C not asked, D not given by the member state. */
+  resultName: string | null
+  resultStreet: string | null
+  resultPostcode: string | null
+  resultCity: string | null
+  validFrom: string | null
+  validUntil: string | null
+  /** The BZSt's id of the query and its time (UTC). */
+  queryId: string | null
+  queriedAt: string | null
+  createdAt: string
+}
+
 export interface CustomerCategory {
   id: number
   name: string
@@ -272,6 +306,8 @@ export interface Subscription {
   maintenance: boolean
   /** false: not renewed any more; no further drafts, the app shows when maintenance ends. */
   renews: boolean
+  /** Maintenance free of charge and without end: no invoices, the app shows "unbefristet". */
+  free: boolean
   lines: Line[]
 }
 
@@ -309,7 +345,17 @@ export interface TimeEntry {
   projectId: number | null
   orderId: number | null
   orderNumber: string | null
+  /** The article the entry is billed as (its name becomes the invoice position), or null. */
+  articleId: number | null
+  articleName: string | null
   description: string
+  /** Discount in hundredths of a percent (1000 = 10 %), 0 = none. */
+  discountBp: number
+  /** Why the discount is given, or null. */
+  discountReason: string | null
+  /** "HH:MM" when the hours were entered as start and end, else null. */
+  startTime: string | null
+  endTime: string | null
   quantityMilli: number
   unit: string
   unitPriceCents: number

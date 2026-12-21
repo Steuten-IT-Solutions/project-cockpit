@@ -1,6 +1,8 @@
 import type { Pool } from 'mysql2/promise'
 import { csvAmount, csvRow, day, INCOMING_CATEGORIES, percentText } from '#shared/lib/erp'
+import { ASSET_KINDS, ASSET_METHODS, ASSET_ORIGINS, DISPOSAL_KINDS } from '#shared/lib/assets'
 import { expenseCents, splitSigned } from '#shared/lib/expenses'
+import { yearDepreciation } from './assets'
 import type { InvoiceRepository } from './invoices'
 import { num, rows } from './sql'
 import { zip, type ZipEntry } from './zip'
@@ -99,6 +101,18 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
     if (file[0]) entries.push({ name: `Angebote_und_Auftraege/${s.number}.pdf`, content: file[0].content, date })
   }
 
+  // The Anlagenverzeichnis as of the end of the period: every asset that exists in that year.
+  const assetYearOf = Number(to.slice(0, 4))
+  const assets = await yearDepreciation(pool, assetYearOf)
+  entries.push({
+    name: 'anlagenverzeichnis.csv', date,
+    content: csv(['Nr.', 'Bezeichnung', 'Art', 'Herkunft', 'Eingangsrechnung', 'Angeschafft am', 'Anschaffungskosten', 'Netto', 'Abschreibung', 'Nutzungsdauer (Jahre)', 'Privatanteil',
+      `Buchwert 01.01.${assetYearOf}`, 'Zugang', 'Abschreibung im Jahr', 'Restbuchwert bei Abgang', 'Erlös/Entnahmewert', 'Private Nutzung', `Buchwert 31.12.${assetYearOf}`, 'Abgang am', 'Abgangsart'],
+    assets.assets.map(({ asset: a, year: y }) => [a.id, a.name, ASSET_KINDS[a.kind], ASSET_ORIGINS[a.origin], a.incomingInvoiceId, day(a.acquiredOn), csvAmount(a.costCents), csvAmount(a.netCents),
+      ASSET_METHODS[a.method], a.usefulLifeMonths === null ? null : String(a.usefulLifeMonths / 12).replace('.', ','), a.privateShareBp === 0 ? null : `${percentText(a.privateShareBp)} %`,
+      csvAmount(y.bookStartCents), csvAmount(y.additionCents), csvAmount(y.depreciationCents), csvAmount(y.disposalBookCents), csvAmount(y.proceedsCents), csvAmount(y.privateUseCents),
+      csvAmount(y.bookEndCents), a.disposedOn ? day(a.disposedOn) : null, a.disposalKind ? DISPOSAL_KINDS[a.disposalKind] : null])),
+  })
   const check = await invoices.verify()
   entries.unshift({
     name: 'LIESMICH.txt', date,
@@ -109,6 +123,7 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
       'Eingangsrechnungen/  Jede erhaltene Datei unverändert; verworfene (z. B. doppelt erfasste) im Unterordner verworfen/.',
       'Angebote_und_Auftraege/  Ausgestellte Angebote und Auftragsbestätigungen.',
       'ausgangsrechnungen.csv, zahlungseingaenge.csv, eingangsrechnungen.csv  Listen zum Öffnen in Excel (Semikolon, UTF-8).',
+      `anlagenverzeichnis.csv  Anlagen mit Abschreibung und Buchwerten des Jahres ${assetYearOf} (Spalte Eingangsrechnung = Nr. in eingangsrechnungen.csv).`,
       'skonto.csv  Abgezogenes Skonto je Steuersatz nach Zahlungsdatum: Minderung von Entgelt und Umsatzsteuer (§ 17 UStG) im Zeitraum der Zahlung.',
       '',
       'Unveränderbarkeit: Jede festgeschriebene Rechnung trägt eine SHA-256-Prüfsumme über die vorige Prüfsumme, ihre Nummer und die Prüfsummen von XML und PDF (Spalte Prüfsumme).',

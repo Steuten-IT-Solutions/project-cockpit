@@ -20,7 +20,7 @@ final class Samples
         $seller = new Party(
             'Muster IT', 'Musterstraße 1', '12345', 'Musterstadt', 'DE',
             taxNumber: '123/456/78901', email: 'rechnung@example.org', phone: '+49 123 456789', contactName: 'Max Muster',
-            id: '123/456/78901',
+            id: '123/456/78901', ownerName: 'Max Muster',
         );
         $buyer = new Party('Kompanie Beispiel GmbH', 'Hauptstraße 2', '54321', 'Beispielstadt', email: 'buchhaltung@example.com', contactName: 'Erika Beispiel');
         $iban = 'DE89 3704 0044 0532 0130 00';
@@ -46,7 +46,7 @@ final class Samples
                 $buyer,
                 [
                     new InvoiceLine('Kompanie-App, Kauf und Einrichtung', 1000, 'LS', 49900, 19),
-                    new InvoiceLine('Fachbuch', 2000, 'C62', 2490, 7, discountBp: 1000),
+                    new InvoiceLine('Fachbuch', 2000, 'C62', 2490, 7, discountBp: 1000, discountReason: 'Treuerabatt'),
                     new InvoiceLine('Schulung (steuerfrei)', 1000, 'HUR', 8000, 0),
                 ],
                 false, $iban, bic: 'COBADEFFXXX', exemptionReason: 'Steuerfreie Leistung (Beispieltext für den Test).',

@@ -42,6 +42,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/erp/bank', label: 'Kontoauszüge', icon: 'i-lucide-landmark' },
       { to: '/erp/time', label: 'Zeiten', icon: 'i-lucide-timer' },
       { to: '/erp/reports', label: 'Auswertung', icon: 'i-lucide-chart-column' },
+      { to: '/erp/vat', label: 'Umsatzsteuer', icon: 'i-lucide-landmark' },
+      { to: '/erp/assets', label: 'Anlagen', icon: 'i-lucide-laptop', also: ['/erp/asset'] },
     ],
   },
   {

@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Crypto } from '../crypto'
 import { JsonError, phpJsonDecode } from '../json'
-import type { ContractState } from '#shared/lib/maintenance'
+import { type ContractState, unlimited } from '#shared/lib/maintenance'
 import { utc } from '../time'
 import { claimedInstallation, type Format2, fromFormat2, fromPayload, missingField, type StatusRow } from './report'
 
@@ -189,13 +189,15 @@ export class Receiver {
    * X-Cockpit-Signature, HMAC-SHA256 with the installation's secret over the body) and
    * repeats the report's nonce, so the app only trusts an answer to its own report. Only
    * this installation can check it, so the amount never becomes public. maintenance null:
-   * no contract in the ERP; missing: unknown right now (the app keeps what it had).
+   * no contract in the ERP, or a free one without end: the app then shows "unbefristet"
+   * from the update list (its answer format only knows dates); missing: unknown right now
+   * (the app keeps what it had).
    */
   private async accepted(store: InstallationStore, report: Format2, secretHex: string): Promise<Answer> {
     const body: Record<string, unknown> = { ok: true, nonce: report.nonce }
     try {
       const contract = await store.contract(report.kompanie)
-      body.maintenance = contract === null ? null : contractAnswer(contract)
+      body.maintenance = contract === null || unlimited(contract) ? null : contractAnswer(contract)
     }
     catch (e) {
       // The report is stored; a failing ERP lookup must not make the app send it again.

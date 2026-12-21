@@ -64,6 +64,27 @@ final class InvoicingTest extends TestCase
         self::assertSame('Erika Beispiel', $xpath->evaluate('string(//ram:BuyerTradeParty/ram:DefinedTradeContact/ram:PersonName)'));
     }
 
+    public function testNamesTheOwnerAsTheSellersLegalName(): void
+    {
+        // A sole proprietorship: the owner is the legal name (BT-27), the business name the trading name (BT-28).
+        $xpath = self::xpath(ZugferdXml::xml(Samples::all()['kleinunternehmer']));
+        self::assertSame('Max Muster', $xpath->evaluate('string(//ram:SellerTradeParty/ram:Name)'));
+        self::assertSame('Muster IT', $xpath->evaluate('string(//ram:SellerTradeParty/ram:SpecifiedLegalOrganization/ram:TradingBusinessName)'));
+    }
+
+    public function testKeepsTheSellersNameWithoutASeparateOwner(): void
+    {
+        $sample = Samples::all()['kleinunternehmer'];
+        foreach ([null, 'Muster IT'] as $owner) {
+            $s = $sample->seller;
+            $seller = new Party($s->name, $s->street, $s->postcode, $s->city, $s->country, $s->taxNumber, $s->vatId, $s->email, $s->phone, $s->contactName, $s->id, ownerName: $owner);
+            $invoice = new Invoice($sample->number, $sample->issueDate, $sample->deliveryDate, $sample->dueDate, $seller, $sample->buyer, $sample->lines, true, $sample->iban);
+            $xpath = self::xpath(ZugferdXml::xml($invoice));
+            self::assertSame('Muster IT', $xpath->evaluate('string(//ram:SellerTradeParty/ram:Name)'));
+            self::assertSame(0.0, $xpath->evaluate('count(//ram:SellerTradeParty/ram:SpecifiedLegalOrganization)'));
+        }
+    }
+
     public function testUsesTheEn16931Profile(): void
     {
         $xpath = self::xpath(ZugferdXml::xml(Samples::all()['kleinunternehmer']));
@@ -193,6 +214,9 @@ final class InvoicingTest extends TestCase
         self::assertSame('Es ist keine Zahlung fällig.', $free->evaluate('string(//ram:SpecifiedTradePaymentTerms/ram:Description)'));
         self::assertSame(0.0, $free->evaluate('count(//ram:SpecifiedTradePaymentTerms/ram:DueDateDateTime)'));
         self::assertTrue($samples['wartung-kostenlos']->nothingDue());
+        // The delivery block is never empty (PEPPOL-EN16931-R008): the buyer is the deliver-to party.
+        self::assertSame($samples['wartung-kostenlos']->buyer->name, $free->evaluate('string(//ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:Name)'));
+        self::assertSame($samples['wartung-kostenlos']->buyer->city, $free->evaluate('string(//ram:ApplicableHeaderTradeDelivery/ram:ShipToTradeParty/ram:PostalTradeAddress/ram:CityName)'));
 
         $mixed = self::xpath(ZugferdXml::xml($samples['zeitraeume']));
         self::assertSame(0.0, $mixed->evaluate('count(//ram:ApplicableHeaderTradeSettlement/ram:BillingSpecifiedPeriod)'), 'Different periods: no invoice period.');
@@ -204,6 +228,7 @@ final class InvoicingTest extends TestCase
         $plain = self::xpath(ZugferdXml::xml($samples['kleinunternehmer']));
         self::assertSame('20261115', $plain->evaluate('string(//ram:ActualDeliverySupplyChainEvent/ram:OccurrenceDateTime/udt:DateTimeString)'));
         self::assertSame(0.0, $plain->evaluate('count(//ram:BillingSpecifiedPeriod)'));
+        self::assertSame(0.0, $plain->evaluate('count(//ram:ShipToTradeParty)'), 'With a delivery date no extra deliver-to party.');
     }
 
     public function testWritesSkontoIntoThePaymentTerms(): void
@@ -220,6 +245,21 @@ final class InvoicingTest extends TestCase
         // Without Skonto the terms stay a single sentence.
         $plain = self::xpath(ZugferdXml::xml(Samples::all()['kleinunternehmer']));
         self::assertStringNotContainsString('#SKONTO#', $plain->evaluate('string(//ram:SpecifiedTradePaymentTerms/ram:Description)'));
+    }
+
+    public function testWritesTheDiscountReasonIntoTheLineAllowance(): void
+    {
+        $samples = Samples::all();
+        // The user's reason is the allowance reason (BT-139); the code stays 95 "Discount".
+        $xpath = self::xpath(ZugferdXml::xml($samples['regelbesteuert']));
+        self::assertSame('Treuerabatt', $xpath->evaluate('string(//ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:Reason)'));
+        self::assertSame('95', $xpath->evaluate('string(//ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:ReasonCode)'));
+        // Without a reason the generic word is written.
+        $free = self::xpath(ZugferdXml::xml($samples['wartung-kostenlos']));
+        self::assertSame('Rabatt', $free->evaluate('string(//ram:SpecifiedLineTradeSettlement/ram:SpecifiedTradeAllowanceCharge/ram:Reason)'));
+        // A reason without a discount is ignored.
+        self::assertNull((new InvoiceLine('x', 1000, 'C62', 100, discountReason: 'Kulanz'))->discountReasonText());
+        self::assertNull((new InvoiceLine('x', 1000, 'C62', 100, discountBp: 500, discountReason: '  '))->discountReasonText());
     }
 
     public function testRejectsHalfOrReversedPeriods(): void

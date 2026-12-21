@@ -138,7 +138,7 @@ Known, accepted differences from the PHP cockpit:
 
 Sales and invoicing without bookkeeping, under `/erp` (pages in `app/pages/erp`, API in
 `server/api/erp`, logic in `server/lib/erp`, rules shared with the pages in
-`shared/lib/erp.ts`). Tables: migrations `0013` to `0018`, bank statements `0047`.
+`shared/lib/erp.ts`). Tables: migrations `0013` to `0018`, bank statements `0059`.
 
 | Module | What it does |
 | --- | --- |
@@ -237,6 +237,24 @@ amounts, IBAN and a known supplier (`server/lib/erp/extract.ts`); a field stays 
 rules are not sure, and amounts are only filled when net + tax = gross. The programs are
 installed by `cockpit-setup ocr`; without them the form stays empty and says so.
 
+**VAT return over ELSTER.** The page Umsatzsteuer computes the return (`shared/lib/vat.ts`).
+`server/lib/erp/ustva.ts` writes it as ELSTER XML (data type UStVA 2026, checked against the
+official schema and with ERiC). ERiC, the tax administration's C library, checks, encrypts and
+sends it; `server/lib/erp/eric.ts` starts `python3 -I bin/eric-helper.py` per request (ctypes,
+JSON over stdin/stdout, so the certificate PIN never appears in a process list or file, and a
+crash of the library cannot stop the cockpit). ERiC's licence forbids publishing it: it is
+never committed (see `.gitignore`), but copied to the server and installed with
+`cockpit-setup eric <ERiC archive>` to `/opt/eric/current`. Its run logs go to
+`/var/lib/cockpit/eric-log` and are deleted after 90 days. Every transmission needs the
+5-digit Hersteller-ID that the tax administration assigned to this software; tests use the
+test marker 700000004 and a Bavarian test tax number.
+On the page, the card "Versand über ELSTER" (`components/VatElsterSettings.vue`) first shows the
+privacy texts that ERiC's licence (§ 5) requires and stores the confirmation, then takes the tax
+office, the Hersteller-ID and the certificate (.pfx, encrypted with the app key; the PIN is typed
+in for every transmission). Each month card can check and send (`components/VatElsterMonth.vue`,
+`server/lib/erp/elster.ts`); every transmission that reached ELSTER is kept in
+`vat_transmissions` with its XML and protocol PDF, and a real one records the month as filed.
+
 **Senders and logo.** Each kind of document (invoice, cancellation, reminder, quote, order
 confirmation) can have its own From address in the settings; empty falls back to the general
 sender (`senderFor()` in `shared/lib/erp.ts`). The logo may be PNG, JPEG or SVG. An SVG is
@@ -263,7 +281,9 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
 - Tools: `server/lib/mcp/tools.ts` (shared checks, `whoami`), `sales.ts` (overview, search, projects, invoices,
   quotes/orders, recurring invoices, customers, articles, time), `purchasing.ts` (incoming invoices, suppliers,
   costs; year report and company data for super), `documents.ts` (`get_document`: invoice PDF/XML, quote/order PDF,
-  incoming invoice file, as text plus image or embedded PDF) and `registry.ts` (the list). Amounts keep their cents
+  incoming invoice file, as text plus image or embedded PDF), `assets.ts` (`list_assets`, `create_asset`: fixed
+  assets, super), `vat.ts` (`get_vat_return`: the VAT return months with their payments, super; unlike the page it fetches no
+  ECB rates; `record_vat_payment`: notes a transfer to the tax office, with drafts) and `registry.ts` (the list). Every new ERP page gets its tools here too (read, and drafts where it fits). Amounts keep their cents
   and get a euro text next to them (`shape.ts`, `withEuro`); lists are paged (50, at most 200).
   Each tool names its area (`shared/lib/access.ts`); `tools/list` shows only the tools the user's roles
   open, and `tools/call` checks again.
@@ -287,6 +307,14 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
 - Every tool call is logged in `mcp_calls` (user, tool, success; not the data) and limited to 120 per user and
   minute. Old rows, expired tokens and unused clients are removed when a client registers.
 - Claude's servers call from `160.79.104.0/21`; the server must stay reachable from there.
+
+## Dependency overrides
+
+`package.json` has an `overrides` entry that lifts `tar` to version 8 for `@mapbox/node-pre-gyp`.
+That package comes in through Nuxt's build (file tracing via `@vercel/nft`) and still asks for
+`tar` 7, which has known high-severity advisories; the weekly audit (`.github/workflows/audit.yml`)
+fails on them. node-pre-gyp only uses `tar` for its own install and package commands, which the
+build never runs. Remove the override once node-pre-gyp itself depends on `tar` 8 or later.
 
 ## Deployment
 

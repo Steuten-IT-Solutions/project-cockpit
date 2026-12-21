@@ -67,6 +67,7 @@ const LINES = {
     price: { type: 'number', minimum: 0, description: 'Einzelpreis netto in Euro, höchstens zwei Nachkommastellen.' },
     vatRate: VAT,
     discount: { type: 'number', minimum: 0, maximum: 100, description: 'Optionaler Rabatt in Prozent.' },
+    discountReason: { type: 'string', maxLength: 100, description: 'Optional: Grund für den Rabatt, z. B. „Treuerabatt“. Steht auf dem Beleg; ohne Rabatt ignoriert.' },
     periodFrom: dateSchema('Optional: Beginn des Leistungszeitraums (nur bei Rechnungen sichtbar).'),
     periodTo: dateSchema('Optional: Ende des Leistungszeitraums.'),
   }, ['name', 'quantity', 'unit', 'price', 'vatRate']),
@@ -150,15 +151,20 @@ const addTimeEntry: DraftTool = {
     customerId: { ...ID, description: 'Kunde (id aus list_customers).' },
     projectId: { ...ID, description: 'Optional: Projekt (id aus list_projects).' },
     orderId: { ...ID, description: 'Optional: Auftrag (id aus list_sales_documents mit kind order).' },
-    description: { type: 'string', maxLength: 500, description: 'Was gemacht wurde.' },
-    quantity: { ...NUMBER, description: 'Menge, z. B. 1.5 Stunden.' },
+    articleId: { ...ID, description: 'Optional: Artikel (id aus list_articles). Sein Name wird zur Rechnungsposition, description steht darunter.' },
+    description: { type: 'string', maxLength: 500, description: 'Was gemacht wurde (ohne articleId Pflicht; die erste Zeile wird dann zur Rechnungsposition).' },
+    startTime: { type: 'string', pattern: '^\\d{1,2}:\\d{2}$', description: 'Bei Einheit HUR: Beginn, z. B. 09:00. Mit endTime wird die Menge daraus berechnet (auf angefangene Viertelstunden aufgerundet); quantity dann weglassen.' },
+    endTime: { type: 'string', pattern: '^\\d{1,2}:\\d{2}$', description: 'Bei Einheit HUR: Ende, z. B. 11:10 (vor dem Beginn = über Mitternacht).' },
+    quantity: { ...NUMBER, description: 'Menge, z. B. 1.5 Stunden. Nicht nötig, wenn startTime und endTime angegeben sind.' },
     unit: UNIT,
     price: { type: 'number', minimum: 0, description: 'Preis je Einheit netto in Euro. Für einen Artikel den Preis aus list_articles mit customerId und date (effectivePriceCents) nehmen: er berücksichtigt Kunden-, Kategorie- und Sonderpreise.' },
     vatRate: VAT,
-  }, ['workDate', 'customerId', 'description', 'quantity', 'unit', 'price', 'vatRate']),
+    discount: { type: 'number', minimum: 0, maximum: 100, description: 'Optional: Rabatt in Prozent, z. B. 10.' },
+    discountReason: { type: 'string', maxLength: 100, description: 'Optional: Grund für den Rabatt, z. B. „Treuerabatt“. Kommt mit auf die Rechnung; ohne Rabatt ignoriert.' },
+  }, ['workDate', 'customerId', 'unit', 'price', 'vatRate']),
   run: async (args, { services }) => {
     const body = args.all()
-    const entry = checked(await timeInput(services.master, services.pool, { ...body, quantity: germanNumber(body.quantity), price: germanNumber(body.price) }))
+    const entry = checked(await timeInput(services.master, services.pool, { ...body, quantity: germanNumber(body.quantity), price: germanNumber(body.price), discount: germanNumber(body.discount ?? '') }))
     const id = await new TimeRepository(services.pool).add(entry, services.now())
     return { created: 'time_entry', id, page: '/erp/time', message: 'Zeit erfasst.' }
   },

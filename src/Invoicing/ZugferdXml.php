@@ -28,7 +28,13 @@ final class ZugferdXml
         }
 
         $seller = $invoice->seller;
-        $b->setDocumentSeller($seller->name, $seller->id);
+        // BT-27 is the seller's legal name. For a sole proprietorship that is the owner's own name;
+        // the business name then goes to BT-28 (trading name), so the buyer still sees both.
+        $owner = $seller->separateOwner();
+        $b->setDocumentSeller($owner ?? $seller->name, $seller->id);
+        if ($owner !== null) {
+            $b->setDocumentSellerLegalOrganisation(null, null, $seller->name);
+        }
         if ($seller->taxNumber !== null) {
             $b->addDocumentSellerTaxNumber($seller->taxNumber);
         }
@@ -61,6 +67,13 @@ final class ZugferdXml
         // (BG-26), with the invoice period (BG-14) when all lines share one.
         if (!$invoice->periodsOnAllLines()) {
             $b->setDocumentSupplyChainEvent($invoice->deliveryDate);
+        } else {
+            // Without BT-72 the delivery block (ram:ApplicableHeaderTradeDelivery) would be an
+            // empty element, which the CII schema requires but validators flag (Peppol rule
+            // PEPPOL-EN16931-R008, "no empty elements"). The buyer receives the service, so the
+            // buyer is named as the deliver-to party (BG-13 with BT-70 and address BG-15).
+            $b->setDocumentShipTo($buyer->name);
+            $b->setDocumentShipToAddress($buyer->street, null, null, $buyer->postcode, $buyer->city, $buyer->country);
         }
         $period = $invoice->commonPeriod();
         if ($period !== null) {
@@ -100,14 +113,15 @@ final class ZugferdXml
                 $b->setDocumentPositionBillingPeriod($line->periodFrom, $line->periodTo);
             }
             if ($line->discountBp > 0) {
-                // Line allowance (BG-27): reason code 95 is "Discount" in UNTDID 5189.
+                // Line allowance (BG-27): reason code 95 is "Discount" in UNTDID 5189; the
+                // reason text (BT-139) is the user's own reason, else the generic word.
                 $b->addDocumentPositionAllowanceCharge(
                     self::eur($line->discountCents()),
                     false,
                     $line->discountBp / 100,
                     self::eur($line->amountBeforeDiscountCents()),
                     '95',
-                    $invoice->texts()->get('discountReason'),
+                    $line->discountReasonText() ?? $invoice->texts()->get('discountReason'),
                 );
             }
             $b->setDocumentPositionLineSummation(self::eur($line->netCents()));

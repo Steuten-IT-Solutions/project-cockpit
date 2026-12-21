@@ -59,11 +59,26 @@ final class JsonDocumentTest extends TestCase
         self::assertStringStartsWith('%PDF', HybridInvoice::create($invoice, true, JsonDocument::options($data, $invoice))['pdf']);
     }
 
+    public function testTakesTheOwnerOfTheSellerOnly(): void
+    {
+        self::assertNull(JsonDocument::invoice(self::document())->seller->ownerName);
+        $data = self::document();
+        $data['seller']['ownerName'] = 'Christian Steuten';
+        $data['buyer']['ownerName'] = 'Someone Else';
+        $invoice = JsonDocument::invoice($data);
+        self::assertSame('Christian Steuten', $invoice->seller->separateOwner());
+        self::assertNull($invoice->buyer->ownerName, 'Only the seller prints an owner.');
+        self::assertStringStartsWith('%PDF', HybridInvoice::create($invoice, true, JsonDocument::options($data, $invoice))['pdf']);
+    }
+
     public function testBuildsDiscountsAndPartialCorrections(): void
     {
         $data = self::document();
         $data['lines'][0]['discountBp'] = 1000;
         self::assertSame(12150, JsonDocument::invoice($data)->grossTotal(), '10 % off 135.00 €.');
+        self::assertNull(JsonDocument::invoice($data)->lines[0]->discountReason);
+        $data['lines'][0]['discountReason'] = 'Treuerabatt';
+        self::assertSame('Treuerabatt', JsonDocument::invoice($data)->lines[0]->discountReasonText());
 
         $correction = ['type' => '381', 'precedingNumber' => 'R-2026-0001', 'correction' => true, 'number' => 'R-2026-0002'] + $data;
         $options = JsonDocument::options($correction, JsonDocument::invoice($correction));

@@ -13,17 +13,24 @@ import { exec, one, rows, transaction } from './sql'
 // deleted, which frees the entries again.
 
 const COLUMNS = `t.id, t.work_date AS workDate, t.customer_id AS customerId, c.name AS customerName, t.project_id AS projectId,
-  t.order_id AS orderId, o.number AS orderNumber, t.description, t.quantity_milli AS quantityMilli, t.unit,
-  t.unit_price_cents AS unitPriceCents, t.vat_rate AS vatRate, t.invoice_id AS invoiceId, i.number AS invoiceNumber, i.status AS invoiceStatus`
+  t.order_id AS orderId, o.number AS orderNumber, t.catalog_item_id AS articleId, a.name AS articleName, t.description,
+  TIME_FORMAT(t.start_time, '%H:%i') AS startTime, TIME_FORMAT(t.end_time, '%H:%i') AS endTime, t.quantity_milli AS quantityMilli, t.unit,
+  t.unit_price_cents AS unitPriceCents, t.discount_bp AS discountBp, t.discount_reason AS discountReason, t.vat_rate AS vatRate, t.invoice_id AS invoiceId, i.number AS invoiceNumber, i.status AS invoiceStatus`
 const FROM = `FROM time_entries t JOIN customers c ON c.id = t.customer_id
-  LEFT JOIN sales_documents o ON o.id = t.order_id LEFT JOIN invoices i ON i.id = t.invoice_id`
+  LEFT JOIN sales_documents o ON o.id = t.order_id LEFT JOIN invoices i ON i.id = t.invoice_id
+  LEFT JOIN catalog_items a ON a.id = t.catalog_item_id`
 
-/** One position per entry: the first line of the text as name, the date (in the customer's language) and the rest as description. */
-export function entryLine(e: Pick<TimeEntry, 'workDate' | 'description' | 'quantityMilli' | 'unit' | 'unitPriceCents' | 'vatRate'>, language: Language = 'de'): Line {
-  const [first = '', ...rest] = e.description.split('\n')
+/**
+ * One position per entry. With an article: its name as the position, then the date (in the
+ * customer's language) and the whole text as description. Without: the text's first line as
+ * name, the date and the rest of the text as description.
+ */
+export function entryLine(e: Pick<TimeEntry, 'workDate' | 'description' | 'quantityMilli' | 'unit' | 'unitPriceCents' | 'vatRate'> & { articleName?: string | null, discountBp?: number, discountReason?: string | null }, language: Language = 'de'): Line {
+  const article = e.articleName ?? null
+  const [first = '', ...rest] = article === null ? e.description.split('\n') : [article, ...(e.description === '' ? [] : e.description.split('\n'))]
   const name = [...first].length > 150 ? `${[...first].slice(0, 149).join('')}…` : first
   const description = [NOTES.serviceOn(language, e.workDate), ...rest].join('\n')
-  return { name, description: [...description].slice(0, 500).join(''), quantityMilli: e.quantityMilli, unit: e.unit, unitPriceCents: e.unitPriceCents, vatRate: e.vatRate, discountBp: 0 }
+  return { name, description: [...description].slice(0, 500).join(''), quantityMilli: e.quantityMilli, unit: e.unit, unitPriceCents: e.unitPriceCents, vatRate: e.vatRate, discountBp: e.discountBp ?? 0, discountReason: e.discountReason ?? null }
 }
 
 export class TimeRepository {
@@ -40,16 +47,16 @@ export class TimeRepository {
   }
 
   async add(t: TimeInput, now: string): Promise<number> {
-    return (await exec(this.pool, `INSERT INTO time_entries (work_date, customer_id, project_id, order_id, description, quantity_milli, unit,
-      unit_price_cents, vat_rate, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [t.workDate, t.customerId, t.projectId, t.orderId, t.description, t.quantityMilli, t.unit, t.unitPriceCents, t.vatRate, now, now])).insertId
+    return (await exec(this.pool, `INSERT INTO time_entries (work_date, customer_id, project_id, order_id, catalog_item_id, description, start_time, end_time,
+      quantity_milli, unit, unit_price_cents, discount_bp, discount_reason, vat_rate, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [t.workDate, t.customerId, t.projectId, t.orderId, t.articleId, t.description, t.startTime, t.endTime, t.quantityMilli, t.unit, t.unitPriceCents, t.discountBp, t.discountReason, t.vatRate, now, now])).insertId
   }
 
   /** false if the entry is billed already (then the invoice draft is the place to change it). */
   async update(id: number, t: TimeInput, now: string): Promise<boolean> {
-    return (await exec(this.pool, `UPDATE time_entries SET work_date = ?, customer_id = ?, project_id = ?, order_id = ?, description = ?, quantity_milli = ?,
-      unit = ?, unit_price_cents = ?, vat_rate = ?, updated_at = ? WHERE id = ? AND invoice_id IS NULL`,
-    [t.workDate, t.customerId, t.projectId, t.orderId, t.description, t.quantityMilli, t.unit, t.unitPriceCents, t.vatRate, now, id])).affectedRows > 0
+    return (await exec(this.pool, `UPDATE time_entries SET work_date = ?, customer_id = ?, project_id = ?, order_id = ?, catalog_item_id = ?, description = ?, start_time = ?,
+      end_time = ?, quantity_milli = ?, unit = ?, unit_price_cents = ?, discount_bp = ?, discount_reason = ?, vat_rate = ?, updated_at = ? WHERE id = ? AND invoice_id IS NULL`,
+    [t.workDate, t.customerId, t.projectId, t.orderId, t.articleId, t.description, t.startTime, t.endTime, t.quantityMilli, t.unit, t.unitPriceCents, t.discountBp, t.discountReason, t.vatRate, now, id])).affectedRows > 0
   }
 
   async delete(id: number): Promise<boolean> {
@@ -83,6 +90,36 @@ export class TimeRepository {
       await exec(db, 'UPDATE time_entries SET invoice_id = ?, updated_at = ? WHERE id IN (?)', [invoiceId, now, ids])
       return invoiceId
     })
+  }
+
+  /**
+   * The monthly run (monthlyBilling.ts): every customer's open entries up to the month's last
+   * day become one draft (several if over 100 entries, an invoice's limit). Recorded in
+   * time_billing_runs once all drafts exist; otherwise the next run tries the rest again,
+   * and entries billed already are not billed twice (they carry their invoice).
+   */
+  async billMonth(month: string, monthEnd: string, invoices: InvoiceRepository, now: string): Promise<{ drafts: number, errors: string[] } | null> {
+    const done = await one<{ month: string }>(this.pool, 'SELECT month FROM time_billing_runs WHERE month >= ? LIMIT 1', [month])
+    if (done !== null) return null
+    const open = await rows<{ id: number, customerId: number }>(this.pool, `SELECT id, customer_id AS customerId FROM time_entries
+      WHERE invoice_id IS NULL AND work_date <= ? ORDER BY customer_id, work_date, id`, [monthEnd])
+    const byCustomer = new Map<number, number[]>()
+    for (const e of open) byCustomer.set(e.customerId, [...byCustomer.get(e.customerId) ?? [], e.id])
+    let drafts = 0
+    const errors: string[] = []
+    for (const [customerId, ids] of byCustomer) {
+      for (let i = 0; i < ids.length; i += 100) {
+        try {
+          await this.bill(ids.slice(i, i + 100), invoices, now)
+          drafts++
+        }
+        catch (e) {
+          errors.push(`Kunde ${customerId}: ${(e as Error).message}`)
+        }
+      }
+    }
+    if (errors.length === 0) await exec(this.pool, 'INSERT INTO time_billing_runs (month, drafts, ran_at) VALUES (?, ?, ?)', [month, drafts, now])
+    return { drafts, errors }
   }
 
   /** Issued orders, to file entries under them. */

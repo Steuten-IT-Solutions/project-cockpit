@@ -1,10 +1,11 @@
 import { parseAmount } from '#shared/lib/costs'
 import type { ProjectShare } from '#shared/types/erp'
-import { cleanText, CURRENCIES, CUSTOMER_KINDS, INCOMING_CATEGORIES, isEmail, isoDate, isValidIban, isVatId, MAIL_SENDERS, MAIL_TEXT_FIELDS, type MailSenderField, type MailTextField, parsePercent, parseQuantity, SUBSCRIPTION_INTERVALS, euroParts, UNITS, VAT_RATES } from '#shared/lib/erp'
+import { cleanText, CURRENCIES, CUSTOMER_KINDS, discountReasonOf, INCOMING_CATEGORIES, isEmail, isoDate, isValidIban, isVatId, MAIL_SENDERS, MAIL_TEXT_FIELDS, type MailSenderField, type MailTextField, parsePercent, parseQuantity, SUBSCRIPTION_INTERVALS, euroParts, UNITS, VAT_RATES } from '#shared/lib/erp'
 import { isLanguage, type Language } from '#shared/lib/language'
 import { type PaymentConditions, skontoFromForm } from '#shared/lib/paymentTerms'
 import { fullName, isSalutation, type PersonName, type Salutation, splitName } from '#shared/lib/personName'
 import type { PriceInput } from '#shared/lib/prices'
+import { hoursFromClock } from '#shared/lib/workTime'
 
 // Validation of the ERP's forms. Each function takes the request body and returns the
 // clean values or a German message for the user. Pure, unit tested.
@@ -181,7 +182,7 @@ export function paymentTermFromBody(body: Body): PaymentTermInput | string {
 }
 
 export interface SettingsInput extends Record<MailSenderField | MailTextField, string | null> {
-  name: string, contactName: string | null, street: string, postcode: string, city: string, country: string
+  name: string, ownerName: string | null, contactName: string | null, street: string, postcode: string, city: string, country: string
   email: string | null, phone: string | null, website: string | null, taxNumber: string | null, vatId: string | null
   iban: string, bic: string | null, bankName: string | null, smallBusiness: boolean, paymentDays: number
   exemptionReason: string | null, exemptionReasonEn: string | null, mailFrom: string | null
@@ -218,7 +219,7 @@ export function settingsFromBody(body: Body): SettingsInput | string {
     senders[key] = value
   }
   return {
-    name, contactName: optional(body, 'contactName', 100), street: place.street!, postcode: place.postcode!, city: place.city!, country: place.country!,
+    name, ownerName: optional(body, 'ownerName', 100), contactName: optional(body, 'contactName', 100), street: place.street!, postcode: place.postcode!, city: place.city!, country: place.country!,
     email, phone: optional(body, 'phone', 50), website: optional(body, 'website', 190), taxNumber, vatId, iban, bic,
     bankName: optional(body, 'bankName', 100), smallBusiness: field(body, 'smallBusiness') === true, paymentDays,
     exemptionReason: optional(body, 'exemptionReason', 255), exemptionReasonEn: optional(body, 'exemptionReasonEn', 255), mailFrom, ...senders,
@@ -333,11 +334,21 @@ export function incomingFromBody(body: Body, projectIds: number[]): IncomingInpu
 }
 
 export interface TimeInput {
-  workDate: string, customerId: number, projectId: number | null, orderId: number | null, description: string
+  workDate: string, customerId: number, projectId: number | null, orderId: number | null
+  /** The article (catalog item) the work is billed as, or null. */
+  articleId: number | null
+  /** What was done; may be empty when an article names the position. */
+  description: string
+  /** "HH:MM" for hours worked from start to end, else null (flat services, older entries). */
+  startTime: string | null, endTime: string | null
   quantityMilli: number, unit: string, unitPriceCents: number, vatRate: number
+  /** Discount in hundredths of a percent (1000 = 10 %), 0 = none. */
+  discountBp: number
+  /** Why the discount is given, carried to the invoice position; null without a discount. */
+  discountReason: string | null
 }
 
-export function timeFromBody(body: Body, known: { customers: number[], projects: number[], orders: number[] }, smallBusiness: boolean): TimeInput | string {
+export function timeFromBody(body: Body, known: { customers: number[], projects: number[], orders: number[], articles: number[] }, smallBusiness: boolean): TimeInput | string {
   const workDate = isoDate(field(body, 'workDate'))
   if (workDate === null) return 'Bitte das Datum angeben.'
   const customerId = idField(field(body, 'customerId'))
@@ -346,23 +357,52 @@ export function timeFromBody(body: Body, known: { customers: number[], projects:
   if (projectId === 'invalid' || (projectId !== null && !known.projects.includes(projectId))) return 'Unbekanntes Projekt.'
   const orderId = idField(field(body, 'orderId'))
   if (orderId === 'invalid' || (orderId !== null && !known.orders.includes(orderId))) return 'Unbekannter Auftrag.'
+  const articleId = idField(field(body, 'articleId'))
+  if (articleId === 'invalid' || (articleId !== null && !known.articles.includes(articleId))) return 'Unbekannter Artikel.'
+  // Without an article the text's first line becomes the invoice position, so it is needed.
   const description = cleanText(field(body, 'description'), 500, true)
-  if (description === null) return 'Bitte beschreiben, was du gemacht hast.'
-  const quantityMilli = parseQuantity(String(field(body, 'quantity') ?? ''))
-  if (quantityMilli === null) return 'Die Menge muss eine positive Zahl mit höchstens drei Nachkommastellen sein, z. B. 1,5.'
+  if (description === null && articleId === null) return 'Bitte beschreiben, was du gemacht hast, oder einen Artikel wählen.'
   const unit = String(field(body, 'unit') ?? '')
   if (!(unit in UNITS)) return 'Unbekannte Einheit.'
+  const clock = timeClockFromBody(body, unit)
+  if (typeof clock === 'string') return clock
+  const quantityMilli = clock?.quantityMilli ?? parseQuantity(String(field(body, 'quantity') ?? ''))
+  if (quantityMilli === null) {
+    return unit === 'HUR' && String(field(body, 'quantity') ?? '').trim() === ''
+      ? 'Bitte Beginn und Ende angeben.'
+      : 'Die Menge muss eine positive Zahl mit höchstens drei Nachkommastellen sein, z. B. 1,5.'
+  }
   const unitPriceCents = parseAmount(String(field(body, 'price') ?? ''))
   if (unitPriceCents === null) return 'Der Preis muss ein Betrag wie 90,00 sein.'
   const vatRate = Number(field(body, 'vatRate'))
   if (!(VAT_RATES as readonly number[]).includes(vatRate)) return 'Unbekannter Steuersatz.'
   if (smallBusiness && vatRate !== 0) return 'Als Kleinunternehmer darfst du keine Umsatzsteuer ausweisen (§ 19 UStG).'
-  return { workDate, customerId, projectId, orderId, description, quantityMilli, unit, unitPriceCents, vatRate }
+  const discountBp = parsePercent(String(field(body, 'discount') ?? ''))
+  if (discountBp === null) return 'Der Rabatt muss ein Prozentsatz zwischen 0 und 100 sein, z. B. 10 oder 12,5.'
+  return { workDate, customerId, projectId, orderId, articleId, description: description ?? '', startTime: clock?.startTime ?? null, endTime: clock?.endTime ?? null, quantityMilli, unit, unitPriceCents, vatRate, discountBp,
+    discountReason: discountReasonOf(field(body, 'discountReason'), discountBp) }
+}
+
+/**
+ * Hours from start and end (shared/lib/workTime.ts): the quantity is the worked time
+ * rounded up to full quarter hours, computed here so it always matches the two times.
+ * null if neither time is given (a flat service, or an older entry with a typed quantity).
+ */
+function timeClockFromBody(body: Body, unit: string): { startTime: string, endTime: string, quantityMilli: number } | string | null {
+  const start = String(field(body, 'startTime') ?? '').trim()
+  const end = String(field(body, 'endTime') ?? '').trim()
+  if (unit !== 'HUR' || (start === '' && end === '')) return null
+  if (start === '' || end === '') return 'Bitte Beginn und Ende angeben.'
+  const hours = hoursFromClock(start, end)
+  if (typeof hours === 'string') return hours
+  return { startTime: hours.startTime, endTime: hours.endTime, quantityMilli: hours.quantityMilli }
 }
 
 export interface SubscriptionInput {
   customerId: number, projectId: number | null, name: string, intervalMonths: number, nextDate: string
   endDate: string | null, note: string | null, active: boolean, maintenance: boolean, renews: boolean
+  /** Free maintenance without end: never invoiced (see shared/lib/maintenance.ts). */
+  free: boolean
 }
 
 export function subscriptionFromBody(body: Body, known: { customers: number[], projects: number[] }): SubscriptionInput | string {
@@ -383,9 +423,11 @@ export function subscriptionFromBody(body: Body, known: { customers: number[], p
   // A maintenance contract names the company app through its project (the app's repository).
   const maintenance = field(body, 'maintenance') === true
   if (maintenance && projectId === null) return 'Bitte bei einem Wartungsvertrag das Projekt der Kompanie-App wählen.'
+  // "Free" only exists for maintenance: a plain recurring invoice that never invoices is no use.
+  const free = maintenance && field(body, 'free') === true
   return {
     customerId, projectId, name, intervalMonths, nextDate, endDate, note: cleanText(field(body, 'note'), 2000, true), active: field(body, 'active') !== false,
-    maintenance, renews: field(body, 'renews') !== false,
+    maintenance, renews: field(body, 'renews') !== false, free,
   }
 }
 

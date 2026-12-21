@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'mysql2/promise'
-import { addDays, documentNumber, type Line, totals } from '#shared/lib/erp'
+import { addDays, discountReasonOf, documentNumber, type Line, totals } from '#shared/lib/erp'
 import { DRAFT_NUMBER, languageOf, NOTES } from '#shared/lib/language'
 import type { SalesDocument } from '#shared/types/erp'
 import type { InvoiceEngine, RenderDocument } from './engine'
@@ -85,8 +85,9 @@ export class SalesRepository {
 
   private async writeLines(db: Sql, id: number, lines: Line[]): Promise<void> {
     for (const [i, l] of lines.entries()) {
-      await exec(db, `INSERT INTO sales_lines (document_id, position, name, description, quantity_milli, unit, unit_price_cents, vat_rate, discount_bp)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [id, i + 1, l.name, l.description, l.quantityMilli, l.unit, l.unitPriceCents, l.vatRate, l.discountBp])
+      await exec(db, `INSERT INTO sales_lines (document_id, position, name, description, quantity_milli, unit, unit_price_cents, vat_rate, discount_bp, discount_reason)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [id, i + 1, l.name, l.description, l.quantityMilli, l.unit, l.unitPriceCents, l.vatRate, l.discountBp,
+        discountReasonOf(l.discountReason, l.discountBp)])
     }
   }
 

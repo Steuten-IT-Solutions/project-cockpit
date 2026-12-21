@@ -23,7 +23,7 @@ const { busy, run } = useAction()
 const { time } = useFormat()
 
 const NONE = 'none'
-const empty = () => ({ customerId: '', projectId: NONE, name: '', intervalMonths: 1, nextDate: data.value?.today ?? '', endDate: '', note: '', active: true, maintenance: false, renews: true, lines: [] as LineForm[] })
+const empty = () => ({ customerId: '', projectId: NONE, name: '', intervalMonths: 1, nextDate: data.value?.today ?? '', endDate: '', note: '', active: true, maintenance: false, renews: true, free: false, lines: [] as LineForm[] })
 const form = reactive(empty())
 const editId = ref<number | null>(null)
 const error = ref<string | null>(null)
@@ -42,7 +42,7 @@ const formLines = computed(() => form.lines
   .map((l, i) => lineFromForm(l, i + 1, data.value?.smallBusiness ?? true))
   .filter((l): l is Line => typeof l !== 'string'))
 const preview = computed(() => (form.maintenance && form.nextDate
-  ? appText(contractState({ active: form.active, renews: form.renews, intervalMonths: form.intervalMonths, nextDate: form.nextDate, endDate: form.endDate || null, lines: formLines.value }))
+  ? appText(contractState({ active: form.active, renews: form.renews, free: form.free, intervalMonths: form.intervalMonths, nextDate: form.nextDate, endDate: form.endDate || null, lines: formLines.value }))
   : null))
 const listed = computed(() => parseVariable(data.value?.variable?.value ?? ''))
 
@@ -65,7 +65,7 @@ async function edit(s: Subscription) {
   if (!await auto.flush()) return
   Object.assign(form, {
     customerId: String(s.customerId), projectId: s.projectId !== null ? String(s.projectId) : NONE, name: s.name, intervalMonths: s.intervalMonths,
-    nextDate: s.nextDate, endDate: s.endDate ?? '', note: s.note ?? '', active: s.active, maintenance: s.maintenance, renews: s.renews,
+    nextDate: s.nextDate, endDate: s.endDate ?? '', note: s.note ?? '', active: s.active, maintenance: s.maintenance, renews: s.renews, free: s.free,
     lines: s.lines.map(lineToForm),
   })
   editId.value = s.id
@@ -132,7 +132,11 @@ async function remove(s: Subscription) {
           <div class="text-sm" :class="s.active ? '' : 'opacity-60'">
             <strong>{{ s.name }}</strong> · {{ s.customerName }}
             <UBadge v-if="s.maintenance" color="neutral" variant="subtle" label="Wartung" class="ml-1" />
-            <p class="text-xs text-muted">
+            <UBadge v-if="s.free" color="neutral" variant="subtle" label="kostenlos" class="ml-1" />
+            <p v-if="s.free" class="text-xs text-muted">
+              Kostenlos und unbefristet, es entstehen keine Rechnungen.
+            </p>
+            <p v-else class="text-xs text-muted">
               {{ SUBSCRIPTION_INTERVALS[s.intervalMonths] }} {{ euro(totals(s.lines).gross) }}
               · <template v-if="s.active">
                 nächste Rechnung {{ day(s.nextDate) }}
@@ -145,7 +149,7 @@ async function remove(s: Subscription) {
             </p>
           </div>
           <div class="flex gap-2">
-            <UButton size="xs" color="neutral" variant="outline" :disabled="!s.active" :loading="busy === `bill-${s.id}`" @click="bill(s)">
+            <UButton size="xs" color="neutral" variant="outline" :disabled="!s.active || s.free" :loading="busy === `bill-${s.id}`" @click="bill(s)">
               Jetzt abrechnen
             </UButton>
             <UButton size="xs" color="neutral" variant="outline" @click="edit(s)">
@@ -218,7 +222,8 @@ async function remove(s: Subscription) {
         <USwitch v-model="form.active" label="Aktiv" />
         <USwitch v-model="form.maintenance" label="Wartungsvertrag einer Kompanie-App" description="Projekt = Repo der Kompanie-App. Die App zeigt ihren Admins Verlängerung oder Ablauf, und nur mit laufender Wartung bekommt sie neue Versionen." />
         <template v-if="form.maintenance">
-          <USwitch v-model="form.renews" label="Verlängert sich automatisch" description="Aus: Es entstehen keine weiteren Rechnungen, und die Wartung endet mit dem zuletzt berechneten Zeitraum." />
+          <USwitch v-model="form.free" label="Kostenlos und unbefristet" description="Es entstehen keine Rechnungen, und die App bekommt ohne Ende neue Versionen. In der App steht „Ablauf Wartungsvertrag: unbefristet“." />
+          <USwitch v-if="!form.free" v-model="form.renews" label="Verlängert sich automatisch" description="Aus: Es entstehen keine weiteren Rechnungen, und die Wartung endet mit dem zuletzt berechneten Zeitraum." />
           <p v-if="preview" class="text-sm">
             In der App: {{ preview }}
           </p>

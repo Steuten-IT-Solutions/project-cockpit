@@ -29,6 +29,8 @@ import { MicrosoftGraph } from '../graph/microsoft'
 import { CalendarSync, syncSummary } from '../calendar/sync'
 import { switchingMailer } from '../graph/send'
 import { SubscriptionRepository } from '../erp/subscriptions'
+import { billingMonth, monthEnd } from '../erp/monthlyBilling'
+import { TimeRepository } from '../erp/timeEntries'
 import { MaintenanceVariableSync, VARIABLE, VariableRepository } from '../github/maintenanceVariable'
 import { Notifier, sendmail } from '../status/notifier'
 import { cut } from '../text'
@@ -208,6 +210,18 @@ async function execute(ctx: JobContext, trigger: string | null): Promise<JobResu
   }
   catch (e) {
     fail(`Wiederkehrende Rechnungen: ${(e as Error).message}`)
+  }
+
+  // Monthly collective invoice: from 06:00 on the 1st, the open time entries up to the end of the
+  // previous month become one draft per customer (server/lib/erp/monthlyBilling.ts). Finalizing and sending stay manual.
+  try {
+    const month = billingMonth(config.timezone, new Date())
+    const result = await new TimeRepository(pool).billMonth(month, monthEnd(month), new InvoiceRepository(pool), utc())
+    if (result !== null && result.drafts > 0) messages.push(`Zeiten ${month}: ${result.drafts} ${result.drafts === 1 ? 'Rechnungsentwurf' : 'Rechnungsentwürfe'} angelegt`)
+    if (result !== null && result.errors.length > 0) fail(`Zeiten ${month}: ${result.errors.length} nicht abgerechnet, z. B. ${result.errors[0]}`)
+  }
+  catch (e) {
+    fail(`Zeiten abrechnen: ${(e as Error).message}`)
   }
 
   // Maintenance contracts of the company apps → KOMPANIE_WARTUNG of the template repository.

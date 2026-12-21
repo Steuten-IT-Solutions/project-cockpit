@@ -94,9 +94,9 @@ export function searchEntries(d: SearchData): SearchEntry[] {
   }
   for (const t of d.time) {
     entries.push({
-      kind: 'time', title: t.description, to: `/erp/time?edit=${t.id}`,
+      kind: 'time', title: t.articleName === null ? t.description : join(t.articleName, t.description.split('\n')[0]), to: `/erp/time?edit=${t.id}`,
       detail: join(dateText(t.workDate).split(' ')[1], t.customerName, `${quantity(t.quantityMilli)} ${UNITS[t.unit] ?? t.unit}`, t.invoiceNumber !== null ? `abgerechnet in ${t.invoiceNumber}` : null),
-      text: words(t.customerName, dateText(t.workDate), t.orderNumber, t.invoiceNumber, projectName(t.projectId)),
+      text: words(t.customerName, t.articleName, dateText(t.workDate), t.orderNumber, t.invoiceNumber, projectName(t.projectId)),
     })
   }
   for (const p of d.projects) {

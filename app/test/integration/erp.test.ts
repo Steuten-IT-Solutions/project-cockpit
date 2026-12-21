@@ -6,7 +6,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ImapFlow } from 'imapflow'
 import { createPool } from 'mysql2/promise'
 import { InvoiceEngine } from '../../server/lib/erp/engine'
+import { InvoiceRepository } from '../../server/lib/erp/invoices'
 import { fetchMailbox } from '../../server/lib/erp/mailbox'
+import { monthEnd } from '../../server/lib/erp/monthlyBilling'
+import { TimeRepository } from '../../server/lib/erp/timeEntries'
 import type { IncomingMailFile, InvoiceDetail, InvoiceSummary, MailboxSettings } from '../../shared/types/erp'
 import { type Client, loggedIn } from './client'
 import { BASE, databaseUrl, resetDatabase, sql, startServer, stopServer } from './setup'
@@ -18,7 +21,7 @@ const mails = join(dir, 'mails')
 const sendmail = join(dir, 'sendmail')
 
 const SETTINGS = {
-  name: 'Steuten IT Solutions', contactName: 'Christian Steuten', street: 'Musterweg 1', postcode: '48143', city: 'Münster', country: 'DE',
+  name: 'Steuten IT Solutions', ownerName: 'Christian Steuten', contactName: 'Christian Steuten', street: 'Musterweg 1', postcode: '48143', city: 'Münster', country: 'DE',
   email: 'info@example.org', vatId: 'DE463748776', iban: 'DE89 3704 0044 0532 0130 00', smallBusiness: true, paymentDays: 14,
   mailFrom: 'Steuten IT Solutions <rechnung@example.org>', mailFromOrder: 'Steuten IT Solutions <info@example.org>', mailText: 'Anbei {dokument} {nummer} über {betrag}.', mailTextOrder: 'Danke, hier ist {unser_dokument} {nummer}.',
 }
@@ -59,6 +62,7 @@ describe('ERP', () => {
   it('saves company data, customers and the catalog', async () => {
     expect((await send('PUT', '/api/erp/settings', { ...SETTINGS, iban: 'DE00' })).json.statusMessage).toBe('Die IBAN ist ungültig.')
     expect((await send('PUT', '/api/erp/settings', SETTINGS)).status).toBe(200)
+    expect((await send('GET', '/api/erp/settings')).json.settings).toMatchObject({ ownerName: 'Christian Steuten', contactName: 'Christian Steuten' })
     const created = await send('POST', '/api/erp/customers', { kind: 'business', name: 'Kunde GmbH', contactName: 'Erika Kunde', street: 'Weg 2', postcode: '10115', city: 'Berlin', email: 'kunde@example.org', projectId: '1' })
     expect(created.status).toBe(200)
     customerId = created.json.id as number
@@ -166,7 +170,8 @@ describe('ERP', () => {
     expect(first.status).toBe(200)
     expect(first.json.format).toBe('zugferd-pdf')
     const detail = await client.json<{ invoice: { supplierName: string, number: string, grossCents: number, iban: string }, parsed: { lines: unknown[] } }>(`/api/erp/incoming/${first.json.id as number}`)
-    expect(detail.invoice).toMatchObject({ supplierName: 'Steuten IT Solutions', number: invoiceNumber, grossCents: 13500, iban: 'DE89370400440532013000' })
+    // The seller's legal name (BT-27) is the owner's name for a sole proprietorship (see SETTINGS.ownerName).
+    expect(detail.invoice).toMatchObject({ supplierName: 'Christian Steuten', number: invoiceNumber, grossCents: 13500, iban: 'DE89370400440532013000' })
     expect(detail.parsed.lines).toHaveLength(1)
     expect((await upload('/api/erp/incoming', form)).json.statusMessage).toContain('bereits erfasst')
 
@@ -175,7 +180,7 @@ describe('ERP', () => {
     photo.append('file', new Blob([readFileSync(join(import.meta.dirname, '../../../tests/fixtures/logo.png'))], { type: 'image/png' }), 'beleg.png')
     photo.append('category', 'hosting')
     expect((await upload('/api/erp/incoming', photo)).json.statusMessage).toContain('keine E-Rechnung')
-    for (const [k, v] of Object.entries({ supplierName: 'Steuten IT Solutions', number: 'X-1', issueDate: '2026-11-02', net: '10', tax: '1,90', iban: 'GB82 WEST 1234 5698 7654 32' })) photo.append(k, v)
+    for (const [k, v] of Object.entries({ supplierName: 'Christian Steuten', number: 'X-1', issueDate: '2026-11-02', net: '10', tax: '1,90', iban: 'GB82 WEST 1234 5698 7654 32' })) photo.append(k, v)
     const second = await upload('/api/erp/incoming', photo)
     expect(second.status).toBe(200)
     expect((second.json.warnings as string[])[0]).toContain('weicht von früheren Rechnungen')
@@ -314,14 +319,21 @@ describe('ERP', () => {
   })
 
   it('bills time entries and recurring invoices as drafts', async () => {
-    for (const day of ['2026-11-24', '2026-11-25']) {
-      expect((await send('POST', '/api/erp/time', { workDate: day, customerId, description: `Arbeit ${day}`, quantity: '2', unit: 'HUR', price: '90', vatRate: 0 })).status).toBe(200)
-    }
-    const { entries } = await client.json<{ entries: { id: number }[] }>('/api/erp/time')
+    // One entry with typed hours (as before), one from start and end: 1:50 h are billed as 2 h.
+    // The first one is recorded for an article: its name becomes the invoice position.
+    const { catalog } = await client.json<{ catalog: { id: number, name: string }[] }>('/api/erp/time')
+    const articleId = catalog[0]!.id
+    expect((await send('POST', '/api/erp/time', { workDate: '2026-11-24', customerId, articleId, description: 'Arbeit 2026-11-24', quantity: '2', unit: 'HUR', price: '90', vatRate: 0 })).status).toBe(200)
+    expect((await send('POST', '/api/erp/time', { workDate: '2026-11-25', customerId, description: 'Arbeit 2026-11-25', startTime: '09:00', endTime: '10:50', unit: 'HUR', price: '90', discount: '10', discountReason: 'Treuerabatt', vatRate: 0 })).status).toBe(200)
+    const { entries } = await client.json<{ entries: { id: number, startTime: string | null, endTime: string | null, quantityMilli: number }[] }>('/api/erp/time')
+    expect(entries.find(e => e.startTime !== null)).toMatchObject({ startTime: '09:00', endTime: '10:50', quantityMilli: 2000 })
     const billed = await send('POST', '/api/erp/time/bill', { ids: entries.map(e => e.id) })
     const { invoice } = await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${billed.json.invoiceId as number}`)
-    expect(invoice).toMatchObject({ grossCents: 36000, deliveryDate: '2026-11-25', note: 'Leistungszeitraum 24.11.2026 – 25.11.2026' })
+    // 2 h × 90 € plus 2 h × 90 € less 10 %: 180 € + 162 €.
+    expect(invoice).toMatchObject({ grossCents: 34200, deliveryDate: '2026-11-25', note: 'Leistungszeitraum 24.11.2026 – 25.11.2026' })
     expect(invoice.timeEntryIds).toHaveLength(2)
+    expect(invoice.lines[0]).toMatchObject({ name: catalog[0]!.name, description: 'Leistung am 24.11.2026\nArbeit 2026-11-24' })
+    expect(invoice.lines[1]).toMatchObject({ name: 'Arbeit 2026-11-25', description: 'Leistung am 25.11.2026', discountBp: 1000, discountReason: 'Treuerabatt' })
     expect((await send('DELETE', `/api/erp/time/${entries[0]!.id}`)).status).toBe(422)
 
     await send('POST', '/api/erp/subscriptions', { customerId, name: 'Wartung', intervalMonths: 1, nextDate: '2026-01-01', endDate: '2026-02-15', lines: [LINE] })
@@ -345,6 +357,35 @@ describe('ERP', () => {
     expect((await send('POST', '/api/refresh', {})).status).toBe(200)
     const after = await client.json<{ subscriptions: { name: string, nextDate: string, maintenance: boolean, renews: boolean }[] }>('/api/erp/subscriptions')
     expect(after.subscriptions.find(s => s.name === 'Wartung App')).toMatchObject({ nextDate: '2026-01-01', maintenance: true, renews: false })
+
+    // A free contract never creates drafts, even when renewal is on and its date has passed.
+    expect((await send('POST', '/api/erp/subscriptions', { ...contract, projectId: 1, name: 'Wartung frei', renews: true, free: true })).status).toBe(200)
+    expect((await send('POST', '/api/refresh', {})).status).toBe(200)
+    const free = (await client.json<{ subscriptions: { id: number, name: string, nextDate: string, free: boolean }[] }>('/api/erp/subscriptions'))
+      .subscriptions.find(s => s.name === 'Wartung frei')!
+    expect(free).toMatchObject({ nextDate: '2026-01-01', free: true })
+    expect((await send('POST', `/api/erp/subscriptions/${free.id}/bill`, {})).status).toBe(422)
+  })
+
+  it('bills the open time entries of a month as one draft per customer', async () => {
+    const pool = createPool({ uri: databaseUrl, dateStrings: true, timezone: 'Z' })
+    try {
+      for (const day of ['2099-01-10', '2099-01-20', '2099-02-05']) {
+        expect((await send('POST', '/api/erp/time', { workDate: day, customerId, description: `Monat ${day}`, quantity: '1', unit: 'HUR', price: '90', vatRate: 0 })).status).toBe(200)
+      }
+      const time = new TimeRepository(pool)
+      const result = await time.billMonth('2099-01', monthEnd('2099-01'), new InvoiceRepository(pool), '2099-02-01 05:00:00')
+      expect(result).toEqual({ drafts: 1, errors: [] })
+      const entries = await sql(`SELECT work_date AS workDate, invoice_id AS invoiceId FROM time_entries WHERE description LIKE 'Monat %' ORDER BY work_date`) as { workDate: string, invoiceId: number | null }[]
+      expect(entries[0]!.invoiceId).not.toBeNull()
+      expect(entries[1]!.invoiceId).toBe(entries[0]!.invoiceId)
+      expect(entries[2]!.invoiceId).toBeNull() // February waits for its own run
+      // The month is recorded: the next 15-minute run does nothing.
+      expect(await time.billMonth('2099-01', monthEnd('2099-01'), new InvoiceRepository(pool), '2099-02-01 05:15:00')).toBeNull()
+    }
+    finally {
+      await pool.end()
+    }
   })
 
   it('exports a ZIP and sums the year', async () => {
