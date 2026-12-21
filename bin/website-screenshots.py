@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from PIL import Image, ImageChops, ImageStat
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 OUT = Path(__file__).resolve().parent.parent / 'website' / 'assets' / 'projects'
 
@@ -45,8 +45,25 @@ THRESHOLD = 2.0
 CLOSE = ['button[aria-label*="chlie"]', 'button[aria-label*="lose"]', 'button:has-text("×")', 'button:has-text("✕")']
 
 
+# How often an app is tried before the run fails. A single slow answer from a shared host (the
+# Marinekompanie app on 2026-12-21) should not turn the weekly run red; a real outage still does.
+ATTEMPTS = 3
+
+
+def open_page(page, url: str):
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            return page.goto(url, wait_until='networkidle', timeout=45_000)
+        except PlaywrightTimeoutError:
+            if attempt == ATTEMPTS:
+                raise
+            print(f'{url} did not finish loading (attempt {attempt} of {ATTEMPTS}), trying again')
+            page.wait_for_timeout(15_000)
+    raise AssertionError('unreachable')
+
+
 def capture(page, url: str, title_word: str) -> Image.Image:
-    response = page.goto(url, wait_until='networkidle', timeout=45_000)
+    response = open_page(page, url)
     if response is None or response.status >= 400:
         raise RuntimeError(f'{url} answered with status {response.status if response else "none"}')
     if urlparse(page.url).hostname != urlparse(url).hostname:
