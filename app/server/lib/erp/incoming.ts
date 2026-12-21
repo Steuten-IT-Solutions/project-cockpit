@@ -17,7 +17,7 @@ import { exec, num, one, rows, type Sql, transaction } from './sql'
 const COLUMNS = `i.id, i.supplier_id AS supplierId, s.name AS supplierName, i.status, i.kind, i.related_incoming_id AS relatedId, i.number, i.issue_date AS issueDate, i.due_date AS dueDate,
   i.net_cents AS netCents, i.tax_cents AS taxCents, i.gross_cents AS grossCents, i.currency, i.original_net_cents AS originalNetCents,
   i.original_tax_cents AS originalTaxCents, i.exchange_rate AS exchangeRate, i.category, i.project_id AS projectId, i.iban, i.note,
-  i.format, i.file_name AS fileName, i.file_type AS fileType, i.paid_on AS paidOn, i.paid_cents AS paidCents, i.discarded_reason AS discardedReason, i.created_at AS createdAt`
+  i.format, i.file_name AS fileName, i.file_type AS fileType, i.paid_on AS paidOn, i.paid_cents AS paidCents, i.paid_from AS paidFrom, i.discarded_reason AS discardedReason, i.created_at AS createdAt`
 
 const SUPPLIER_COLUMNS = 'id, name, vat_id AS vatId, tax_number AS taxNumber, iban, email, street, postcode, city, country, note'
 
@@ -219,12 +219,25 @@ export class IncomingRepository {
     })
   }
 
-  /** Paid on a date (null: open again); paidCents only when the debit differed from the gross amount. */
-  async setPaid(id: number, paidOn: string | null, now: string, paidCents: number | null = null): Promise<boolean> {
-    const result = await exec(this.pool, `UPDATE incoming_invoices SET status = ?, paid_on = ?, paid_cents = IF(? IS NULL OR ? = gross_cents, NULL, ?), updated_at = ?
+  /**
+   * Paid on a date (null: open again); paidCents only when the debit differed from the gross
+   * amount; paidFrom 'private' when it was paid from a private account (a Privateinlage).
+   * An invoice assigned to a bank booking is changed only by undoing the assignment.
+   */
+  async setPaid(id: number, paidOn: string | null, now: string, paidCents: number | null = null, paidFrom: 'business' | 'private' | null = null): Promise<boolean> {
+    if (await one(this.pool, `SELECT id FROM bank_transactions WHERE incoming_invoice_id = ? AND status = 'matched' LIMIT 1`, [id]) !== null) {
+      throw new InvoiceError('Diese Rechnung ist einer Buchung vom Kontoauszug zugeordnet. Löse die Zuordnung unter Kontoauszüge, um sie zu ändern.')
+    }
+    const result = await exec(this.pool, `UPDATE incoming_invoices SET status = ?, paid_on = ?, paid_cents = IF(? IS NULL OR ? = gross_cents, NULL, ?), paid_from = ?, updated_at = ?
       WHERE id = ? AND status <> 'discarded'`,
-    [paidOn === null ? 'open' : 'paid', paidOn, ...Array(3).fill(paidOn === null ? null : paidCents), now, id])
+    [paidOn === null ? 'open' : 'paid', paidOn, ...Array(3).fill(paidOn === null ? null : paidCents), paidOn === null ? null : paidFrom, now, id])
     return result.affectedRows > 0
+  }
+
+  /** The account of the invoice marked as paid last, as the default for the next one. */
+  async lastPaidFrom(): Promise<'business' | 'private'> {
+    const row = await one<{ paidFrom: string }>(this.pool, `SELECT paid_from AS paidFrom FROM incoming_invoices WHERE paid_from IS NOT NULL ORDER BY updated_at DESC, id DESC LIMIT 1`)
+    return row?.paidFrom === 'private' ? 'private' : 'business'
   }
 
   /** A wrong entry (e.g. no invoice at all) is set aside with a reason; the file stays. */
