@@ -1,6 +1,8 @@
 // "Ihre App in 30 Sekunden" on the home page (German and English): visitors enter the name of
 // their club or company and pick a colour, and a phone shows a sample app in that look, with
-// events, news and polls they can tap. "Vorführen" shows the same app large: three phones side by
+// events, news and polls they can tap. The sample looks like the real club app: colours, sizes and
+// parts follow its styles (repository Kompanie-App-Template, packages/branding/theme.mjs and
+// packages/frontend/src/styles); when the app's look changes, change it here too. "Vorführen" shows the same app large: three phones side by
 // side on a computer, the app alone and edge to edge on a real phone (for sales talks).
 //
 // Everything happens in the browser. A shared link carries the settings behind the "#", which
@@ -22,11 +24,14 @@
     de: {
       locale: 'de-DE',
       tabs: { events: 'Termine', news: 'News', polls: 'Umfragen' },
+      titles: { events: 'Termine', news: 'Neuigkeiten', polls: 'Umfragen' },
       time: function (t) { return t + ' Uhr'; },
       going: function (n) { return n + ' Zusagen'; },
-      yes: 'Zusagen', no: 'Absagen',
-      votes: function (n) { return n + ' Stimmen'; },
-      pollHint: 'Zum Abstimmen antippen',
+      yes: 'Zusagen', no: 'Absagen', saidYes: 'Zugesagt', saidNo: 'Abgesagt',
+      pollMeta: function (date) { return 'Eine Antwort · Läuft bis ' + date; },
+      answered: 'beantwortet', yourAnswer: 'Deine Antwort',
+      send: 'Antwort senden', change: 'Antwort ändern', withdraw: 'Zurückziehen',
+      results: 'Ergebnisse', votes: function (n) { return n + ' Teilnahmen'; },
       sample: 'Beispielansicht', close: 'Beenden',
       copied: 'Link kopiert.', copyFailed: 'Bitte kopieren Sie diesen Link: ',
       club: {
@@ -42,10 +47,8 @@
           ['Fotos vom letzten Fest', 5, 'Die schönsten Bilder sind jetzt in der Galerie.'],
           ['Einladung zur Versammlung', 9, 'Die Tagesordnung steht. Alle Unterlagen gibt es hier in der App.']
         ],
-        polls: [
-          ['Wohin geht der nächste Ausflug?', [['Freizeitpark', 14], ['Stadtführung', 9], ['Schifffahrt', 17]]],
-          ['Wann passt der Arbeitseinsatz?', [['Samstagvormittag', 16], ['Freitagnachmittag', 7]]]
-        ]
+        poll: ['Wohin geht der nächste Ausflug?', 'Wir planen einen Ausflug für alle. Was gefällt dir am besten?',
+          [['Freizeitpark', 14], ['Stadtführung', 9], ['Schifffahrt', 17]]]
       },
       company: {
         name: 'Ihre Firma',
@@ -60,10 +63,8 @@
           ['Neue Öffnungszeiten', 5, 'Ab nächstem Monat sind wir freitags bis 16 Uhr erreichbar.'],
           ['Projekt abgeschlossen', 9, 'Der Umbau ist fertig. Danke an alle, die mitgeholfen haben!']
         ],
-        polls: [
-          ['Was gibt es bei der Firmenfeier?', [['Grillbuffet', 19], ['Pizza', 12], ['Foodtruck', 15]]],
-          ['Welcher Tag passt für die Schulung?', [['Mittwoch', 13], ['Donnerstag', 8]]]
-        ]
+        poll: ['Was gibt es bei der Firmenfeier?', 'Wir bestellen das Essen für alle. Worauf hast du Lust?',
+          [['Grillbuffet', 19], ['Pizza', 12], ['Foodtruck', 15]]]
       },
       message: function (name, club, color) {
         return 'Guten Tag,\n\nich interessiere mich für eine App für ' +
@@ -75,11 +76,14 @@
     en: {
       locale: 'en-GB',
       tabs: { events: 'Events', news: 'News', polls: 'Polls' },
+      titles: { events: 'Events', news: 'News', polls: 'Polls' },
       time: function (t) { return t; },
-      going: function (n) { return n + ' going'; },
-      yes: 'Accept', no: 'Decline',
-      votes: function (n) { return n + ' votes'; },
-      pollHint: 'Tap to vote',
+      going: function (n) { return n + ' accepted'; },
+      yes: 'Accept', no: 'Decline', saidYes: 'Accepted', saidNo: 'Declined',
+      pollMeta: function (date) { return 'One answer · Runs until ' + date; },
+      answered: 'answered', yourAnswer: 'Your answer',
+      send: 'Send answer', change: 'Change answer', withdraw: 'Withdraw',
+      results: 'Results', votes: function (n) { return n + ' participants'; },
       sample: 'Sample view', close: 'Close',
       copied: 'Link copied.', copyFailed: 'Please copy this link: ',
       club: {
@@ -95,10 +99,8 @@
           ['Photos from the last party', 5, 'The best pictures are now in the gallery.'],
           ['Invitation to the meeting', 9, 'The agenda is set. You will find all documents here in the app.']
         ],
-        polls: [
-          ['Where should our next trip go?', [['Theme park', 14], ['City tour', 9], ['Boat trip', 17]]],
-          ['When suits you for the volunteer day?', [['Saturday morning', 16], ['Friday afternoon', 7]]]
-        ]
+        poll: ['Where should our next trip go?', 'We are planning a trip for everyone. What do you like best?',
+          [['Theme park', 14], ['City tour', 9], ['Boat trip', 17]]]
       },
       company: {
         name: 'Your company',
@@ -113,10 +115,8 @@
           ['New opening hours', 5, 'From next month you can reach us until 4 pm on Fridays.'],
           ['Project completed', 9, 'The renovation is finished. Thanks to everyone who helped!']
         ],
-        polls: [
-          ['What should we eat at the party?', [['Barbecue', 19], ['Pizza', 12], ['Food truck', 15]]],
-          ['Which day suits you for the training?', [['Wednesday', 13], ['Thursday', 8]]]
-        ]
+        poll: ['What should we eat at the party?', 'We are ordering food for everyone. What would you like?',
+          [['Barbecue', 19], ['Pizza', 12], ['Food truck', 15]]]
       },
       message: function (name, club, color) {
         return 'Hello,\n\nI am interested in an app for ' +
@@ -128,11 +128,14 @@
   };
   var t = TEXT[lang];
 
+  // The icons of the real app (24 × 24, filled).
   var ICONS = {
-    events: 'M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
-    news: 'M4 5h13v14H5a1 1 0 0 1-1-1zM17 9h3v9a1 1 0 0 1-1 1h-2M7.5 9h6M7.5 12.5h6M7.5 16h4',
-    polls: 'M6 20v-7M12 20V4M18 20v-10',
-    place: 'M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z'
+    events: 'M7 2v2H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2H7zm-2 7h14v10H5V9z',
+    news: 'M4 4h13v14a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2V4zm15 4h1a1 1 0 0 1 1 1v9a2 2 0 0 1-4 0V8h2zM7 7v4h7V7H7zm0 6v1.5h7V13H7zm0 3v1.5h7V16H7z',
+    polls: 'M4 5h2v2H4V5zm4 0h12v2H8V5zm-4 6h2v2H4v-2zm4 0h12v2H8v-2zm-4 6h2v2H4v-2zm4 0h12v2H8v-2z',
+    place: 'M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z',
+    share: 'M18 16.1c-.8 0-1.5.3-2 .8l-7.1-4.2c.1-.2.1-.5.1-.7s0-.5-.1-.7l7-4.1c.5.5 1.3.8 2.1.8 1.7 0 3-1.3 3-3s-1.3-3-3-3-3 1.3-3 3c0 .2 0 .5.1.7l-7 4.1C7.5 9.3 6.8 9 6 9c-1.7 0-3 1.3-3 3s1.3 3 3 3c.8 0 1.5-.3 2-.8l7.1 4.2c-.1.2-.1.4-.1.6 0 1.6 1.3 2.9 2.9 2.9s2.9-1.3 2.9-2.9-1.2-2.9-2.8-2.9z',
+    dark: 'M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z'
   };
 
   // --- Small helpers ---------------------------------------------------------------------------
@@ -195,40 +198,100 @@
     return letters || '★';
   }
 
-  // --- Colours: any colour must stay readable (WCAG contrast of at least 4.5 : 1) ----------------
+  // --- Colours: the same steps as in the real app (packages/branding/theme.mjs) ------------------
+  // From one main colour it derives every shade and keeps text readable (contrast of 4.5 : 1).
+
+  var ACCENT = '#c9a24a'; // the gold of our two club apps
+  var MIN = 4.5;
 
   function rgb(hex) {
     return [1, 3, 5].map(function (i) { return parseInt(hex.slice(i, i + 2), 16); });
   }
 
+  function hex(color) {
+    return '#' + color.map(function (v) {
+      return Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0');
+    }).join('');
+  }
+
+  /** Makes a colour lighter or darker by the given share (HSL lightness), keeping its hue. */
+  function shift(color, delta) {
+    var c = rgb(color).map(function (v) { return v / 255; });
+    var max = Math.max.apply(null, c);
+    var min = Math.min.apply(null, c);
+    var l = (max + min) / 2;
+    var next = Math.min(1, Math.max(0, l + delta));
+    // Chroma relative to its maximum at this lightness is the saturation; keep it.
+    var room = 1 - Math.abs(2 * l - 1);
+    var factor = room === 0 ? 0 : (1 - Math.abs(2 * next - 1)) / room;
+    return hex(c.map(function (v) { return ((v - l) * factor + next) * 255; }));
+  }
+
+  /** Mixes two colours; share is the part of the second one (0 to 1). */
+  function mix(a, b, share) {
+    var y = rgb(b);
+    return hex(rgb(a).map(function (v, i) { return v + (y[i] - v) * share; }));
+  }
+
   function luminance(color) {
-    var c = color.map(function (v) {
+    var c = rgb(color).map(function (v) {
       v /= 255;
       return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
     });
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
   }
 
-  /** Mixes a colour with black (0) or white (255). */
-  function mix(color, target, share) {
-    return color.map(function (v) { return Math.round(v + (target - v) * share); });
+  function contrast(a, b) {
+    var x = luminance(a);
+    var y = luminance(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
   }
 
-  function css(color) { return 'rgb(' + color.join(' ') + ')'; }
+  /** Moves a colour's lightness away from the other colour until the contrast is high enough. */
+  function readable(color, other, min) {
+    var step = luminance(other) > 0.18 ? -0.01 : 0.01;
+    var result = color;
+    for (var i = 1; i <= 100 && contrast(result, other) < min; i += 1) result = shift(color, step * i);
+    return result;
+  }
 
-  function applyColor(node, hex) {
-    var main = rgb(hex);
-    var light = luminance(main);
-    // White or black text, whichever reads better; the gradient then moves away from the text.
-    var whiteText = 1.05 / (light + 0.05) >= (light + 0.05) / 0.05;
-    // The colour as text on white: darkened until it is readable.
-    var ink = main;
-    while (1.05 / (luminance(ink) + 0.05) < 4.5) ink = mix(ink, 0, 0.08);
-    node.style.setProperty('--app', css(main));
-    node.style.setProperty('--app-end', css(whiteText ? mix(main, 0, 0.4) : mix(main, 255, 0.3)));
-    node.style.setProperty('--app-on', whiteText ? '#fff' : '#000');
-    node.style.setProperty('--app-ink', css(ink));
-    node.style.setProperty('--app-tint', css(mix(main, 255, 0.86)));
+  /** Text colour softened towards the backgrounds, as far as it stays readable on both. */
+  function soft(text, backgrounds, most) {
+    var worst = contrast(text, backgrounds[0]) < contrast(text, backgrounds[1]) ? backgrounds[0] : backgrounds[1];
+    for (var share = most; share > 0; share -= 0.02) {
+      var color = mix(text, worst, share);
+      if (contrast(color, backgrounds[0]) >= MIN && contrast(color, backgrounds[1]) >= MIN) return color;
+    }
+    return text;
+  }
+
+  function applyColor(node, primary) {
+    var on = contrast(primary, '#ffffff') >= contrast(primary, '#111418') ? '#ffffff' : '#111418';
+    var bg = mix('#f8f8f6', primary, 0.04);
+    var ink = mix('#16181d', primary, 0.12);
+    var deep = readable(shift(primary, -0.1), on, Math.min(MIN, contrast(on, primary)));
+    var bottomInk = mix(shift(primary, -0.22), '#000000', 0.1);
+    var barTop = readable(deep, on, MIN);
+    var barBottom = readable(bottomInk, on, MIN);
+    var colors = {
+      primary: primary,
+      deep: deep,
+      on: on,
+      'on-soft': soft(on, [primary, deep], 0.18),
+      'bar-top': barTop,
+      'bar-bottom': barBottom,
+      'on-bar': soft(on, [barTop, barBottom], 0.4),
+      text: readable(readable(primary, '#ffffff', MIN), bg, MIN),
+      accent: ACCENT,
+      'accent-dark': readable(readable(shift(ACCENT, -0.2), '#ffffff', MIN), bg, MIN),
+      bg: bg,
+      ink: ink,
+      'ink-2': mix(ink, bg, 0.22),
+      muted: readable(readable(mix(ink, bg, 0.45), '#ffffff', MIN), bg, MIN),
+      line: mix(bg, primary, 0.1),
+      'line-strong': mix(bg, primary, 0.22)
+    };
+    Object.keys(colors).forEach(function (key) { node.style.setProperty('--app-' + key, colors[key]); });
   }
 
   // --- State -----------------------------------------------------------------------------------
@@ -241,6 +304,7 @@
 
   var state = { name: '', kind: 'club', color: swatches[0].value, answers: {}, votes: {} };
   var phones = [];
+  var pollCount = 0; // each phone's poll needs its own group of radio buttons
 
   function sample() { return t[state.kind]; }
 
@@ -253,11 +317,19 @@
     var header = el('div', 'demo-header');
     var emblem = el('span', 'demo-emblem');
     emblem.setAttribute('aria-hidden', 'true');
-    var title = el('strong', 'demo-name');
-    var subtitle = el('span', 'demo-sub');
+    var title = el('strong', 'demo-title');
+    var name = el('span', 'demo-sub');
     var titles = el('div', 'demo-titles');
-    titles.append(title, subtitle);
-    header.append(emblem, titles);
+    titles.append(title, name);
+    // Share, help and dark mode are only pictures here.
+    var tools = el('div', 'demo-tools');
+    tools.setAttribute('aria-hidden', 'true');
+    [icon('share'), '?', icon('dark')].forEach(function (content) {
+      var tool = el('span', 'demo-tool');
+      tool.append(content);
+      tools.appendChild(tool);
+    });
+    header.append(emblem, titles, tools);
     var body = el('div', 'demo-body');
     var nav = el('div', 'demo-tabs');
     var updates = [];
@@ -275,95 +347,146 @@
 
     function events() {
       var previous = new Date();
+      var month = '';
       sample().events.forEach(function (event, index) {
         var key = state.kind + index;
         var date = upcoming(event[1], event[2], previous);
         previous = date;
-        var card = el('div', 'demo-card demo-event');
-        var tile = el('span', 'demo-date');
-        tile.setAttribute('aria-hidden', 'true');
-        tile.append(
-          el('span', 'demo-month', format(date, { month: 'short' }).replace('.', '')),
+        var heading = format(date, { month: 'long', year: 'numeric' });
+        if (heading !== month) body.appendChild(el('div', 'demo-month', heading));
+        month = heading;
+        var card = el('div', 'demo-card');
+        var head = el('div', 'demo-event');
+        var badge = el('span', 'demo-date');
+        badge.setAttribute('aria-hidden', 'true');
+        badge.append(
+          el('span', 'demo-mon', format(date, { month: 'short' }).replace('.', '')),
           el('span', 'demo-day', String(date.getDate()))
         );
-        var info = el('div', 'demo-info');
-        var place = el('span', 'demo-muted demo-place');
+        var when = { weekday: 'short', day: 'numeric', month: 'short' };
+        // Like the real app: the year only where it is not this year.
+        if (date.getFullYear() !== new Date().getFullYear()) when.year = 'numeric';
+        var place = el('span', 'demo-place');
         place.append(icon('place'), el('span', '', event[4]));
+        var info = el('div', 'demo-info');
         info.append(
           el('strong', '', event[0]),
-          el('span', 'demo-muted', format(date, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + t.time(event[3])),
+          el('span', 'demo-when', format(date, when) + ' · ' + t.time(event[3])),
           place
         );
+        head.append(badge, info);
         var row = el('div', 'demo-answer');
-        var yes = button('demo-choice', t.yes);
-        var no = button('demo-choice', t.no);
-        var count = el('span', 'demo-muted');
+        var yes = button('demo-btn demo-choice demo-yes');
+        var no = button('demo-btn demo-choice demo-no');
         [[yes, 'yes'], [no, 'no']].forEach(function (choice) {
           choice[0].addEventListener('click', function () {
             // Tapping the same answer again takes it back.
             state.answers[key] = state.answers[key] === choice[1] ? '' : choice[1];
             refresh();
           });
+          row.appendChild(choice[0]);
         });
-        row.append(yes, no, count);
-        card.append(tile, info, row);
+        var count = el('span', 'demo-count');
+        row.appendChild(count);
+        card.append(head, row);
         body.appendChild(card);
         updates.push(function () {
-          yes.setAttribute('aria-pressed', String(state.answers[key] === 'yes'));
-          no.setAttribute('aria-pressed', String(state.answers[key] === 'no'));
-          count.textContent = t.going(event[5] + (state.answers[key] === 'yes' ? 1 : 0));
+          var mine = state.answers[key];
+          yes.setAttribute('aria-pressed', String(mine === 'yes'));
+          no.setAttribute('aria-pressed', String(mine === 'no'));
+          yes.textContent = mine === 'yes' ? t.saidYes : t.yes;
+          no.textContent = mine === 'no' ? t.saidNo : t.no;
+          count.textContent = t.going(event[5] + (mine === 'yes' ? 1 : 0));
         });
       });
     }
 
     function news() {
       sample().news.forEach(function (item, index) {
-        var card = el('div', 'demo-card demo-news');
+        var card = el('div', 'demo-card');
         if (index === 0) {
           var picture = el('span', 'demo-picture');
           picture.setAttribute('aria-hidden', 'true');
           card.appendChild(picture);
         }
-        card.append(
-          el('span', 'demo-muted', format(daysFromToday(-item[1]), { day: 'numeric', month: 'long', year: 'numeric' })),
+        var text = el('div', 'demo-news');
+        text.append(
+          el('span', 'demo-news-date', format(daysFromToday(-item[1]), { day: 'numeric', month: 'long', year: 'numeric' })),
           el('strong', '', item[0]),
-          el('span', '', item[2])
+          el('span', 'demo-excerpt', item[2])
         );
+        card.appendChild(text);
         body.appendChild(card);
       });
     }
 
     function polls() {
-      sample().polls.forEach(function (poll, index) {
-        var key = state.kind + index;
-        var card = el('div', 'demo-card demo-poll');
-        card.appendChild(el('strong', '', poll[0]));
-        var bars = poll[1].map(function (option, choice) {
-          var row = button('demo-option');
-          var bar = el('span', 'demo-bar');
-          var share = el('span', 'demo-share');
-          row.append(bar, el('span', 'demo-label', option[0]), share);
-          row.addEventListener('click', function () {
-            state.votes[key] = state.votes[key] === choice ? undefined : choice;
-            refresh();
-          });
-          card.appendChild(row);
-          return { row: row, bar: bar, share: share };
-        });
-        var note = el('span', 'demo-muted');
-        card.appendChild(note);
-        body.appendChild(card);
-        updates.push(function () {
-          var mine = state.votes[key];
-          var counts = poll[1].map(function (option, choice) { return option[1] + (mine === choice ? 1 : 0); });
-          var total = counts.reduce(function (sum, n) { return sum + n; }, 0);
-          bars.forEach(function (bar, choice) {
-            var percent = Math.round(counts[choice] / total * 100) + ' %';
-            bar.row.setAttribute('aria-pressed', String(mine === choice));
-            bar.bar.style.width = counts[choice] / total * 100 + '%';
-            bar.share.textContent = percent;
-          });
-          note.textContent = t.votes(total) + (mine === undefined ? ' · ' + t.pollHint : '');
+      var poll = sample().poll;
+      var options = poll[2];
+      var card = el('div', 'demo-card demo-poll');
+      var meta = el('span', 'demo-meta');
+      var ends = format(daysFromToday(10), { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + t.time('20:00');
+      var form = el('fieldset');
+      form.appendChild(el('legend', '', t.yourAnswer));
+      pollCount += 1;
+      var inputs = options.map(function (option) {
+        var label = el('label', 'demo-option');
+        var input = el('input');
+        input.type = 'radio';
+        input.name = 'demo-poll-' + pollCount;
+        label.append(input, el('span', '', option[0]));
+        form.appendChild(label);
+        input.addEventListener('change', function () { send.disabled = false; });
+        return input;
+      });
+      var row = el('div', 'demo-buttons');
+      var send = button('demo-btn demo-primary');
+      var withdraw = button('demo-btn', t.withdraw);
+      row.append(send, withdraw);
+      send.addEventListener('click', function () {
+        state.votes[state.kind] = inputs.findIndex(function (input) { return input.checked; });
+        refresh();
+      });
+      withdraw.addEventListener('click', function () {
+        delete state.votes[state.kind];
+        refresh();
+        inputs[0].focus();
+      });
+      var results = el('div', 'demo-results');
+      var total = el('span', 'demo-meta');
+      results.append(el('strong', '', t.results), total);
+      var bars = options.map(function (option) {
+        var head = el('div', 'demo-bar-head');
+        var value = el('span');
+        head.append(el('span', '', option[0]), value);
+        var bar = el('span', 'demo-bar');
+        var fill = el('span');
+        bar.appendChild(fill);
+        results.append(head, bar);
+        return { value: value, fill: fill };
+      });
+      card.append(el('strong', '', poll[0]), meta, el('span', '', poll[1]), form, row, results);
+      body.appendChild(card);
+      var shown; // the vote the radios show; a choice not yet sent must survive a change of name or colour
+      updates.push(function () {
+        var mine = state.votes[state.kind];
+        var voted = mine !== undefined;
+        if (mine !== shown) {
+          inputs.forEach(function (input, choice) { input.checked = choice === mine; });
+          shown = mine;
+        }
+        send.disabled = !inputs.some(function (input) { return input.checked; });
+        send.textContent = voted ? t.change : t.send;
+        meta.textContent = t.pollMeta(ends) + (voted ? ' · ' + t.answered : '');
+        withdraw.hidden = !voted;
+        // As in the real app, the results show once you have answered.
+        results.hidden = !voted;
+        var counts = options.map(function (option, choice) { return option[1] + (mine === choice ? 1 : 0); });
+        var sum = counts.reduce(function (a, b) { return a + b; }, 0);
+        total.textContent = t.votes(sum);
+        bars.forEach(function (bar, choice) {
+          bar.value.textContent = counts[choice] + ' · ' + Math.round(counts[choice] / sum * 100) + ' %';
+          bar.fill.style.width = counts[choice] / sum * 100 + '%';
         });
       });
     }
@@ -376,15 +499,15 @@
         body.textContent = '';
         ({ events: events, news: news, polls: polls })[tab]();
         body.scrollTop = 0;
-        subtitle.textContent = t.tabs[tab];
+        title.textContent = t.titles[tab];
         tabButtons.forEach(function (item) { item.node.setAttribute('aria-pressed', String(item.key === tab)); });
         phone.update();
       },
       /** Name, colour, answers and votes, without touching the rest. */
       update: function () {
-        var name = state.name || sample().name;
-        title.textContent = name;
-        emblem.textContent = initials(name);
+        var shownName = state.name || sample().name;
+        name.textContent = shownName;
+        emblem.textContent = initials(shownName);
         applyColor(root, state.color);
         updates.forEach(function (update) { update(); });
       }
