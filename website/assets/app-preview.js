@@ -166,11 +166,12 @@
     return new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
   }
 
-  /** The first given weekday that is at least `days` days ahead, but not between 24 Dec and 1 Jan. */
-  function upcoming(days, weekday) {
+  /** The first given weekday that is at least `days` days ahead and after the event before it,
+   *  but not between 24 Dec and 1 Jan. */
+  function upcoming(days, weekday, previous) {
     var ahead = days + (weekday - daysFromToday(days).getDay() + 7) % 7;
     var date = daysFromToday(ahead);
-    while ((date.getMonth() === 11 && date.getDate() >= 24) || (date.getMonth() === 0 && date.getDate() === 1)) {
+    while (date <= previous || (date.getMonth() === 11 && date.getDate() >= 24) || (date.getMonth() === 0 && date.getDate() === 1)) {
       ahead += 7;
       date = daysFromToday(ahead);
     }
@@ -273,9 +274,11 @@
     root.appendChild(app);
 
     function events() {
+      var previous = new Date();
       sample().events.forEach(function (event, index) {
         var key = state.kind + index;
-        var date = upcoming(event[1], event[2]);
+        var date = upcoming(event[1], event[2], previous);
+        previous = date;
         var card = el('div', 'demo-card demo-event');
         var tile = el('span', 'demo-date');
         tile.setAttribute('aria-hidden', 'true');
