@@ -12,7 +12,6 @@
   <link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/">
   <link rel="stylesheet" href="/assets/site.css">
   <script src="/assets/phones.js" defer></script>
-  <script src="/assets/app-preview.js" defer></script>
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 </head>
 <body class="home">
@@ -92,59 +91,16 @@
       </div>
     </section>
 
-    <!-- Sample app in the visitor's name and colour. assets/app-preview.js builds the phone and
-         unhides the section; without scripts it stays hidden. -->
-    <section id="app-preview" class="section app-builder" hidden>
-      <div class="wrap app-row">
-        <div class="app-setup">
-          <p class="kicker">App preview</p>
-          <h2>Your app in 30 seconds</h2>
-          <p class="section-lead">Enter the name of your club or company and pick two colours. The phone instantly shows what your app could look like. Go ahead and tap it.</p>
-          <div class="app-fields">
-            <label class="app-label" for="app-name">Name</label>
-            <input id="app-name" class="app-name" type="text" maxlength="70" autocomplete="organization" placeholder="e.g. Sampletown FC">
-            <fieldset>
-              <legend class="app-label">Who is it for?</legend>
-              <div class="app-kinds">
-                <label><input type="radio" name="app-kind" value="club" checked><span>Club</span></label>
-                <label><input type="radio" name="app-kind" value="company"><span>Company</span></label>
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend class="app-label">Main colour</legend>
-              <div class="app-colors">
-                <input type="radio" name="app-color" value="#1f4a9c" aria-label="Blue" title="Blue" checked>
-                <input type="radio" name="app-color" value="#0f6d78" aria-label="Teal" title="Teal">
-                <input type="radio" name="app-color" value="#1c6b34" aria-label="Green" title="Green">
-                <input type="radio" name="app-color" value="#e2711d" aria-label="Orange" title="Orange">
-                <input type="radio" name="app-color" value="#b3202a" aria-label="Red" title="Red">
-                <input type="radio" name="app-color" value="#6d1f35" aria-label="Burgundy" title="Burgundy">
-                <input type="radio" name="app-color" value="#2b3236" aria-label="Anthracite" title="Anthracite">
-                <label class="app-custom"><input id="app-color-custom" type="color" value="#1f4a9c"><span>Custom colour</span></label>
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend class="app-label">Second colour</legend>
-              <div class="app-colors">
-                <input type="radio" name="app-accent" value="#c9a24a" aria-label="Gold" title="Gold" checked>
-                <input type="radio" name="app-accent" value="#b4bcc2" aria-label="Silver" title="Silver">
-                <input type="radio" name="app-accent" value="#f2c230" aria-label="Yellow" title="Yellow">
-                <input type="radio" name="app-accent" value="#c62f36" aria-label="Red" title="Red">
-                <input type="radio" name="app-accent" value="#2f6fc4" aria-label="Blue" title="Blue">
-                <input type="radio" name="app-accent" value="#ffffff" aria-label="White" title="White">
-                <input type="radio" name="app-accent" value="#1b1f22" aria-label="Black" title="Black">
-                <label class="app-custom"><input id="app-accent-custom" type="color" value="#c9a24a" aria-label="Custom second colour"><span>Custom colour</span></label>
-              </div>
-            </fieldset>
+    <!-- Leads to the app preview, which has its own page. -->
+    <section id="app-preview" class="section">
+      <div class="wrap">
+        <div class="app-teaser panel glow-card reveal">
+          <div>
+            <p class="kicker">App preview</p>
+            <h2>Your app in 30 seconds</h2>
+            <p class="section-lead">Enter the name of your club or company, pick two colours and instantly see what your app could look like.</p>
           </div>
-        </div>
-        <div class="app-stage"></div>
-        <div class="app-actions">
-          <a class="button app-request" href="#contact">Request an app like this</a>
-          <button class="button button-ghost app-present" type="button">Present</button>
-          <button class="button button-ghost app-copy" type="button">Copy link</button>
-          <p class="app-status" role="status"></p>
-          <p class="form-note">Sample view with made-up content. The preview runs only in your browser. What you enter reaches us only when you send the contact form.</p>
+          <a class="button" href="/en/app-preview/">Try the preview</a>
         </div>
       </div>
     </section>

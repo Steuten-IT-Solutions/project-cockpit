@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ihre App in 30 Sekunden · Steuten IT Solutions</title>
+  <meta name="description" content="Name eingeben, zwei Farben wählen und sofort sehen, wie die eigene App für Verein oder Firma aussehen könnte.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#111618">
+  <link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/app-vorschau/">
+  <link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/app-preview/">
+  <link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/app-vorschau/">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script src="/assets/app-preview.js" defer></script>
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+</head>
+<body>
+  <a class="skip" href="#inhalt">Zum Inhalt springen</a>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a class="brand" href="/" aria-label="Steuten IT Solutions, Startseite">
+        <img src="/assets/logo-light.svg" alt="Steuten IT Solutions" width="146" height="36">
+      </a>
+      <nav aria-label="Hauptnavigation">
+        <a class="nav-section" href="/#leistungen">Leistungen</a>
+        <a class="nav-section" href="/#projekte">Projekte</a>
+        <a class="nav-section" href="/#team">Team</a>
+        <a class="nav-cta" href="#kontakt">Kontakt</a>
+        <a class="lang-switch" href="/en/app-preview/" hreflang="en" lang="en"><span aria-hidden="true">EN</span><span class="sr-only">English</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="inhalt">
+    <!-- Sample app in the visitor's name and colour. assets/app-preview.js builds the phone and
+         unhides the section; without scripts it stays hidden and the note below shows. -->
+    <section class="section app-builder" hidden>
+      <div class="wrap app-row">
+        <div class="app-setup">
+          <p class="kicker">App-Vorschau</p>
+          <h1>Ihre App in 30 Sekunden</h1>
+          <p class="section-lead">Geben Sie den Namen Ihres Vereins oder Ihrer Firma ein und wählen Sie zwei Farben. Das Handy zeigt sofort, wie Ihre App aussehen könnte. Tippen Sie es ruhig an.</p>
+          <div class="app-fields">
+            <label class="app-label" for="app-name">Name</label>
+            <input id="app-name" class="app-name" type="text" maxlength="70" autocomplete="organization" placeholder="z. B. TSV Musterstadt">
+            <fieldset>
+              <legend class="app-label">Für wen?</legend>
+              <div class="app-kinds">
+                <label><input type="radio" name="app-kind" value="club" checked><span>Verein</span></label>
+                <label><input type="radio" name="app-kind" value="company"><span>Firma</span></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend class="app-label">Hauptfarbe</legend>
+              <div class="app-colors">
+                <input type="radio" name="app-color" value="#1f4a9c" aria-label="Blau" title="Blau" checked>
+                <input type="radio" name="app-color" value="#0f6d78" aria-label="Petrol" title="Petrol">
+                <input type="radio" name="app-color" value="#1c6b34" aria-label="Grün" title="Grün">
+                <input type="radio" name="app-color" value="#e2711d" aria-label="Orange" title="Orange">
+                <input type="radio" name="app-color" value="#b3202a" aria-label="Rot" title="Rot">
+                <input type="radio" name="app-color" value="#6d1f35" aria-label="Weinrot" title="Weinrot">
+                <input type="radio" name="app-color" value="#2b3236" aria-label="Anthrazit" title="Anthrazit">
+                <label class="app-custom"><input id="app-color-custom" type="color" value="#1f4a9c"><span>Eigene Farbe</span></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend class="app-label">Zweite Farbe</legend>
+              <div class="app-colors">
+                <input type="radio" name="app-accent" value="#c9a24a" aria-label="Gold" title="Gold" checked>
+                <input type="radio" name="app-accent" value="#b4bcc2" aria-label="Silber" title="Silber">
+                <input type="radio" name="app-accent" value="#f2c230" aria-label="Gelb" title="Gelb">
+                <input type="radio" name="app-accent" value="#c62f36" aria-label="Rot" title="Rot">
+                <input type="radio" name="app-accent" value="#2f6fc4" aria-label="Blau" title="Blau">
+                <input type="radio" name="app-accent" value="#ffffff" aria-label="Weiß" title="Weiß">
+                <input type="radio" name="app-accent" value="#1b1f22" aria-label="Schwarz" title="Schwarz">
+                <label class="app-custom"><input id="app-accent-custom" type="color" value="#c9a24a" aria-label="Eigene zweite Farbe"><span>Eigene Farbe</span></label>
+              </div>
+            </fieldset>
+          </div>
+        </div>
+        <div class="app-stage"></div>
+        <div class="app-actions">
+          <a class="button app-request" href="#kontakt">So eine App anfragen</a>
+          <button class="button button-ghost app-present" type="button">Vorführen</button>
+          <button class="button button-ghost app-copy" type="button">Link kopieren</button>
+          <p class="app-status" role="status"></p>
+          <p class="form-note">Beispielansicht mit erfundenen Inhalten. Die Vorschau läuft nur in Ihrem Browser. Ihre Eingaben erreichen uns erst, wenn Sie das Kontaktformular absenden.</p>
+        </div>
+      </div>
+    </section>
+    <noscript>
+      <section class="section">
+        <div class="wrap">
+          <p class="kicker">App-Vorschau</p>
+          <h1>Ihre App in 30 Sekunden</h1>
+          <p>Die Vorschau braucht JavaScript. Bitte schalten Sie es in Ihrem Browser ein, oder schreiben Sie uns einfach.</p>
+        </div>
+      </section>
+    </noscript>
+
+    <section id="kontakt" class="section">
+      <div class="wrap contact-row">
+        <div class="contact-intro reveal">
+          <p class="kicker">Kontakt</p>
+          <h2>Gefällt Ihnen, was Sie sehen?</h2>
+          <p>Schreiben Sie uns, wir melden uns zeitnah bei Ihnen. Mit „So eine App anfragen“ übernehmen wir Ihre Auswahl in die Nachricht.</p>
+          <p>Lieber direkt sprechen? Buchen Sie online einen Termin für ein Teams-Meeting oder ein Telefonat.</p>
+          <p><a class="button button-ghost" href="https://bookings.cloud.microsoft/book/termine@SteutenITSolutions.onmicrosoft.com/" target="_blank" rel="noopener">Termin buchen</a></p>
+          <p class="form-note">Die Terminbuchung läuft über Microsoft Bookings. Mehr dazu in der <a href="/datenschutz/#terminbuchung">Datenschutzerklärung</a>.</p>
+        </div>
+        <form class="contact-form panel reveal" action="/kontakt/senden" method="post">
+          <h2 class="form-title">Kontakt</h2>
+          <label for="name">Name</label>
+          <input id="name" name="name" type="text" autocomplete="name" maxlength="100" required>
+
+          <label for="email">E-Mail-Adresse</label>
+          <input id="email" name="email" type="email" autocomplete="email" maxlength="200" required>
+
+          <label for="message">Nachricht</label>
+          <textarea id="message" name="message" rows="6" minlength="10" maxlength="5000" required></textarea>
+
+          <!-- Left empty by people; bots that fill in every field are recognised by it. -->
+          <div class="hp" aria-hidden="true">
+            <label for="website">Bitte leer lassen</label>
+            <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+          </div>
+
+          <p class="form-note">Ihre Angaben werden nur zur Beantwortung Ihrer Anfrage per E-Mail an uns übermittelt. Mehr dazu in der <a href="/datenschutz/#kontaktformular">Datenschutzerklärung</a>.</p>
+          <button class="button" type="submit">Nachricht senden</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <span>© 2026 Steuten IT Solutions</span>
+      <nav aria-label="Rechtliches">
+        <a href="/impressum/">Impressum</a>
+        <a href="/datenschutz/">Datenschutz</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

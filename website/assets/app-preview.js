@@ -1,4 +1,4 @@
-// "Ihre App in 30 Sekunden" on the home page (German and English): visitors enter the name of
+// "Ihre App in 30 Sekunden" (pages /app-vorschau/ and /en/app-preview/): visitors enter the name of
 // their club or company and pick two colours, and a phone shows a sample app in that look, with
 // events, news and polls they can tap. The sample looks like the real club app: colours, sizes and
 // parts follow its styles (repository Kompanie-App-Template, packages/branding/theme.mjs and
@@ -537,7 +537,7 @@
   bar.append(el('span', '', t.sample), close);
   var stage = el('div', 'app-show-stage');
   dialog.append(bar, stage);
-  dialog.setAttribute('aria-label', section.querySelector('h2').textContent);
+  dialog.setAttribute('aria-label', section.querySelector('h1').textContent);
   document.body.appendChild(dialog);
 
   phones = Object.keys(t.tabs).map(createPhone);
@@ -601,7 +601,7 @@
     picker.custom.addEventListener('input', function () { choose(picker.custom.value); });
   });
 
-  // --- Shared link: /#name=…&kind=club&color=1f4a9c&accent=c9a24a -------------------------------------------------
+  // --- Shared link: …#name=…&kind=club&color=1f4a9c&accent=c9a24a ----------------------------
 
   function link() {
     var params = new URLSearchParams({
