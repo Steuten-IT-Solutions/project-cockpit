@@ -1,5 +1,6 @@
-/* Company website (www). Static, no scripts, no external resources: the CSP of its Apache
-   site (bin/server-setup.sh, step "website") allows only files from this host.
+/* Company website (www). Static, two small scripts (phones.js and app-preview.js), no external
+   resources: the CSP of its Apache site (bin/server-setup.sh, step "website") allows only files
+   from this host.
    Design: dark anthracite like the logo, with silver light and glass surfaces. All motion is
    plain CSS, is decoration only and is switched off for visitors who ask for reduced motion.
    Scroll effects use scroll-driven animations where the browser supports them; elsewhere the
@@ -381,6 +382,193 @@ h1, h2, h3 { line-height: 1.15; letter-spacing: -0.025em; }
   box-shadow: 0 0 0 5px #262d30, 0 0 0 6px rgb(255 255 255 / 14%), 0 24px 50px rgb(0 0 0 / 50%);
 }
 .project:hover .project-shot { transform: translateY(6px) rotate(-2deg); }
+
+/* App preview ("Ihre App in 30 Sekunden"), built by assets/app-preview.js. */
+.app-row { display: grid; gap: 28px; }
+.app-setup .section-lead { margin-bottom: 24px; }
+.app-setup h1 { margin-bottom: 28px; font-size: clamp(1.9rem, 5vw, 3rem); font-weight: 750; }
+/* On the home page: a panel that leads to the preview's own page. */
+.app-teaser { display: grid; gap: 24px; justify-items: start; }
+.app-teaser .section-lead { margin-bottom: 0; }
+.app-fields { display: grid; gap: 18px; max-width: 460px; }
+.app-fields fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.app-label { padding: 0; font-weight: 600; font-size: 0.95rem; }
+.app-fields > .app-label { margin-bottom: -10px; }
+.app-name {
+  width: 100%;
+  padding: 13px 15px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: rgb(0 0 0 / 25%);
+  color: var(--text);
+  font: inherit;
+}
+.app-name::placeholder { color: var(--muted); opacity: 1; }
+
+.app-kinds { display: inline-flex; margin-top: 8px; padding: 4px; border: 1px solid var(--border-strong); border-radius: 999px; }
+.app-kinds label { position: relative; cursor: pointer; }
+.app-kinds input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.app-kinds span { display: block; padding: 7px 22px; border-radius: 999px; color: var(--muted); font-weight: 600; }
+.app-kinds input:checked + span { background: var(--silver); color: #111618; }
+.app-kinds input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+.app-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
+.app-colors input[type="radio"] {
+  appearance: none;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 30%);
+  cursor: pointer;
+}
+.app-colors input[type="radio"]:checked { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px #ffffff; }
+.app-colors input[type="radio"]:focus-visible { outline-offset: 7px; border-radius: 50%; }
+.app-custom { display: inline-flex; align-items: center; gap: 8px; color: var(--silver); font-size: 0.95rem; cursor: pointer; }
+.app-custom input { width: 44px; height: 36px; padding: 2px; border: 1px solid var(--border-strong); border-radius: 10px; background: none; cursor: pointer; }
+
+.app-logo-row { position: relative; display: flex; flex-wrap: wrap; gap: 12px; margin: 10px 0; }
+.app-logo-row .button { padding: 9px 18px; font-size: 0.95rem; }
+#app-logo:focus-visible + label { outline: 3px solid var(--accent); outline-offset: 2px; }
+.app-logo-remove[hidden] { display: none; }
+.app-logo p { margin: 0; }
+.app-logo .app-logo-status:not(:empty) { margin-bottom: 8px; }
+
+.app-stage { display: grid; place-items: center; }
+.app-actions { display: flex; flex-wrap: wrap; gap: 12px; align-content: start; }
+.app-actions p { flex-basis: 100%; margin: 0; }
+.app-status { overflow-wrap: anywhere; color: var(--silver); }
+.app-status:empty { display: none; }
+
+/* The phone. The app inside is drawn like the real club app on a phone 390 pixels wide; --u is one
+   of its pixels, so the whole app scales with it. The colours --app-* come from the script. */
+.demo-phone {
+  --u: min(0.74px, 0.2vw);
+  padding: calc(9 * var(--u));
+  border-radius: calc(54 * var(--u));
+  background: linear-gradient(145deg, #3a4246, #15191b);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 14%), 0 40px 80px rgb(0 0 0 / 55%), inset 0 1px 0 rgb(255 255 255 / 20%);
+}
+.demo-app {
+  display: flex;
+  flex-direction: column;
+  width: calc(390 * var(--u));
+  height: calc(800 * var(--u));
+  overflow: hidden;
+  border-radius: calc(46 * var(--u));
+  background: var(--app-bg);
+  color: var(--app-ink);
+  color-scheme: light;
+  font: calc(16 * var(--u))/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+.demo-app :focus-visible { outline-color: var(--app-text); outline-offset: -3px; }
+.demo-tabs :focus-visible { outline-color: var(--app-on); }
+.demo-app button { font: inherit; cursor: pointer; }
+.demo-app svg { flex: none; display: block; fill: currentColor; }
+.demo-app [hidden] { display: none; }
+
+.demo-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--u));
+  padding: calc(18 * var(--u)) calc(14 * var(--u)) calc(14 * var(--u));
+  border-bottom: calc(3 * var(--u)) solid var(--app-accent);
+  background: radial-gradient(120% 140% at 0% 0%, rgb(255 255 255 / 10%), transparent 55%), linear-gradient(180deg, var(--app-primary), var(--app-deep));
+  box-shadow: 0 calc(2 * var(--u)) calc(10 * var(--u)) rgb(0 0 0 / 25%);
+  color: var(--app-on);
+}
+.demo-header::after { content: ""; position: absolute; inset: auto 0 calc(3 * var(--u)); height: 1px; background: color-mix(in srgb, var(--app-accent) 45%, transparent); }
+.demo-emblem { flex: none; display: grid; place-items: center; width: calc(42 * var(--u)); height: calc(42 * var(--u)); border-radius: 50%; background: var(--app-primary); box-shadow: 0 calc(2 * var(--u)) calc(5 * var(--u)) rgb(0 0 0 / 40%); font-size: calc(17 * var(--u)); font-weight: 700; }
+/* A logo is as high as in the app; a very wide one gets smaller, so that the name keeps its room. */
+.demo-logo { flex: none; width: auto; height: calc(42 * var(--u)); max-width: calc(104 * var(--u)); object-fit: contain; filter: drop-shadow(0 calc(2 * var(--u)) calc(3 * var(--u)) rgb(0 0 0 / 35%)); }
+.demo-titles { flex: 1; min-width: 0; }
+.demo-title { display: block; overflow: hidden; font-size: calc(17.2 * var(--u)); line-height: 1.1; letter-spacing: 0.03em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+/* Two lines instead of the app's one, because the name is what visitors want to see here. */
+.demo-sub { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; color: var(--app-on-soft); font-size: calc(13.1 * var(--u)); line-height: 1.3; }
+.demo-tools { display: flex; gap: calc(8 * var(--u)); }
+.demo-tool { display: grid; place-items: center; width: calc(32 * var(--u)); height: calc(32 * var(--u)); border: 1px solid var(--app-on-soft); border-radius: 50%; font-weight: 700; line-height: 1; }
+.demo-tool svg { width: calc(18 * var(--u)); height: calc(18 * var(--u)); }
+
+.demo-body { flex: 1; display: flex; flex-direction: column; gap: calc(10 * var(--u)); min-height: 0; overflow-y: auto; padding: calc(18 * var(--u)) calc(16 * var(--u)) calc(24 * var(--u)); scrollbar-width: none; }
+.demo-card { flex: none; overflow: hidden; border: 1px solid var(--app-line); border-radius: calc(12 * var(--u)); background: #ffffff; box-shadow: 0 calc(4 * var(--u)) calc(14 * var(--u)) rgb(0 0 0 / 7%); }
+
+.demo-month { flex: none; display: flex; align-items: center; gap: calc(12 * var(--u)); margin: calc(14 * var(--u)) calc(2 * var(--u)) calc(2 * var(--u)); color: var(--app-text); font-size: calc(14.7 * var(--u)); font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
+.demo-month:first-child { margin-top: calc(4 * var(--u)); }
+.demo-month::before, .demo-month::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--app-accent) 30%, var(--app-accent) 70%, transparent); }
+
+.demo-event { display: flex; gap: calc(14 * var(--u)); padding: calc(12 * var(--u)) calc(14 * var(--u)); }
+.demo-date { flex: none; align-self: flex-start; display: flex; flex-direction: column; width: calc(54 * var(--u)); overflow: hidden; border: calc(1.5 * var(--u)) solid var(--app-accent); border-radius: calc(9 * var(--u)); background: var(--app-primary); color: var(--app-on); text-align: center; }
+.demo-mon { padding: calc(2 * var(--u)) 0; background: var(--app-accent); color: var(--app-on-accent); font-size: calc(11.2 * var(--u)); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+.demo-day { padding: calc(6 * var(--u)) 0 calc(7 * var(--u)); font-size: calc(24 * var(--u)); font-weight: 700; line-height: 1; }
+.demo-info { display: flex; flex-direction: column; min-width: 0; }
+.demo-info strong { font-size: calc(17.6 * var(--u)); font-weight: 600; letter-spacing: 0.02em; }
+.demo-when, .demo-place { color: var(--app-ink-2); font-size: calc(13.8 * var(--u)); }
+.demo-place { display: flex; align-items: center; gap: calc(4 * var(--u)); color: var(--app-muted); }
+.demo-place svg { width: calc(13 * var(--u)); height: calc(13 * var(--u)); color: var(--app-accent-dark); }
+
+.demo-btn { min-width: 0; padding: calc(11 * var(--u)) calc(8 * var(--u)); border: calc(1.5 * var(--u)) solid var(--app-line-strong); border-radius: calc(10 * var(--u)); background: #ffffff; color: var(--app-text); }
+.demo-app .demo-btn { font-size: calc(15.2 * var(--u)); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; }
+.demo-primary { border-color: transparent; background: linear-gradient(180deg, var(--app-primary), var(--app-deep)) border-box; box-shadow: inset 0 calc(-2 * var(--u)) 0 rgb(0 0 0 / 18%); color: var(--app-on); }
+.demo-btn:disabled { opacity: 0.5; cursor: default; }
+.demo-answer { display: grid; grid-template-columns: 1fr 1fr; gap: calc(6 * var(--u)) calc(8 * var(--u)); padding: 0 calc(14 * var(--u)) calc(12 * var(--u)) calc(82 * var(--u)); }
+.demo-choice { color: var(--app-ink); }
+.demo-yes[aria-pressed="true"] { border-color: #1f6b3a; background: #1f6b3a; color: #ffffff; }
+.demo-no[aria-pressed="true"] { border-color: #a3301a; background: #a3301a; color: #ffffff; }
+.demo-count { grid-column: 1 / -1; color: var(--app-muted); font-size: calc(13.6 * var(--u)); }
+
+.demo-picture { display: block; aspect-ratio: 16 / 9; border-bottom: calc(3 * var(--u)) solid var(--app-accent); background: radial-gradient(circle at 76% 28%, #ffffff 0 9%, transparent 10%), linear-gradient(168deg, transparent 62%, var(--app-bar-bottom) 62.4%), linear-gradient(197deg, transparent 52%, var(--app-primary) 52.4%), linear-gradient(180deg, var(--app-line-strong), var(--app-bg)); }
+.demo-news { display: flex; flex-direction: column; padding: calc(14 * var(--u)) calc(16 * var(--u)) calc(16 * var(--u)); }
+.demo-news-date { color: var(--app-accent-dark); font-size: calc(12.5 * var(--u)); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.demo-news strong { margin: calc(4 * var(--u)) 0 calc(6 * var(--u)); font-size: calc(20.8 * var(--u)); font-weight: 600; line-height: 1.2; }
+.demo-excerpt { color: var(--app-ink-2); font-size: calc(15.2 * var(--u)); }
+
+.demo-poll { display: flex; flex-direction: column; gap: calc(6 * var(--u)); padding: calc(16 * var(--u)); }
+.demo-poll > strong { font-size: calc(18.4 * var(--u)); line-height: 1.3; }
+.demo-meta { color: var(--app-muted); font-size: calc(13.6 * var(--u)); }
+.demo-poll fieldset { min-width: 0; margin: calc(10 * var(--u)) 0 0; padding: 0; border: 0; }
+.demo-poll legend { padding: 0; font-weight: 600; }
+.demo-option { display: flex; align-items: center; gap: calc(10 * var(--u)); min-height: calc(44 * var(--u)); cursor: pointer; }
+.demo-option input { flex: none; width: calc(20 * var(--u)); height: calc(20 * var(--u)); margin: 0; accent-color: var(--app-text); cursor: pointer; }
+.demo-buttons { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: calc(10 * var(--u)); margin: calc(6 * var(--u)) 0; }
+.demo-results { display: grid; gap: calc(4 * var(--u)); margin-top: calc(8 * var(--u)); }
+.demo-results strong { font-size: calc(18.7 * var(--u)); }
+.demo-bar-head { display: flex; justify-content: space-between; gap: calc(10 * var(--u)); margin-top: calc(8 * var(--u)); font-size: calc(14.7 * var(--u)); }
+.demo-bar { height: calc(10 * var(--u)); overflow: hidden; border-radius: calc(5 * var(--u)); background: var(--app-line); }
+.demo-bar span { display: block; height: 100%; background: var(--app-primary); transition: width 0.4s var(--ease); }
+
+.demo-tabs { flex: none; display: flex; height: calc(69 * var(--u)); border-top: calc(3 * var(--u)) solid var(--app-accent); background: linear-gradient(180deg, var(--app-bar-top), var(--app-bar-bottom)); }
+.demo-tab { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(3 * var(--u)); padding: 0; border: 0; background: none; color: var(--app-on-bar); }
+.demo-app .demo-tab { font-size: calc(11.5 * var(--u)); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; }
+.demo-tab svg { width: calc(24 * var(--u)); height: calc(24 * var(--u)); }
+.demo-tab[aria-pressed="true"] { color: var(--app-on); }
+.demo-tab[aria-pressed="true"]::before { content: ""; position: absolute; inset: 0 22% auto; height: calc(3 * var(--u)); border-radius: 0 0 calc(3 * var(--u)) calc(3 * var(--u)); background: var(--app-accent); }
+
+/* "Vorführen": on a phone the app alone, edge to edge; from 700 px three phones side by side. */
+.app-show { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--text); }
+.app-show[open] { display: flex; flex-direction: column; }
+.app-show-bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 14px; color: var(--muted); font-size: 0.85rem; }
+.app-show-bar .button { padding: 8px 16px; }
+.app-show-stage { flex: 1; min-height: 0; }
+body:has(.app-show[open]) { overflow: hidden; }
+
+@media (max-width: 699px) {
+  .app-show .demo-phone { --u: 1px; height: 100%; padding: 0; border-radius: 0; box-shadow: none; }
+  .app-show .demo-phone ~ .demo-phone { display: none; }
+  .app-show .demo-app { width: 100%; height: 100%; border-radius: 0; }
+  .app-actions .button { flex: 1 1 auto; justify-content: center; }
+}
+@media (min-width: 700px) {
+  .app-show-stage { display: flex; align-items: center; justify-content: center; gap: 4vw; background: radial-gradient(ellipse 60% 60% at 50% 45%, #2a3539, transparent); }
+  .app-show .demo-phone { --u: min(0.068vw, (100dvh - 110px) / 830); flex: none; }
+}
+@media (min-width: 900px) {
+  .app-teaser { grid-template-columns: 1fr auto; align-items: center; gap: 48px; }
+  .app-row { grid-template: "setup stage" auto "actions stage" 1fr / 1.15fr 1fr; column-gap: 64px; }
+  .app-setup { grid-area: setup; }
+  .app-stage { grid-area: stage; }
+  .app-actions { grid-area: actions; }
+}
 
 /* Process */
 .steps { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; counter-reset: step; }

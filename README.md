@@ -29,7 +29,7 @@ The user interface is German; code, comments, commits and documentation are Engl
 ```
 public/       document root of the cockpit subdomain (index.php, assets, .htaccess)
 receiver/     document root of the status subdomain (accepts status and bug reports only)
-website/      the static company website on www (HTML and CSS only, see "Company website")
+website/      the static company website on www (see "Company website")
 src/          application code (namespace Cockpit\)
 templates/    PHP templates; every dynamic value is escaped with $e()
 migrations/   NNNN_name.sql, applied in order by cron/run.php and the setup page
@@ -118,12 +118,14 @@ the new Nuxt cockpit; see `app/README.md`, "Deployment" and "Cutover checklist".
 ## Company website
 
 `website/` is the company website for `www.steuten-it-solutions.de` (the apex redirects to www):
-plain HTML, one stylesheet and one small script (`assets/phones.js`: the phones in the hero can
-be dragged and brought to the front; without it they are plain links), no cookies, nothing loaded
-from other hosts, plus a contact form (see below). Pages are
+plain HTML, one stylesheet and two small scripts, no cookies, nothing loaded
+from other hosts, plus a contact form (see below). `assets/phones.js` lets visitors drag the phones
+in the hero (without it they are plain links). `assets/app-preview.js` runs "Ihre App in 30 Sekunden"
+on its own page `/app-vorschau/` (a sample app in the visitor's name, two colours and logo, which never leaves the browser, full-screen view for sales talks, link that carries the
+settings behind the `#`, prefilled contact form); without scripts that page only shows a note and the form. The home page links there. Pages are
 folders with an `index.html` (`/impressum/`, `/datenschutz/`); `404.html` is the error page.
 The site is German and English: the English pages mirror the German ones under `/en/`
-(`/en/imprint/`, `/en/privacy/`, `/en/contact/thanks/`, `/en/contact/error/`). Each pair links to the
+(`/en/app-preview/`, `/en/imprint/`, `/en/privacy/`, `/en/contact/thanks/`, `/en/contact/error/`). Each pair links to the
 other with a language switch in the header and `<link rel="alternate" hreflang>` in the head; the
 English legal pages say that the German texts are binding. Change both languages in the same pull
 request. The English form sends `lang=en`, so the contact route redirects to the English result pages.

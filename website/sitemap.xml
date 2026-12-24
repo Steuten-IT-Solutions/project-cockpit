@@ -15,6 +15,18 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/"/>
   </url>
   <url>
+    <loc>https://www.steuten-it-solutions.de/app-vorschau/</loc>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/app-vorschau/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/app-preview/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/app-vorschau/"/>
+  </url>
+  <url>
+    <loc>https://www.steuten-it-solutions.de/en/app-preview/</loc>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/app-vorschau/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/app-preview/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/app-vorschau/"/>
+  </url>
+  <url>
     <loc>https://www.steuten-it-solutions.de/impressum/</loc>
     <xhtml:link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/impressum/"/>
     <xhtml:link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/imprint/"/>
