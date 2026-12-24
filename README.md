@@ -121,7 +121,7 @@ the new Nuxt cockpit; see `app/README.md`, "Deployment" and "Cutover checklist".
 plain HTML, one stylesheet and two small scripts, no cookies, nothing loaded
 from other hosts, plus a contact form (see below). `assets/phones.js` lets visitors drag the phones
 in the hero (without it they are plain links). `assets/app-preview.js` runs "Ihre App in 30 Sekunden"
-on its own page `/app-vorschau/` (a sample app in the visitor's name and two colours, full-screen view for sales talks, link that carries the
+on its own page `/app-vorschau/` (a sample app in the visitor's name, two colours and logo, which never leaves the browser, full-screen view for sales talks, link that carries the
 settings behind the `#`, prefilled contact form); without scripts that page only shows a note and the form. The home page links there. Pages are
 folders with an `index.html` (`/impressum/`, `/datenschutz/`); `404.html` is the error page.
 The site is German and English: the English pages mirror the German ones under `/en/`

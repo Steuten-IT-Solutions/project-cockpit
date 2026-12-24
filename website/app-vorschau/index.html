@@ -43,6 +43,16 @@
           <div class="app-fields">
             <label class="app-label" for="app-name">Name</label>
             <input id="app-name" class="app-name" type="text" maxlength="70" autocomplete="organization" placeholder="z. B. TSV Musterstadt">
+            <div class="app-logo">
+              <span class="app-label">Logo (optional)</span>
+              <div class="app-logo-row">
+                <input id="app-logo" class="sr-only" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="app-logo-note">
+                <label class="button button-ghost" for="app-logo">Logo auswählen</label>
+                <button class="button button-ghost app-logo-remove" type="button" hidden>Entfernen</button>
+              </div>
+              <p class="app-logo-status" role="status"></p>
+              <p id="app-logo-note" class="form-note">PNG, JPG oder WebP. Das Logo bleibt in Ihrem Browser und ist weder im kopierten Link noch in der Anfrage enthalten.</p>
+            </div>
             <fieldset>
               <legend class="app-label">Für wen?</legend>
               <div class="app-kinds">

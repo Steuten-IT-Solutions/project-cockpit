@@ -1,5 +1,5 @@
 // "Ihre App in 30 Sekunden" (pages /app-vorschau/ and /en/app-preview/): visitors enter the name of
-// their club or company and pick two colours, and a phone shows a sample app in that look, with
+// their club or company, pick two colours and may add a logo, and a phone shows a sample app in that look, with
 // events, news and polls they can tap. The sample looks like the real club app: colours, sizes and
 // parts follow its styles (repository Kompanie-App-Template, packages/branding/theme.mjs and
 // packages/frontend/src/styles); when the app's look changes, change it here too. "Vorführen" shows the same app large: three phones side by
@@ -34,6 +34,7 @@
       results: 'Ergebnisse', votes: function (n) { return n + ' Teilnahmen'; },
       sample: 'Beispielansicht', close: 'Beenden',
       copied: 'Link kopiert.', copyFailed: 'Bitte kopieren Sie diesen Link: ',
+      logoFailed: 'Dieses Bild lässt sich nicht öffnen. Bitte wählen Sie ein PNG, JPG oder WebP.',
       club: {
         name: 'Ihr Verein',
         events: [
@@ -86,6 +87,7 @@
       results: 'Results', votes: function (n) { return n + ' participants'; },
       sample: 'Sample view', close: 'Close',
       copied: 'Link copied.', copyFailed: 'Please copy this link: ',
+      logoFailed: 'This picture cannot be opened. Please choose a PNG, JPG or WebP.',
       club: {
         name: 'Your club',
         events: [
@@ -298,6 +300,44 @@
     Object.keys(colors).forEach(function (key) { node.style.setProperty('--app-' + key, colors[key]); });
   }
 
+  // --- Logo: drawn on a canvas, because the site's CSP allows no pictures from the visitor's device
+  // in <img> (blob: and data: addresses). It never leaves the browser. ------------------------------
+
+  /** A canvas with the given part of a picture, made smaller (never larger) to fit the box. */
+  function drawInside(source, x, y, width, height, maxWidth, maxHeight) {
+    var scale = Math.min(1, maxWidth / width, maxHeight / height);
+    var canvas = el('canvas');
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    var context = canvas.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(source, x, y, width, height, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+
+  /** Cuts off a transparent border and scales the logo down, like the real app's build
+   *  (packages/branding/brand.mjs). A coloured background belongs to the logo and stays. */
+  function prepareLogo(picture) {
+    var full = drawInside(picture, 0, 0, picture.width, picture.height, 1024, 1024);
+    var w = full.width;
+    var h = full.height;
+    var pixels = full.getContext('2d').getImageData(0, 0, w, h).data;
+    var left = 0, top = 0, right = w - 1, bottom = h - 1;
+    if (pixels[3] === 0) {
+      left = w; top = h; right = -1; bottom = -1;
+      for (var y = 0; y < h; y += 1) {
+        for (var x = 0; x < w; x += 1) {
+          if (pixels[(y * w + x) * 4 + 3] > 1) {
+            left = Math.min(left, x); right = Math.max(right, x);
+            top = Math.min(top, y); bottom = y;
+          }
+        }
+      }
+      if (right < 0) throw new Error('The picture is empty.');
+    }
+    return drawInside(full, left, top, right - left + 1, bottom - top + 1, 432, 144);
+  }
+
   // --- State -----------------------------------------------------------------------------------
 
   var nameInput = section.querySelector('#app-name');
@@ -312,7 +352,7 @@
   });
   var status = section.querySelector('.app-status');
 
-  var state = { name: '', kind: 'club', color: pickers[0].swatches[0].value, accent: pickers[1].swatches[0].value, answers: {}, votes: {} };
+  var state = { name: '', kind: 'club', color: pickers[0].swatches[0].value, accent: pickers[1].swatches[0].value, logo: null, answers: {}, votes: {} };
   var phones = [];
   var pollCount = 0; // each phone's poll needs its own group of radio buttons
 
@@ -327,6 +367,9 @@
     var header = el('div', 'demo-header');
     var emblem = el('span', 'demo-emblem');
     emblem.setAttribute('aria-hidden', 'true');
+    var logo = el('canvas', 'demo-logo');
+    logo.setAttribute('aria-hidden', 'true');
+    var shownLogo;
     var title = el('strong', 'demo-title');
     var name = el('span', 'demo-sub');
     var titles = el('div', 'demo-titles');
@@ -339,7 +382,7 @@
       tool.append(content);
       tools.appendChild(tool);
     });
-    header.append(emblem, titles, tools);
+    header.append(emblem, logo, titles, tools);
     var body = el('div', 'demo-body');
     var nav = el('div', 'demo-tabs');
     var updates = [];
@@ -513,11 +556,19 @@
         tabButtons.forEach(function (item) { item.node.setAttribute('aria-pressed', String(item.key === tab)); });
         phone.update();
       },
-      /** Name, colour, answers and votes, without touching the rest. */
+      /** Name, logo, colours, answers and votes, without touching the rest. */
       update: function () {
         var shownName = state.name || sample().name;
         name.textContent = shownName;
         emblem.textContent = initials(shownName);
+        emblem.hidden = !!state.logo;
+        logo.hidden = !state.logo;
+        if (state.logo && state.logo !== shownLogo) {
+          logo.width = state.logo.width; // also clears the canvas
+          logo.height = state.logo.height;
+          logo.getContext('2d').drawImage(state.logo, 0, 0);
+        }
+        shownLogo = state.logo;
         applyColors(root, state.color, state.accent);
         updates.forEach(function (update) { update(); });
       }
@@ -599,6 +650,37 @@
       input.addEventListener('change', function () { choose(input.value); });
     });
     picker.custom.addEventListener('input', function () { choose(picker.custom.value); });
+  });
+
+  var logoInput = section.querySelector('#app-logo');
+  var logoRemove = section.querySelector('.app-logo-remove');
+  var logoStatus = section.querySelector('.app-logo-status');
+  var logoTurn = 0; // only the picture chosen last counts, however long an earlier one takes
+
+  function setLogo(logo) {
+    state.logo = logo;
+    logoRemove.hidden = !logo;
+    refresh();
+  }
+
+  logoInput.addEventListener('change', function () {
+    var file = logoInput.files[0];
+    if (!file) return;
+    logoTurn += 1;
+    var turn = logoTurn;
+    logoStatus.textContent = '';
+    createImageBitmap(file).then(prepareLogo).then(function (logo) {
+      if (turn === logoTurn) setLogo(logo);
+    }).catch(function () {
+      if (turn === logoTurn) logoStatus.textContent = t.logoFailed;
+    });
+    logoInput.value = ''; // so that the same file can be chosen again
+  });
+  logoRemove.addEventListener('click', function () {
+    logoTurn += 1;
+    logoStatus.textContent = '';
+    setLogo(null);
+    logoInput.focus();
   });
 
   // --- Shared link: …#name=…&kind=club&color=1f4a9c&accent=c9a24a ----------------------------
