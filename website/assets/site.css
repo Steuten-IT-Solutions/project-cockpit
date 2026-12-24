@@ -487,7 +487,7 @@ h1, h2, h3 { line-height: 1.15; letter-spacing: -0.025em; }
 
 .demo-event { display: flex; gap: calc(14 * var(--u)); padding: calc(12 * var(--u)) calc(14 * var(--u)); }
 .demo-date { flex: none; align-self: flex-start; display: flex; flex-direction: column; width: calc(54 * var(--u)); overflow: hidden; border: calc(1.5 * var(--u)) solid var(--app-accent); border-radius: calc(9 * var(--u)); background: var(--app-primary); color: var(--app-on); text-align: center; }
-.demo-mon { padding: calc(2 * var(--u)) 0; background: var(--app-accent); color: #111418; font-size: calc(11.2 * var(--u)); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+.demo-mon { padding: calc(2 * var(--u)) 0; background: var(--app-accent); color: var(--app-on-accent); font-size: calc(11.2 * var(--u)); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
 .demo-day { padding: calc(6 * var(--u)) 0 calc(7 * var(--u)); font-size: calc(24 * var(--u)); font-weight: 700; line-height: 1; }
 .demo-info { display: flex; flex-direction: column; min-width: 0; }
 .demo-info strong { font-size: calc(17.6 * var(--u)); font-weight: 600; letter-spacing: 0.02em; }

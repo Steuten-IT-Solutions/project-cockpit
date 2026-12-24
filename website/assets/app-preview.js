@@ -1,5 +1,5 @@
 // "Ihre App in 30 Sekunden" on the home page (German and English): visitors enter the name of
-// their club or company and pick a colour, and a phone shows a sample app in that look, with
+// their club or company and pick two colours, and a phone shows a sample app in that look, with
 // events, news and polls they can tap. The sample looks like the real club app: colours, sizes and
 // parts follow its styles (repository Kompanie-App-Template, packages/branding/theme.mjs and
 // packages/frontend/src/styles); when the app's look changes, change it here too. "Vorführen" shows the same app large: three phones side by
@@ -66,10 +66,10 @@
         poll: ['Was gibt es bei der Firmenfeier?', 'Wir bestellen das Essen für alle. Worauf hast du Lust?',
           [['Grillbuffet', 19], ['Pizza', 12], ['Foodtruck', 15]]]
       },
-      message: function (name, club, color) {
+      message: function (name, club, color, accent) {
         return 'Guten Tag,\n\nich interessiere mich für eine App für ' +
           (name ? '„' + name + '“' : club ? 'unseren Verein' : 'unsere Firma') +
-          ', wie in der Vorschau auf Ihrer Webseite (' + (club ? 'Verein' : 'Firma') + ', Farbe ' + color + ').\n\n' +
+          ', wie in der Vorschau auf Ihrer Webseite (' + (club ? 'Verein' : 'Firma') + ', Farben ' + color + ' und ' + accent + ').\n\n' +
           'Bitte melden Sie sich bei mir.';
       }
     },
@@ -118,10 +118,10 @@
         poll: ['What should we eat at the party?', 'We are ordering food for everyone. What would you like?',
           [['Barbecue', 19], ['Pizza', 12], ['Food truck', 15]]]
       },
-      message: function (name, club, color) {
+      message: function (name, club, color, accent) {
         return 'Hello,\n\nI am interested in an app for ' +
           (name ? '“' + name + '”' : club ? 'our club' : 'our company') +
-          ', like the preview on your website (' + (club ? 'club' : 'company') + ', colour ' + color + ').\n\n' +
+          ', like the preview on your website (' + (club ? 'club' : 'company') + ', colours ' + color + ' and ' + accent + ').\n\n' +
           'Please get in touch with me.';
       }
     }
@@ -199,9 +199,8 @@
   }
 
   // --- Colours: the same steps as in the real app (packages/branding/theme.mjs) ------------------
-  // From one main colour it derives every shade and keeps text readable (contrast of 4.5 : 1).
+  // From a main and an accent colour it derives every shade and keeps text readable (contrast of 4.5 : 1).
 
-  var ACCENT = '#c9a24a'; // the gold of our two club apps
   var MIN = 4.5;
 
   function rgb(hex) {
@@ -265,8 +264,12 @@
     return text;
   }
 
-  function applyColor(node, primary) {
-    var on = contrast(primary, '#ffffff') >= contrast(primary, '#111418') ? '#ffffff' : '#111418';
+  function textOn(color) {
+    return contrast(color, '#ffffff') >= contrast(color, '#111418') ? '#ffffff' : '#111418';
+  }
+
+  function applyColors(node, primary, accent) {
+    var on = textOn(primary);
     var bg = mix('#f8f8f6', primary, 0.04);
     var ink = mix('#16181d', primary, 0.12);
     var deep = readable(shift(primary, -0.1), on, Math.min(MIN, contrast(on, primary)));
@@ -282,8 +285,9 @@
       'bar-bottom': barBottom,
       'on-bar': soft(on, [barTop, barBottom], 0.4),
       text: readable(readable(primary, '#ffffff', MIN), bg, MIN),
-      accent: ACCENT,
-      'accent-dark': readable(readable(shift(ACCENT, -0.2), '#ffffff', MIN), bg, MIN),
+      accent: accent,
+      'on-accent': textOn(accent),
+      'accent-dark': readable(readable(shift(accent, -0.2), '#ffffff', MIN), bg, MIN),
       bg: bg,
       ink: ink,
       'ink-2': mix(ink, bg, 0.22),
@@ -297,12 +301,18 @@
   // --- State -----------------------------------------------------------------------------------
 
   var nameInput = section.querySelector('#app-name');
-  var customColor = section.querySelector('#app-color-custom');
   var kinds = Array.prototype.slice.call(section.querySelectorAll('input[name="app-kind"]'));
-  var swatches = Array.prototype.slice.call(section.querySelectorAll('input[name="app-color"]'));
+  // Main and second colour: ready-made swatches and a field for any other colour.
+  var pickers = ['color', 'accent'].map(function (key) {
+    return {
+      key: key,
+      swatches: Array.prototype.slice.call(section.querySelectorAll('input[name="app-' + key + '"]')),
+      custom: section.querySelector('#app-' + key + '-custom')
+    };
+  });
   var status = section.querySelector('.app-status');
 
-  var state = { name: '', kind: 'club', color: swatches[0].value, answers: {}, votes: {} };
+  var state = { name: '', kind: 'club', color: pickers[0].swatches[0].value, accent: pickers[1].swatches[0].value, answers: {}, votes: {} };
   var phones = [];
   var pollCount = 0; // each phone's poll needs its own group of radio buttons
 
@@ -508,7 +518,7 @@
         var shownName = state.name || sample().name;
         name.textContent = shownName;
         emblem.textContent = initials(shownName);
-        applyColor(root, state.color);
+        applyColors(root, state.color, state.accent);
         updates.forEach(function (update) { update(); });
       }
     };
@@ -563,8 +573,12 @@
   function syncControls() {
     nameInput.value = state.name;
     kinds.forEach(function (input) { input.checked = input.value === state.kind; });
-    swatches.forEach(function (input) { input.checked = input.value === state.color; });
-    customColor.value = state.color;
+    pickers.forEach(syncPicker);
+  }
+
+  function syncPicker(picker) {
+    picker.swatches.forEach(function (input) { input.checked = input.value === state[picker.key]; });
+    picker.custom.value = state[picker.key];
   }
 
   nameInput.addEventListener('input', function () {
@@ -574,34 +588,37 @@
   kinds.forEach(function (input) {
     input.addEventListener('change', function () { state.kind = input.value; rebuild(); });
   });
-  swatches.forEach(function (input) {
-    input.style.backgroundColor = input.value;
-    input.addEventListener('change', function () {
-      state.color = input.value;
-      customColor.value = input.value;
+  pickers.forEach(function (picker) {
+    function choose(value) {
+      state[picker.key] = value;
+      syncPicker(picker);
       refresh();
+    }
+    picker.swatches.forEach(function (input) {
+      input.style.backgroundColor = input.value;
+      input.addEventListener('change', function () { choose(input.value); });
     });
-  });
-  customColor.addEventListener('input', function () {
-    state.color = customColor.value;
-    swatches.forEach(function (input) { input.checked = input.value === state.color; });
-    refresh();
+    picker.custom.addEventListener('input', function () { choose(picker.custom.value); });
   });
 
-  // --- Shared link: /#name=…&kind=club&color=1f4a9c -------------------------------------------------
+  // --- Shared link: /#name=…&kind=club&color=1f4a9c&accent=c9a24a -------------------------------------------------
 
   function link() {
-    var params = new URLSearchParams({ name: state.name, kind: state.kind, color: state.color.slice(1) });
+    var params = new URLSearchParams({
+      name: state.name, kind: state.kind, color: state.color.slice(1), accent: state.accent.slice(1)
+    });
     return location.origin + location.pathname + '#' + params;
   }
 
   function openLink() {
     var params = new URLSearchParams(location.hash.slice(1));
     // Anything else behind the "#" is a normal jump to a section.
-    if (!params.has('kind') || !/^[0-9a-f]{6}$/i.test(params.get('color') || '')) return;
+    var isColor = /^[0-9a-f]{6}$/i;
+    if (!params.has('kind') || !isColor.test(params.get('color') || '')) return;
     state.name = (params.get('name') || '').trim().slice(0, MAX_NAME);
     state.kind = params.get('kind') === 'company' ? 'company' : 'club';
     state.color = '#' + params.get('color').toLowerCase();
+    if (isColor.test(params.get('accent') || '')) state.accent = '#' + params.get('accent').toLowerCase();
     syncControls();
     rebuild();
     section.scrollIntoView({ behavior: 'instant' });
@@ -625,7 +642,7 @@
     event.preventDefault();
     // Never overwrite what the visitor has written; only our own text from an earlier click.
     if (message.value.trim() === '' || message.value === prefilled) {
-      prefilled = t.message(state.name, state.kind === 'club', state.color);
+      prefilled = t.message(state.name, state.kind === 'club', state.color, state.accent);
       message.value = prefilled;
       // The browser may change line breaks; compare with what it really holds next time.
       prefilled = message.value;
@@ -639,7 +656,9 @@
   // The browser may have kept entries from before a reload.
   state.name = nameInput.value.trim().slice(0, MAX_NAME);
   kinds.forEach(function (input) { if (input.checked) state.kind = input.value; });
-  swatches.forEach(function (input) { if (input.checked) state.color = input.value; });
+  pickers.forEach(function (picker) {
+    picker.swatches.forEach(function (input) { if (input.checked) state[picker.key] = input.value; });
+  });
   syncControls();
   rebuild();
   openLink();

@@ -99,7 +99,7 @@
         <div class="app-setup">
           <p class="kicker">App-Vorschau</p>
           <h2>Ihre App in 30 Sekunden</h2>
-          <p class="section-lead">Geben Sie den Namen Ihres Vereins oder Ihrer Firma ein und wählen Sie eine Farbe. Das Handy zeigt sofort, wie Ihre App aussehen könnte. Tippen Sie es ruhig an.</p>
+          <p class="section-lead">Geben Sie den Namen Ihres Vereins oder Ihrer Firma ein und wählen Sie zwei Farben. Das Handy zeigt sofort, wie Ihre App aussehen könnte. Tippen Sie es ruhig an.</p>
           <div class="app-fields">
             <label class="app-label" for="app-name">Name</label>
             <input id="app-name" class="app-name" type="text" maxlength="70" autocomplete="organization" placeholder="z. B. TSV Musterstadt">
@@ -111,7 +111,7 @@
               </div>
             </fieldset>
             <fieldset>
-              <legend class="app-label">Farbe</legend>
+              <legend class="app-label">Hauptfarbe</legend>
               <div class="app-colors">
                 <input type="radio" name="app-color" value="#1f4a9c" aria-label="Blau" title="Blau" checked>
                 <input type="radio" name="app-color" value="#0f6d78" aria-label="Petrol" title="Petrol">
@@ -121,6 +121,19 @@
                 <input type="radio" name="app-color" value="#6d1f35" aria-label="Weinrot" title="Weinrot">
                 <input type="radio" name="app-color" value="#2b3236" aria-label="Anthrazit" title="Anthrazit">
                 <label class="app-custom"><input id="app-color-custom" type="color" value="#1f4a9c"><span>Eigene Farbe</span></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend class="app-label">Zweite Farbe</legend>
+              <div class="app-colors">
+                <input type="radio" name="app-accent" value="#c9a24a" aria-label="Gold" title="Gold" checked>
+                <input type="radio" name="app-accent" value="#b4bcc2" aria-label="Silber" title="Silber">
+                <input type="radio" name="app-accent" value="#f2c230" aria-label="Gelb" title="Gelb">
+                <input type="radio" name="app-accent" value="#c62f36" aria-label="Rot" title="Rot">
+                <input type="radio" name="app-accent" value="#2f6fc4" aria-label="Blau" title="Blau">
+                <input type="radio" name="app-accent" value="#ffffff" aria-label="Weiß" title="Weiß">
+                <input type="radio" name="app-accent" value="#1b1f22" aria-label="Schwarz" title="Schwarz">
+                <label class="app-custom"><input id="app-accent-custom" type="color" value="#c9a24a" aria-label="Eigene zweite Farbe"><span>Eigene Farbe</span></label>
               </div>
             </fieldset>
           </div>
