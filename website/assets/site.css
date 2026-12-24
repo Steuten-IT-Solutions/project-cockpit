@@ -314,6 +314,12 @@ h1, h2, h3 { line-height: 1.15; letter-spacing: -0.025em; }
 }
 .card h3 { margin: 18px 0 8px; font-size: 1.25rem; }
 .card p { margin: 0; color: var(--muted); }
+/* A link below a card's text, such as "Apps" to the app preview; large enough for a thumb. */
+.card .card-more { margin: 8px 0 -10px; }
+.card-more a { display: inline-block; padding: 10px 0; color: var(--accent); font-weight: 600; text-decoration: none; }
+.card-more a::after { content: " \2192"; display: inline-block; margin-left: 0.3em; transition: transform 0.3s var(--ease); }
+.card-more a:hover { color: #ffffff; }
+.card-more a:hover::after { transform: translateX(4px); }
 
 .icon {
   width: 46px;
@@ -387,9 +393,6 @@ h1, h2, h3 { line-height: 1.15; letter-spacing: -0.025em; }
 .app-row { display: grid; gap: 28px; }
 .app-setup .section-lead { margin-bottom: 24px; }
 .app-setup h1 { margin-bottom: 28px; font-size: clamp(1.9rem, 5vw, 3rem); font-weight: 750; }
-/* On the home page: a panel that leads to the preview's own page. */
-.app-teaser { display: grid; gap: 24px; justify-items: start; }
-.app-teaser .section-lead { margin-bottom: 0; }
 .app-fields { display: grid; gap: 18px; max-width: 460px; }
 .app-fields fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .app-label { padding: 0; font-weight: 600; font-size: 0.95rem; }
@@ -563,7 +566,6 @@ body:has(.app-show[open]) { overflow: hidden; }
   .app-show .demo-phone { --u: min(0.068vw, (100dvh - 110px) / 830); flex: none; }
 }
 @media (min-width: 900px) {
-  .app-teaser { grid-template-columns: 1fr auto; align-items: center; gap: 48px; }
   .app-row { grid-template: "setup stage" auto "actions stage" 1fr / 1.15fr 1fr; column-gap: 64px; }
   .app-setup { grid-area: setup; }
   .app-stage { grid-area: stage; }
