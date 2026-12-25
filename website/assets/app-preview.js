@@ -1,5 +1,5 @@
 // "Ihre Vereins-App in 30 Sekunden" (pages /app-vorschau/ and /en/app-preview/): visitors enter the name of
-// their club or company, pick two colours and may add a logo, and a phone shows a sample app in that look, with
+// their club, pick two colours and may add a logo, and a phone shows a sample app in that look, with
 // events, news and polls they can tap. The sample looks like the real club app: colours, sizes and
 // parts follow its styles (repository Kompanie-App-Template, packages/branding/theme.mjs and
 // packages/frontend/src/styles); when the app's look changes, change it here too. "Vorführen" shows the same app large: three phones side by
@@ -51,26 +51,10 @@
         poll: ['Wohin geht der nächste Ausflug?', 'Wir planen einen Ausflug für alle. Was gefällt dir am besten?',
           [['Freizeitpark', 14], ['Stadtführung', 9], ['Schifffahrt', 17]]]
       },
-      company: {
-        name: 'Ihre Firma',
-        events: [
-          ['Teambesprechung', 3, 2, '09:00', 'Besprechungsraum 1', 8],
-          ['Erste-Hilfe-Schulung', 12, 3, '13:00', 'Schulungsraum', 12],
-          ['Betriebsversammlung', 24, 4, '11:00', 'Kantine', 36],
-          ['Firmenfeier', 43, 5, '18:00', 'Innenhof', 41]
-        ],
-        news: [
-          ['Willkommen im Team', 1, 'Zwei neue Kolleginnen verstärken uns seit dieser Woche.'],
-          ['Neue Öffnungszeiten', 5, 'Ab nächstem Monat sind wir freitags bis 16 Uhr erreichbar.'],
-          ['Projekt abgeschlossen', 9, 'Der Umbau ist fertig. Danke an alle, die mitgeholfen haben!']
-        ],
-        poll: ['Was gibt es bei der Firmenfeier?', 'Wir bestellen das Essen für alle. Worauf hast du Lust?',
-          [['Grillbuffet', 19], ['Pizza', 12], ['Foodtruck', 15]]]
-      },
-      message: function (name, club, color, accent) {
+      message: function (name, color, accent) {
         return 'Guten Tag,\n\nich interessiere mich für eine App für ' +
-          (name ? '„' + name + '“' : club ? 'unseren Verein' : 'unsere Firma') +
-          ', wie in der Vorschau auf Ihrer Webseite (' + (club ? 'Verein' : 'Firma') + ', Farben ' + color + ' und ' + accent + ').\n\n' +
+          (name ? '„' + name + '“' : 'unseren Verein') +
+          ', wie in der Vorschau auf Ihrer Webseite (Farben ' + color + ' und ' + accent + ').\n\n' +
           'Bitte melden Sie sich bei mir.';
       }
     },
@@ -104,26 +88,10 @@
         poll: ['Where should our next trip go?', 'We are planning a trip for everyone. What do you like best?',
           [['Theme park', 14], ['City tour', 9], ['Boat trip', 17]]]
       },
-      company: {
-        name: 'Your company',
-        events: [
-          ['Team meeting', 3, 2, '09:00', 'Meeting room 1', 8],
-          ['First aid training', 12, 3, '13:00', 'Training room', 12],
-          ['Staff meeting', 24, 4, '11:00', 'Canteen', 36],
-          ['Company party', 43, 5, '18:00', 'Courtyard', 41]
-        ],
-        news: [
-          ['Welcome to the team', 1, 'Two new colleagues joined us this week.'],
-          ['New opening hours', 5, 'From next month you can reach us until 4 pm on Fridays.'],
-          ['Project completed', 9, 'The renovation is finished. Thanks to everyone who helped!']
-        ],
-        poll: ['What should we eat at the party?', 'We are ordering food for everyone. What would you like?',
-          [['Barbecue', 19], ['Pizza', 12], ['Food truck', 15]]]
-      },
-      message: function (name, club, color, accent) {
+      message: function (name, color, accent) {
         return 'Hello,\n\nI am interested in an app for ' +
-          (name ? '“' + name + '”' : club ? 'our club' : 'our company') +
-          ', like the preview on your website (' + (club ? 'club' : 'company') + ', colours ' + color + ' and ' + accent + ').\n\n' +
+          (name ? '“' + name + '”' : 'our club') +
+          ', like the preview on your website (colours ' + color + ' and ' + accent + ').\n\n' +
           'Please get in touch with me.';
       }
     }
@@ -341,7 +309,6 @@
   // --- State -----------------------------------------------------------------------------------
 
   var nameInput = section.querySelector('#app-name');
-  var kinds = Array.prototype.slice.call(section.querySelectorAll('input[name="app-kind"]'));
   // Main and second colour: ready-made swatches and a field for any other colour.
   var pickers = ['color', 'accent'].map(function (key) {
     return {
@@ -352,11 +319,9 @@
   });
   var status = section.querySelector('.app-status');
 
-  var state = { name: '', kind: 'club', color: pickers[0].swatches[0].value, accent: pickers[1].swatches[0].value, logo: null, answers: {}, votes: {} };
+  var state = { name: '', color: pickers[0].swatches[0].value, accent: pickers[1].swatches[0].value, logo: null, answers: {}, vote: undefined };
   var phones = [];
   var pollCount = 0; // each phone's poll needs its own group of radio buttons
-
-  function sample() { return t[state.kind]; }
 
   // --- The phone ---------------------------------------------------------------------------------
 
@@ -401,8 +366,7 @@
     function events() {
       var previous = new Date();
       var month = '';
-      sample().events.forEach(function (event, index) {
-        var key = state.kind + index;
+      t.club.events.forEach(function (event, index) {
         var date = upcoming(event[1], event[2], previous);
         previous = date;
         var heading = format(date, { month: 'long', year: 'numeric' });
@@ -434,7 +398,7 @@
         [[yes, 'yes'], [no, 'no']].forEach(function (choice) {
           choice[0].addEventListener('click', function () {
             // Tapping the same answer again takes it back.
-            state.answers[key] = state.answers[key] === choice[1] ? '' : choice[1];
+            state.answers[index] = state.answers[index] === choice[1] ? '' : choice[1];
             refresh();
           });
           row.appendChild(choice[0]);
@@ -444,7 +408,7 @@
         card.append(head, row);
         body.appendChild(card);
         updates.push(function () {
-          var mine = state.answers[key];
+          var mine = state.answers[index];
           yes.setAttribute('aria-pressed', String(mine === 'yes'));
           no.setAttribute('aria-pressed', String(mine === 'no'));
           yes.textContent = mine === 'yes' ? t.saidYes : t.yes;
@@ -455,7 +419,7 @@
     }
 
     function news() {
-      sample().news.forEach(function (item, index) {
+      t.club.news.forEach(function (item, index) {
         var card = el('div', 'demo-card');
         if (index === 0) {
           var picture = el('span', 'demo-picture');
@@ -474,7 +438,7 @@
     }
 
     function polls() {
-      var poll = sample().poll;
+      var poll = t.club.poll;
       var options = poll[2];
       var card = el('div', 'demo-card demo-poll');
       var meta = el('span', 'demo-meta');
@@ -497,11 +461,11 @@
       var withdraw = button('demo-btn', t.withdraw);
       row.append(send, withdraw);
       send.addEventListener('click', function () {
-        state.votes[state.kind] = inputs.findIndex(function (input) { return input.checked; });
+        state.vote = inputs.findIndex(function (input) { return input.checked; });
         refresh();
       });
       withdraw.addEventListener('click', function () {
-        delete state.votes[state.kind];
+        state.vote = undefined;
         refresh();
         inputs[0].focus();
       });
@@ -522,7 +486,7 @@
       body.appendChild(card);
       var shown; // the vote the radios show; a choice not yet sent must survive a change of name or colour
       updates.push(function () {
-        var mine = state.votes[state.kind];
+        var mine = state.vote;
         var voted = mine !== undefined;
         if (mine !== shown) {
           inputs.forEach(function (input, choice) { input.checked = choice === mine; });
@@ -546,7 +510,7 @@
 
     var phone = {
       root: root,
-      /** Fills the screen anew: after a change of tab or of club/company. */
+      /** Fills the screen anew: after a change of tab. */
       build: function () {
         updates = [];
         body.textContent = '';
@@ -558,7 +522,7 @@
       },
       /** Name, logo, colours, answers and votes, without touching the rest. */
       update: function () {
-        var shownName = state.name || sample().name;
+        var shownName = state.name || t.club.name;
         name.textContent = shownName;
         emblem.textContent = initials(shownName);
         emblem.hidden = !!state.logo;
@@ -578,7 +542,6 @@
   }
 
   function refresh() { phones.forEach(function (phone) { phone.update(); }); }
-  function rebuild() { phones.forEach(function (phone) { phone.build(); }); }
 
   // --- "Vorführen": the app large, in a dialog that covers the page --------------------------------
 
@@ -623,7 +586,6 @@
   /** Shows the state in the controls (after opening a shared link). */
   function syncControls() {
     nameInput.value = state.name;
-    kinds.forEach(function (input) { input.checked = input.value === state.kind; });
     pickers.forEach(syncPicker);
   }
 
@@ -635,9 +597,6 @@
   nameInput.addEventListener('input', function () {
     state.name = nameInput.value.trim().slice(0, MAX_NAME);
     refresh();
-  });
-  kinds.forEach(function (input) {
-    input.addEventListener('change', function () { state.kind = input.value; rebuild(); });
   });
   pickers.forEach(function (picker) {
     function choose(value) {
@@ -683,11 +642,11 @@
     logoInput.focus();
   });
 
-  // --- Shared link: …#name=…&kind=club&color=1f4a9c&accent=c9a24a ----------------------------
+  // --- Shared link: …#name=…&color=1f4a9c&accent=c9a24a ----------------------------
 
   function link() {
     var params = new URLSearchParams({
-      name: state.name, kind: state.kind, color: state.color.slice(1), accent: state.accent.slice(1)
+      name: state.name, color: state.color.slice(1), accent: state.accent.slice(1)
     });
     return location.origin + location.pathname + '#' + params;
   }
@@ -696,13 +655,12 @@
     var params = new URLSearchParams(location.hash.slice(1));
     // Anything else behind the "#" is a normal jump to a section.
     var isColor = /^[0-9a-f]{6}$/i;
-    if (!params.has('kind') || !isColor.test(params.get('color') || '')) return;
+    if (!params.has('name') || !isColor.test(params.get('color') || '')) return;
     state.name = (params.get('name') || '').trim().slice(0, MAX_NAME);
-    state.kind = params.get('kind') === 'company' ? 'company' : 'club';
     state.color = '#' + params.get('color').toLowerCase();
     if (isColor.test(params.get('accent') || '')) state.accent = '#' + params.get('accent').toLowerCase();
     syncControls();
-    rebuild();
+    refresh();
     section.scrollIntoView({ behavior: 'instant' });
     show();
   }
@@ -724,7 +682,7 @@
     event.preventDefault();
     // Never overwrite what the visitor has written; only our own text from an earlier click.
     if (message.value.trim() === '' || message.value === prefilled) {
-      prefilled = t.message(state.name, state.kind === 'club', state.color, state.accent);
+      prefilled = t.message(state.name, state.color, state.accent);
       message.value = prefilled;
       // The browser may change line breaks; compare with what it really holds next time.
       prefilled = message.value;
@@ -737,12 +695,11 @@
   section.hidden = false;
   // The browser may have kept entries from before a reload.
   state.name = nameInput.value.trim().slice(0, MAX_NAME);
-  kinds.forEach(function (input) { if (input.checked) state.kind = input.value; });
   pickers.forEach(function (picker) {
     picker.swatches.forEach(function (input) { if (input.checked) state[picker.key] = input.value; });
   });
   syncControls();
-  rebuild();
+  refresh();
   openLink();
   window.addEventListener('hashchange', openLink);
 }());

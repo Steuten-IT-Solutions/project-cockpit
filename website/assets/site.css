@@ -408,13 +408,6 @@ h1, h2, h3 { line-height: 1.15; letter-spacing: -0.025em; }
 }
 .app-name::placeholder { color: var(--muted); opacity: 1; }
 
-.app-kinds { display: inline-flex; margin-top: 8px; padding: 4px; border: 1px solid var(--border-strong); border-radius: 999px; }
-.app-kinds label { position: relative; cursor: pointer; }
-.app-kinds input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.app-kinds span { display: block; padding: 7px 22px; border-radius: 999px; color: var(--muted); font-weight: 600; }
-.app-kinds input:checked + span { background: var(--silver); color: #111618; }
-.app-kinds input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 3px; }
-
 .app-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
 .app-colors input[type="radio"] {
   appearance: none;
