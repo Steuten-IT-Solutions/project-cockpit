@@ -32,6 +32,22 @@
       answered: 'beantwortet', yourAnswer: 'Deine Antwort',
       send: 'Antwort senden', change: 'Antwort ändern', withdraw: 'Zurückziehen',
       results: 'Ergebnisse', votes: function (n) { return n + ' Teilnahmen'; },
+      help: 'Hilfe', helpBack: '‹ Alle Hilfeseiten', helpHow: 'So gehst du vor',
+      toDark: 'Dunkle Darstellung', toLight: 'Helle Darstellung',
+      // Help pages: [title, introduction, steps]; shortened from the manual of the real app.
+      helpPages: {
+        events: ['Bei Terminen zu- und absagen', 'Bei jedem Termin sagst du direkt in der Liste zu oder ab. So wissen alle vorher, wie viele kommen.', [
+          'Tippe beim Termin auf „Zusagen“ oder „Absagen“.',
+          'Der Knopf zeigt jetzt „Zugesagt“ oder „Abgesagt“, und der Zähler zählt deine Zusage mit.',
+          'Tippe noch einmal darauf, um deine Antwort zurückzunehmen.']],
+        news: ['Neuigkeiten', 'Unter „News“ liest du die Beiträge deines Vereins, die neuesten oben.', [
+          'Tippe unten auf „News“.',
+          'Bei jedem Beitrag siehst du Datum, Titel und eine kurze Vorschau.']],
+        polls: ['Umfrage beantworten', 'In einer Umfrage gibst du deine Antwort ab, änderst sie oder ziehst sie zurück.', [
+          'Tippe deine Antwort an und dann auf „Antwort senden“.',
+          'Danach siehst du die Ergebnisse.',
+          'Wähle eine andere Antwort und tippe auf „Antwort ändern“, oder tippe auf „Zurückziehen“.']]
+      },
       sample: 'Beispielansicht', close: 'Beenden',
       copied: 'Link kopiert.', copyFailed: 'Bitte kopieren Sie diesen Link: ',
       logoFailed: 'Dieses Bild lässt sich nicht öffnen. Bitte wählen Sie ein PNG, JPG oder WebP.',
@@ -69,6 +85,21 @@
       answered: 'answered', yourAnswer: 'Your answer',
       send: 'Send answer', change: 'Change answer', withdraw: 'Withdraw',
       results: 'Results', votes: function (n) { return n + ' participants'; },
+      help: 'Help', helpBack: '‹ All help pages', helpHow: 'Step by step',
+      toDark: 'Dark appearance', toLight: 'Light appearance',
+      helpPages: {
+        events: ['Accept or decline events', 'You accept or decline every event right in the list. That way everyone knows in advance how many are coming.', [
+          'Tap “Accept” or “Decline” on the event.',
+          'The button now shows “Accepted” or “Declined”, and the counter includes your acceptance.',
+          'Tap it again to take your answer back.']],
+        news: ['News', 'Under “News” you read the posts of your club, the latest at the top.', [
+          'Tap “News” at the bottom.',
+          'For every post you see the date, the title and a short preview.']],
+        polls: ['Answer a poll', 'In a poll you give your answer, change it or withdraw it.', [
+          'Tap your answer and then “Send answer”.',
+          'After that you see the results.',
+          'Choose a different answer and tap “Change answer”, or tap “Withdraw”.']]
+      },
       sample: 'Sample view', close: 'Close',
       copied: 'Link copied.', copyFailed: 'Please copy this link: ',
       logoFailed: 'This picture cannot be opened. Please choose a PNG, JPG or WebP.',
@@ -105,7 +136,8 @@
     polls: 'M4 5h2v2H4V5zm4 0h12v2H8V5zm-4 6h2v2H4v-2zm4 0h12v2H8v-2zm-4 6h2v2H4v-2zm4 0h12v2H8v-2z',
     place: 'M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z',
     share: 'M18 16.1c-.8 0-1.5.3-2 .8l-7.1-4.2c.1-.2.1-.5.1-.7s0-.5-.1-.7l7-4.1c.5.5 1.3.8 2.1.8 1.7 0 3-1.3 3-3s-1.3-3-3-3-3 1.3-3 3c0 .2 0 .5.1.7l-7 4.1C7.5 9.3 6.8 9 6 9c-1.7 0-3 1.3-3 3s1.3 3 3 3c.8 0 1.5-.3 2-.8l7.1 4.2c-.1.2-.1.4-.1.6 0 1.6 1.3 2.9 2.9 2.9s2.9-1.3 2.9-2.9-1.2-2.9-2.8-2.9z',
-    dark: 'M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z'
+    dark: 'M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z',
+    light: 'M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm-1-6h2v3h-2V1zm0 19h2v3h-2v-3zM1 11h3v2H1v-2zm19 0h3v2h-3v-2zM4.22 5.64l1.42-1.42 2.12 2.12-1.42 1.42-2.12-2.12zm12.02 12.02 1.42-1.42 2.12 2.12-1.42 1.42-2.12-2.12zM4.22 18.36l2.12-2.12 1.42 1.42-2.12 2.12-1.42-1.42zM16.24 6.34l2.12-2.12 1.42 1.42-2.12 2.12-1.42-1.42z'
   };
 
   // --- Small helpers ---------------------------------------------------------------------------
@@ -196,6 +228,19 @@
     return hex(c.map(function (v) { return ((v - l) * factor + next) * 255; }));
   }
 
+  /** The same hue with at most this much saturation and exactly this lightness (both 0 to 1). */
+  function tone(color, saturation, lightness) {
+    var c = rgb(color).map(function (v) { return v / 255; });
+    var max = Math.max.apply(null, c);
+    var min = Math.min.apply(null, c);
+    var l = (max + min) / 2;
+    var chroma = max - min;
+    if (chroma === 0) return hex([lightness * 255, lightness * 255, lightness * 255]);
+    var room = 1 - Math.abs(2 * lightness - 1);
+    var factor = Math.min(saturation, chroma / (1 - Math.abs(2 * l - 1))) * room / chroma;
+    return hex(c.map(function (v) { return ((v - l) * factor + lightness) * 255; }));
+  }
+
   /** Mixes two colours; share is the part of the second one (0 to 1). */
   function mix(a, b, share) {
     var y = rgb(b);
@@ -238,7 +283,7 @@
     return contrast(color, '#ffffff') >= contrast(color, '#111418') ? '#ffffff' : '#111418';
   }
 
-  function applyColors(node, primary, accent) {
+  function applyColors(node, primary, accent, dark) {
     var on = textOn(primary);
     var bg = mix('#f8f8f6', primary, 0.04);
     var ink = mix('#16181d', primary, 0.12);
@@ -259,12 +304,31 @@
       'on-accent': textOn(accent),
       'accent-dark': readable(readable(shift(accent, -0.2), '#ffffff', MIN), bg, MIN),
       bg: bg,
+      card: '#ffffff',
       ink: ink,
       'ink-2': mix(ink, bg, 0.22),
       muted: readable(readable(mix(ink, bg, 0.45), '#ffffff', MIN), bg, MIN),
       line: mix(bg, primary, 0.1),
       'line-strong': mix(bg, primary, 0.22)
     };
+    if (dark) {
+      // Header, buttons and tab bar keep their colours; the page and the cards turn dark.
+      bg = tone(primary, 0.45, 0.09);
+      ink = '#e9e7e2';
+      var card = tone(primary, 0.4, 0.14);
+      var accentText = readable(shift(accent, 0.1), card, MIN);
+      Object.assign(colors, {
+        text: accentText,
+        'accent-dark': accentText,
+        bg: bg,
+        card: card,
+        ink: ink,
+        'ink-2': mix(ink, bg, 0.2),
+        muted: readable(readable(mix(ink, bg, 0.4), card, MIN), bg, MIN),
+        line: tone(primary, 0.35, 0.22),
+        'line-strong': tone(primary, 0.35, 0.3)
+      });
+    }
     Object.keys(colors).forEach(function (key) { node.style.setProperty('--app-' + key, colors[key]); });
   }
 
@@ -319,7 +383,7 @@
   });
   var status = section.querySelector('.app-status');
 
-  var state = { name: '', color: pickers[0].swatches[0].value, accent: pickers[1].swatches[0].value, logo: null, answers: {}, vote: undefined };
+  var state = { name: '', color: pickers[0].swatches[0].value, accent: pickers[1].swatches[0].value, logo: null, dark: false, answers: {}, vote: undefined };
   var phones = [];
   var pollCount = 0; // each phone's poll needs its own group of radio buttons
 
@@ -339,14 +403,19 @@
     var name = el('span', 'demo-sub');
     var titles = el('div', 'demo-titles');
     titles.append(title, name);
-    // Share, help and dark mode are only pictures here.
     var tools = el('div', 'demo-tools');
-    tools.setAttribute('aria-hidden', 'true');
-    [icon('share'), '?', icon('dark')].forEach(function (content) {
-      var tool = el('span', 'demo-tool');
-      tool.append(content);
-      tools.appendChild(tool);
-    });
+    // Sharing is only a picture here.
+    var share = el('span', 'demo-tool');
+    share.setAttribute('aria-hidden', 'true');
+    share.appendChild(icon('share'));
+    // As in the real app, "?" explains the page that is open; a second tap leads back to it.
+    var help = ''; // '' = closed, 'all' = list of help pages, else the tab that is explained
+    var helpButton = button('demo-tool', '?');
+    helpButton.setAttribute('aria-label', t.help);
+    helpButton.addEventListener('click', function () { help = help ? '' : tab; phone.build(); });
+    var themeButton = button('demo-tool');
+    themeButton.addEventListener('click', function () { state.dark = !state.dark; refresh(); });
+    tools.append(share, helpButton, themeButton);
     header.append(emblem, logo, titles, tools);
     var body = el('div', 'demo-body');
     var nav = el('div', 'demo-tabs');
@@ -355,7 +424,7 @@
     var tabButtons = Object.keys(t.tabs).map(function (key) {
       var item = button('demo-tab');
       item.append(icon(key), el('span', '', t.tabs[key]));
-      item.addEventListener('click', function () { tab = key; phone.build(); });
+      item.addEventListener('click', function () { tab = key; help = ''; phone.build(); });
       nav.appendChild(item);
       return { key: key, node: item };
     });
@@ -508,19 +577,46 @@
       });
     }
 
+    /** The help page for one tab, or the list of all help pages. Every tap builds the screen anew,
+     *  so the focus moves on to the first button of the new screen. */
+    function helpScreen() {
+      function open(next) {
+        help = next;
+        phone.build();
+        body.querySelector('button').focus({ preventScroll: true });
+      }
+      if (help === 'all') {
+        Object.keys(t.helpPages).forEach(function (key) {
+          var row = button('demo-card demo-help-row', t.helpPages[key][0]);
+          row.addEventListener('click', function () { open(key); });
+          body.appendChild(row);
+        });
+        return;
+      }
+      var page = t.helpPages[help];
+      var back = button('demo-help-back', t.helpBack);
+      back.addEventListener('click', function () { open('all'); });
+      var steps = el('ol');
+      page[2].forEach(function (step) { steps.appendChild(el('li', '', step)); });
+      var article = el('div', 'demo-help');
+      article.append(back, el('strong', '', page[0]), el('p', '', page[1]), el('strong', 'demo-help-how', t.helpHow), steps);
+      body.appendChild(article);
+    }
+
     var phone = {
       root: root,
-      /** Fills the screen anew: after a change of tab. */
+      /** Fills the screen anew: after a change of tab or a tap on help. */
       build: function () {
         updates = [];
         body.textContent = '';
-        ({ events: events, news: news, polls: polls })[tab]();
+        (help ? helpScreen : { events: events, news: news, polls: polls }[tab])();
         body.scrollTop = 0;
-        title.textContent = t.titles[tab];
-        tabButtons.forEach(function (item) { item.node.setAttribute('aria-pressed', String(item.key === tab)); });
+        title.textContent = help ? t.help : t.titles[tab];
+        helpButton.setAttribute('aria-pressed', String(!!help));
+        tabButtons.forEach(function (item) { item.node.setAttribute('aria-pressed', String(!help && item.key === tab)); });
         phone.update();
       },
-      /** Name, logo, colours, answers and votes, without touching the rest. */
+      /** Name, logo, colours, light or dark, answers and votes, without touching the rest. */
       update: function () {
         var shownName = state.name || t.club.name;
         name.textContent = shownName;
@@ -533,7 +629,10 @@
           logo.getContext('2d').drawImage(state.logo, 0, 0);
         }
         shownLogo = state.logo;
-        applyColors(root, state.color, state.accent);
+        applyColors(root, state.color, state.accent, state.dark);
+        root.classList.toggle('is-dark', state.dark);
+        themeButton.replaceChildren(icon(state.dark ? 'light' : 'dark'));
+        themeButton.setAttribute('aria-label', state.dark ? t.toLight : t.toDark);
         updates.forEach(function (update) { update(); });
       }
     };
