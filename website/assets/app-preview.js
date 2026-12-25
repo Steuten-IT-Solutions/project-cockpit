@@ -1,4 +1,4 @@
-// "Ihre App in 30 Sekunden" (pages /app-vorschau/ and /en/app-preview/): visitors enter the name of
+// "Ihre Vereins-App in 30 Sekunden" (pages /app-vorschau/ and /en/app-preview/): visitors enter the name of
 // their club or company, pick two colours and may add a logo, and a phone shows a sample app in that look, with
 // events, news and polls they can tap. The sample looks like the real club app: colours, sizes and
 // parts follow its styles (repository Kompanie-App-Template, packages/branding/theme.mjs and
