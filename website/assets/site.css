@@ -389,7 +389,7 @@ h1, h2, h3 { line-height: 1.15; letter-spacing: -0.025em; }
 }
 .project:hover .project-shot { transform: translateY(6px) rotate(-2deg); }
 
-/* App preview ("Ihre App in 30 Sekunden"), built by assets/app-preview.js. */
+/* App preview ("Ihre Vereins-App in 30 Sekunden"), built by assets/app-preview.js. */
 .app-row { display: grid; gap: 28px; }
 .app-setup .section-lead { margin-bottom: 24px; }
 .app-setup h1 { margin-bottom: 28px; font-size: clamp(1.9rem, 5vw, 3rem); font-weight: 750; }
