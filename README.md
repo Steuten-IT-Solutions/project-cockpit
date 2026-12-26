@@ -164,7 +164,12 @@ motion. The CSP (`cockpit-setup website`) allows scripts from this host only (`s
   their `www.`, permanently to `https://www.steuten-it-solutions.de/` (Apache site
   `cockpit-redirects`). Each gets its own certificate as soon as both names point to the server;
   until then it redirects over HTTP only. Run `cockpit-setup website` again after DNS changes.
-- **Contact form:** the only dynamic part. Apache forwards `POST /kontakt/senden` (nothing else)
+- **Order form:** `/vereins-app/bestellen/` (club app) posts to the same address with the hidden field
+  `form=order`. `app/server/lib/website/order.ts` checks it, the order is stored in `app_orders`, and company and
+  club get a mail. Accepting it on the ERP page "Bestellungen" creates customer, invoice draft and
+  maintenance contract. The prices in the pages must match `APP_PRICES` in `app/shared/lib/appOrders.ts`
+  (unit test); a change to the terms needs a new `APP_TERMS_VERSION`.
+- **Contact form:** with the order form the only dynamic part. Apache forwards `POST /kontakt/senden` (nothing else)
   to the Node cockpit, `app/server/routes/_website/kontakt.post.ts`, which answers only for the
   www host name, mails the message from `noreply@` to `info@` through sendmail (Reply-To: the
   visitor) and redirects to `/kontakt/danke/` or `/kontakt/fehler/`. Spam protection without

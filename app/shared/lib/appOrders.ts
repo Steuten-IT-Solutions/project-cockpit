@@ -1,0 +1,125 @@
+import type { Language } from './language'
+
+// Orders of the club app (Kompanie-App) from the company website. Shared by the public form
+// (server/lib/website/order.ts), the page "Bestellungen" and the MCP tools.
+
+/**
+ * The prices the website shows, in cents. A unit test compares them with the texts in
+ * website/, so the pages and the orders cannot drift apart.
+ */
+export const APP_PRICES = { setup: 60_000, yearly: 10_000, monthly: 1_000 }
+
+/** The date of the terms in website/vereins-app/bedingungen/; change both together. */
+export const APP_TERMS_VERSION = '2026-12-26'
+
+export const APP_ORDER_STATUS = { open: 'Offen', accepted: 'Angenommen', rejected: 'Abgelehnt' } as const
+export type AppOrderStatus = keyof typeof APP_ORDER_STATUS
+
+export const APP_PLATFORMS = { wordpress: 'WordPress-Webseite', webspace: 'Webspace mit PHP', unsure: 'Noch offen' } as const
+export type AppPlatform = keyof typeof APP_PLATFORMS
+
+/** Rhythm of the maintenance from the second year on, in months. */
+export const APP_MAINTENANCE: Record<number, string> = { 12: 'jährlich', 1: 'monatlich' }
+
+export interface AppOrderInput {
+  language: Language
+  club: string
+  firstName: string
+  lastName: string
+  /** Office in the club, e.g. "Kassierer": who orders must be allowed to. */
+  position: string
+  email: string
+  phone: string | null
+  street: string
+  postcode: string
+  city: string
+  platform: AppPlatform
+  maintenanceMonths: 1 | 12
+  setupCents: number
+  maintenanceCents: number
+  /** Null for an order that did not come through the website (e.g. by phone). */
+  termsVersion: string | null
+  note: string | null
+}
+
+export interface AppOrder extends AppOrderInput {
+  id: number
+  status: AppOrderStatus
+  customerId: number | null
+  invoiceId: number | null
+  subscriptionId: number | null
+  createdAt: string
+  decidedAt: string | null
+}
+
+/** Longest accepted values; the columns in migrations/0060_app_orders.sql have the same sizes. */
+export const APP_ORDER_LIMITS = { club: 100, firstName: 50, lastName: 50, position: 80, email: 190, phone: 40, street: 100, postcode: 10, city: 80, note: 2000 }
+
+const EMAIL = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/
+const LINK = /https?:|www\./i
+
+/** One line of text without control characters. */
+function line(value: unknown): string {
+  // eslint-disable-next-line no-control-regex
+  return typeof value === 'string' ? value.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim() : ''
+}
+
+/**
+ * Checks the fields of an order. The prices are always ours, never taken from the form.
+ * Returns the clean order or a German message.
+ */
+export function appOrderFromFields(fields: Record<string, unknown>, termsVersion: string | null): AppOrderInput | string {
+  const text = {
+    club: line(fields.club), firstName: line(fields.firstName), lastName: line(fields.lastName), position: line(fields.position), email: line(fields.email),
+    phone: line(fields.phone), street: line(fields.street), postcode: line(fields.postcode), city: line(fields.city),
+  }
+  const names: Record<keyof typeof text, string> = {
+    club: 'Verein', firstName: 'Vorname', lastName: 'Nachname', position: 'Funktion im Verein', email: 'E-Mail-Adresse', phone: 'Telefon', street: 'Straße', postcode: 'PLZ', city: 'Ort',
+  }
+  for (const key of Object.keys(text) as (keyof typeof text)[]) {
+    if (text[key] === '' && key !== 'phone') return `Bitte ausfüllen: ${names[key]}.`
+    if (text[key].length > APP_ORDER_LIMITS[key]) return `Zu lang: ${names[key]}.`
+    // These values go into an e-mail to the given address, so it must not carry links of others.
+    if (LINK.test(text[key])) return `Bitte keinen Link angeben: ${names[key]}.`
+  }
+  if (!EMAIL.test(text.email)) return 'Die E-Mail-Adresse ist ungültig.'
+  if (!/^\d{5}$/.test(text.postcode)) return 'Die PLZ muss aus fünf Ziffern bestehen.'
+  const platform = line(fields.platform)
+  if (!Object.hasOwn(APP_PLATFORMS, platform)) return 'Bitte wählen, wo die App laufen soll.'
+  const maintenance = String(fields.maintenanceMonths ?? '')
+  if (maintenance !== '12' && maintenance !== '1') return 'Bitte wählen, ob die Wartung jährlich oder monatlich bezahlt wird.'
+  // eslint-disable-next-line no-control-regex
+  const note = (typeof fields.note === 'string' ? fields.note : '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim()
+  if (note.length > APP_ORDER_LIMITS.note) return 'Die Nachricht ist zu lang.'
+  return {
+    ...text,
+    phone: text.phone === '' ? null : text.phone,
+    language: fields.language === 'en' ? 'en' : 'de',
+    platform: platform as AppPlatform,
+    maintenanceMonths: maintenance === '12' ? 12 : 1,
+    setupCents: APP_PRICES.setup,
+    maintenanceCents: maintenance === '12' ? APP_PRICES.yearly : APP_PRICES.monthly,
+    termsVersion,
+    note: note === '' ? null : note,
+  }
+}
+
+interface ArticleChoice { id: number, name: string, intervalMonths: number | null }
+
+/**
+ * The articles proposed for accepting an order: the introduction (no rhythm) and the
+ * maintenance with the chosen rhythm, both recognized by their names. Null where none fits;
+ * the page then asks for one.
+ */
+export function proposeArticles(articles: ArticleChoice[], months: number): { setupArticleId: number | null, maintenanceArticleId: number | null } {
+  return {
+    setupArticleId: articles.find(a => a.intervalMonths === null && /einführung/i.test(a.name))?.id ?? null,
+    maintenanceArticleId: articles.find(a => a.intervalMonths === months && /wartung/i.test(a.name))?.id ?? null,
+  }
+}
+
+/** A customer that is probably the ordering club already: same e-mail address or same name. */
+export function proposeCustomer(customers: { id: number, name: string, email: string | null }[], order: { club: string, email: string }): number | null {
+  const same = (a: string | null, b: string) => a !== null && a.trim().toLowerCase() === b.trim().toLowerCase()
+  return (customers.find(c => same(c.name, order.club)) ?? customers.find(c => same(c.email, order.email)))?.id ?? null
+}

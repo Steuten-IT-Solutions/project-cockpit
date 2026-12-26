@@ -1,0 +1,171 @@
+<script setup lang="ts">
+import { APP_MAINTENANCE, APP_ORDER_STATUS, APP_PLATFORMS, type AppOrder } from '#shared/lib/appOrders'
+import { euro } from '#shared/lib/erp'
+
+// Orders of the club app from the website. An order does nothing by itself: "Annehmen" creates
+// the customer, the invoice draft and the maintenance contract, after a look at what it will use.
+useHead({ title: 'Bestellungen · Cockpit' })
+interface Proposal { customerId: number | null, setupArticleId: number | null, maintenanceArticleId: number | null }
+interface Page {
+  orders: (AppOrder & { proposal: Proposal | null })[]
+  customers: { id: number, name: string }[]
+  articles: { id: number, name: string, intervalMonths: number | null }[]
+}
+const { data, refresh } = await useFetch<Page>('/api/erp/app-orders')
+const { busy, run } = useAction()
+const { time } = useFormat()
+
+const NEW = 0
+/** The order whose "Annehmen" form is open, with the choices in it. */
+const openId = ref<number | null>(null)
+const form = reactive({ customerId: NEW, setupArticleId: undefined as number | undefined, maintenanceArticleId: undefined as number | undefined })
+const customerItems = computed(() => [{ value: NEW, label: 'Neuen Kunden anlegen' }, ...(data.value?.customers ?? []).map(c => ({ value: c.id, label: c.name }))])
+const setupItems = computed(() => (data.value?.articles ?? []).filter(a => a.intervalMonths === null).map(a => ({ value: a.id, label: a.name })))
+// Only maintenance articles with the rhythm the club chose.
+const maintenanceItems = (months: number) => (data.value?.articles ?? []).filter(a => a.intervalMonths === months).map(a => ({ value: a.id, label: a.name }))
+
+function open(order: Page['orders'][number]) {
+  openId.value = order.id
+  form.customerId = order.proposal?.customerId ?? NEW
+  form.setupArticleId = order.proposal?.setupArticleId ?? undefined
+  form.maintenanceArticleId = order.proposal?.maintenanceArticleId ?? undefined
+}
+
+async function refreshAll() {
+  await Promise.all([refresh(), refreshNuxtData('nav-badges')])
+}
+
+async function accept(id: number) {
+  const body = { customerId: form.customerId === NEW ? null : form.customerId, setupArticleId: form.setupArticleId, maintenanceArticleId: form.maintenanceArticleId }
+  if (await run(`accept-${id}`, () => cockpitPost(`/api/erp/app-orders/${id}/accept`, body)) !== null) {
+    openId.value = null
+    await refreshAll()
+  }
+}
+async function reject(id: number) {
+  if (await run(`reject-${id}`, () => cockpitPost(`/api/erp/app-orders/${id}/reject`)) !== null) await refreshAll()
+}
+async function remove(id: number) {
+  if (await run(`delete-${id}`, () => cockpitSend('DELETE', `/api/erp/app-orders/${id}`)) !== null) await refreshAll()
+}
+const COLOR = { open: 'warning', accepted: 'success', rejected: 'neutral' } as const
+</script>
+
+<template>
+  <div v-if="data" class="space-y-4">
+    <PageTitle>
+      Bestellungen
+    </PageTitle>
+    <p class="max-w-2xl text-sm text-muted">
+      Vereine bestellen die Vereins-App auf der Webseite. Beim Annehmen legt das ERP den Kunden, einen Rechnungsentwurf für die Einführung und das
+      Wartungsabo an. Verschickt wird dabei nichts: Die Rechnung prüfst du und schreibst sie selbst fest.
+    </p>
+    <UCard v-if="data.orders.length === 0">
+      <p class="text-sm text-muted">
+        Noch keine Bestellungen.
+      </p>
+    </UCard>
+    <div class="grid gap-4 lg:grid-cols-2">
+      <UCard v-for="o in data.orders" :key="o.id">
+        <div class="space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <h2 class="font-semibold text-highlighted break-words">
+                {{ o.club }}
+              </h2>
+              <p class="text-xs text-muted">
+                {{ time(o.createdAt) }}{{ o.termsVersion === null ? ' · nicht über die Webseite' : '' }}
+              </p>
+            </div>
+            <UBadge :color="COLOR[o.status]" variant="subtle" :label="APP_ORDER_STATUS[o.status]" />
+          </div>
+          <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+            <dt class="text-muted">
+              Bestellt von
+            </dt>
+            <dd class="min-w-0 break-words">
+              {{ o.firstName }} {{ o.lastName }}, {{ o.position }}
+            </dd>
+            <dt class="text-muted">
+              Kontakt
+            </dt>
+            <dd class="min-w-0 break-words">
+              <a :href="`mailto:${o.email}`" class="text-primary hover:underline">{{ o.email }}</a><span v-if="o.phone"><br>{{ o.phone }}</span>
+            </dd>
+            <dt class="text-muted">
+              Anschrift
+            </dt>
+            <dd class="min-w-0 break-words">
+              {{ o.street }}, {{ o.postcode }} {{ o.city }}
+            </dd>
+            <dt class="text-muted">
+              Läuft auf
+            </dt>
+            <dd>{{ APP_PLATFORMS[o.platform] }}</dd>
+            <dt class="text-muted">
+              Einführung
+            </dt>
+            <dd class="tabular-nums">
+              {{ euro(o.setupCents) }}
+            </dd>
+            <dt class="text-muted">
+              Wartung
+            </dt>
+            <dd class="tabular-nums">
+              {{ euro(o.maintenanceCents) }} {{ APP_MAINTENANCE[o.maintenanceMonths] }}, ab dem zweiten Jahr
+            </dd>
+          </dl>
+          <p v-if="o.note" class="whitespace-pre-line break-words rounded-lg bg-elevated/50 p-3 text-sm">
+            {{ o.note }}
+          </p>
+
+          <form v-if="o.status === 'open' && openId === o.id" class="space-y-3 border-t border-default pt-3" @submit.prevent="accept(o.id)">
+            <UFormField label="Kunde" :help="o.proposal?.customerId ? 'Vorschlag: gleicher Name oder gleiche E-Mail-Adresse. Bitte prüfen.' : undefined">
+              <USelectMenu v-model="form.customerId" value-key="value" :items="customerItems" class="w-full" />
+            </UFormField>
+            <UFormField label="Artikel für die Einführung" required>
+              <USelect v-model="form.setupArticleId" :items="setupItems" placeholder="Bitte wählen" class="w-full" />
+            </UFormField>
+            <UFormField label="Artikel für die Wartung" required>
+              <USelect v-model="form.maintenanceArticleId" :items="maintenanceItems(o.maintenanceMonths)" placeholder="Bitte wählen" class="w-full" />
+            </UFormField>
+            <p class="text-xs text-muted">
+              Es gelten die Preise der Bestellung, auch wenn der Artikel inzwischen etwas anderes kostet. Die erste Wartungsrechnung ist in einem Jahr fällig.
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <UButton type="submit" :loading="busy === `accept-${o.id}`" :disabled="form.setupArticleId === undefined || form.maintenanceArticleId === undefined">
+                Annehmen und anlegen
+              </UButton>
+              <UButton color="neutral" variant="ghost" @click="openId = null">
+                Abbrechen
+              </UButton>
+            </div>
+          </form>
+          <div v-else-if="o.status === 'open'" class="flex flex-wrap gap-2 border-t border-default pt-3">
+            <UButton icon="i-lucide-check" @click="open(o)">
+              Annehmen
+            </UButton>
+            <UButton color="neutral" variant="outline" :loading="busy === `reject-${o.id}`" @click="reject(o.id)">
+              Ablehnen
+            </UButton>
+          </div>
+          <div v-else-if="o.status === 'accepted'" class="space-y-2 border-t border-default pt-3">
+            <div class="flex flex-wrap gap-2">
+              <UButton v-if="o.invoiceId !== null" :to="`/erp/invoice?id=${o.invoiceId}`" size="sm" color="neutral" variant="outline" icon="i-lucide-receipt-text" label="Rechnung" />
+              <UButton v-if="o.customerId !== null" :to="`/erp/customer?id=${o.customerId}`" size="sm" color="neutral" variant="outline" icon="i-lucide-users" label="Kunde" />
+              <UButton v-if="o.subscriptionId !== null" :to="`/erp/subscriptions?edit=${o.subscriptionId}`" size="sm" color="neutral" variant="outline" icon="i-lucide-repeat" label="Wartungsabo" />
+            </div>
+            <p class="text-xs text-muted">
+              Sobald das Repository der App angelegt ist, wähle es im Wartungsabo als Projekt. Erst dann steht die App in der Wartungsliste.
+            </p>
+          </div>
+          <div v-else class="border-t border-default pt-3">
+            <UButton size="sm" color="error" variant="ghost" icon="i-lucide-trash-2" :loading="busy === `delete-${o.id}`" @click="remove(o.id)">
+              Endgültig löschen
+            </UButton>
+          </div>
+        </div>
+      </UCard>
+    </div>
+  </div>
+</template>
