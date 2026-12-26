@@ -1,7 +1,12 @@
 import { createHmac, randomBytes } from 'node:crypto'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Crypto, deriveAppKey } from '../../server/lib/crypto'
+import type { BugReport } from '../../shared/lib/bugReports'
+import { loggedIn } from './client'
 import { APP_KEY, BASE, resetDatabase, sql, startServer, stopServer } from './setup'
 
 // The status subdomain end to end against MariaDB, with the expectations of the PHP
@@ -14,6 +19,8 @@ const SECRET = 'a'.repeat(64)
 const WEBHOOK_SECRET = 'webhook-secret-with-at-least-32-chars'
 const HOST = '127.0.0.1:3999'
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVQImWNgIAoAAAAnAAGfWjwcAAAAAElFTkSuQmCC'
+const dir = mkdtempSync(join(tmpdir(), 'cockpit-receiver-'))
+const mails = join(dir, 'mails.txt')
 const now = () => Math.floor(Date.now() / 1000)
 const nonce = () => randomBytes(8).toString('hex')
 const signature = (body: string, secret: string) => `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`
@@ -38,21 +45,29 @@ async function post(path: string, payload: unknown, secret: string | null = SECR
 
 describe('receiver', () => {
   beforeAll(async () => {
+    const sendmail = join(dir, 'sendmail')
+    writeFileSync(sendmail, `#!/bin/sh\ncat >> '${mails}'\n`)
+    chmodSync(sendmail, 0o755)
     await resetDatabase()
     await startServer({
       NUXT_RECEIVER_HOST: HOST,
       NUXT_STATUS_REPORTS_ORG: ORG,
-      // Bug reports need a GitHub App; nothing is reachable here, so the issue stays pending.
+      NUXT_BASE_URL: 'https://cockpit.example.org',
+      NUXT_ALERTS_EMAIL: 'ops@example.org',
+      NUXT_ALERTS_FROM: 'Cockpit <noreply@example.org>',
+      NUXT_MAIL_SENDMAIL: sendmail,
       NUXT_GITHUB_CLIENT_ID: 'Iv23test',
       NUXT_GITHUB_PRIVATE_KEY_FILE: '/nonexistent/key.pem',
       NUXT_GITHUB_ACCOUNTS: ORG,
       NUXT_GITHUB_API_BASE: 'http://127.0.0.1:9',
-      NUXT_BUG_REPORTS_REPO: `${ORG}/meldungen`,
       NUXT_RELEASES_REPO: `${ORG}/Kompanie-App-Template`,
       NUXT_RELEASES_WEBHOOK_SECRET: WEBHOOK_SECRET,
     })
   }, 60000)
-  afterAll(stopServer)
+  afterAll(() => {
+    stopServer()
+    rmSync(dir, { recursive: true, force: true })
+  })
 
   it('answers 404 JSON with strict headers for anything else', async () => {
     const response = await fetch(`${BASE}/_receiver/`)
@@ -214,6 +229,31 @@ describe('receiver', () => {
       expect(await post('/reports', report({ screenshot: { type: 'image/png', data: png.toString('base64') } }))).toEqual([201, ''])
       const response = await fetch(`${BASE}/_receiver/reports`, { method: 'POST', body: ' '.repeat(3_000_001) })
       expect(response.status).toBe(413)
+    })
+
+    it('shows reports only to super users, marks them done and really deletes them', async () => {
+      expect((await fetch(`${BASE}/api/bug-reports`)).status).toBe(401)
+      const client = await loggedIn()
+      const get = async () => (await (await client.request('/api/bug-reports')).json() as { reports: BugReport[] }).reports
+      const all = await get()
+      expect(all).toHaveLength(3)
+      const named = all.find(r => r.name === 'Max')!
+      expect(named).toMatchObject({ hasScreenshot: true, doneAt: null, description: 'Der Knopf geht nicht\nZweite Zeile' })
+      const shot = await client.request(`/api/bug-reports/${named.id}/screenshot`)
+      expect(shot.headers.get('content-type')).toBe('image/png')
+      expect(Buffer.from(await shot.arrayBuffer()).toString('base64')).toBe(PNG)
+      expect(await (await client.request('/api/badges')).json()).toMatchObject({ bugReports: 3 })
+      expect((await client.request(`/api/bug-reports/${named.id}/done`, { method: 'POST' })).status).toBe(200)
+      expect(await (await client.request('/api/badges')).json()).toMatchObject({ bugReports: 2 })
+      expect((await get()).at(-1)).toMatchObject({ id: named.id })
+      expect(await (await client.request('/bug-reports')).text()).toContain('Der Knopf geht nicht')
+      expect((await client.request(`/api/bug-reports/${named.id}`, { method: 'DELETE' })).status).toBe(200)
+      expect(await sql('SELECT COUNT(*) AS n FROM bug_reports WHERE id = ?', [named.id])).toEqual([{ n: 0 }])
+      // The notice about a new report names the club, never the member or the text.
+      const mail = readFileSync(mails, 'utf8')
+      expect(mail).toContain(`/bug-reports`)
+      expect(mail).not.toContain('Max')
+      expect(mail).not.toContain('Knopf')
     })
 
     it('rejects invalid reports', async () => {

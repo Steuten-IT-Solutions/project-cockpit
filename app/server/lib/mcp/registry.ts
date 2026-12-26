@@ -1,3 +1,4 @@
+import { APP_ORDER_TOOLS } from './appOrders'
 import { ASSET_TOOLS } from './assets'
 import { DRAFT_TOOLS, type ErpWriter } from './drafts'
 import { getDocument } from './documents'
@@ -13,4 +14,4 @@ import { whoami } from './tools'
  * depends on their roles and, for the draft tools, on the connection (tools.ts). They use the
  * ERP of the request (server/utils/erp.ts).
  */
-export const TOOLS: ToolDef<ErpWriter>[] = [whoami as ToolDef<ErpWriter>, ...SALES_TOOLS, ...PURCHASING_TOOLS, ...INBOX_TOOLS, getDocument, ...DRAFT_TOOLS, ...ASSET_TOOLS, ...VAT_TOOLS]
+export const TOOLS: ToolDef<ErpWriter>[] = [whoami as ToolDef<ErpWriter>, ...SALES_TOOLS, ...PURCHASING_TOOLS, ...INBOX_TOOLS, getDocument, ...DRAFT_TOOLS, ...ASSET_TOOLS, ...VAT_TOOLS, ...APP_ORDER_TOOLS]

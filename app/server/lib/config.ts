@@ -13,7 +13,6 @@ export interface CockpitConfig {
   statusReports: { org: string } | null
   alerts: { email: string, from: string } | null
   push: { privateKeyFile: string, subject: string } | null
-  bugReports: { repo: string, labelPrefix: string, clientId: string | null, privateKeyFile: string | null } | null
   releases: { repo: string, webhookSecret: string | null } | null
   /** sendmail for Postfix; the Microsoft addresses can be changed for tests only. */
   mail: { sendmail: string, graphLogin: string, graphApi: string }
@@ -29,7 +28,6 @@ export interface RawConfig {
   statusReports?: { org?: string }
   alerts?: { email?: string, from?: string }
   push?: { privateKeyFile?: string, subject?: string }
-  bugReports?: { repo?: string, labelPrefix?: string, clientId?: string, privateKeyFile?: string }
   releases?: { repo?: string, webhookSecret?: string }
   mail?: { sendmail?: string, graphLogin?: string, graphApi?: string }
 }
@@ -149,28 +147,6 @@ export function parseConfig(raw: RawConfig): CockpitConfig {
     push = { privateKeyFile: value(raw.push?.privateKeyFile), subject }
   }
 
-  let bugReports: CockpitConfig['bugReports'] = null
-  if (value(raw.bugReports?.repo) !== '') {
-    const repo = value(raw.bugReports?.repo)
-    if (!REPO.test(repo)) {
-      throw new Error('bug_reports.repo must be owner/name.')
-    }
-    const labelPrefix = value(raw.bugReports?.labelPrefix) || 'kompanie:'
-    // eslint-disable-next-line no-control-regex
-    if ([...labelPrefix].length > 20 || /[\x00-\x1F,]/.test(labelPrefix)) {
-      throw new Error('bug_reports.label_prefix must be a short text without commas.')
-    }
-    const clientId = value(raw.bugReports?.clientId) || null
-    const privateKeyFile = value(raw.bugReports?.privateKeyFile) || null
-    if ((clientId === null) !== (privateKeyFile === null)) {
-      throw new Error('bug_reports.client_id and bug_reports.private_key_file go together.')
-    }
-    if (clientId === null && github === null) {
-      throw new Error('bug_reports needs the github section or its own client_id and private_key_file.')
-    }
-    bugReports = { repo, labelPrefix, clientId, privateKeyFile }
-  }
-
   let releases: CockpitConfig['releases'] = null
   if (value(raw.releases?.repo) !== '') {
     const repo = value(raw.releases?.repo)
@@ -196,7 +172,6 @@ export function parseConfig(raw: RawConfig): CockpitConfig {
     statusReports,
     alerts,
     push,
-    bugReports,
     releases,
     mail: {
       sendmail: value(raw.mail?.sendmail) || '/usr/sbin/sendmail',

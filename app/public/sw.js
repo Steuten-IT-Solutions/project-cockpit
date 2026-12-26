@@ -123,12 +123,12 @@ function keepShared(request) {
     });
 }
 
-// Web push. Pushes carry no payload; the details are behind the login on the page "Warnungen".
+// Web push. Pushes carry no payload; the details are behind the login.
 self.addEventListener('push', function (event) {
   event.waitUntil(
     Promise.all([
       self.registration.showNotification('Cockpit', {
-        body: 'Neue Warnung oder Entwarnung einer Kompanie-App. Zum Öffnen tippen.',
+        body: 'Neues von einer Kompanie-App: Warnung, Entwarnung oder Fehlermeldung. Zum Öffnen tippen.',
         tag: 'cockpit-alert',
         renotify: true,
       }),

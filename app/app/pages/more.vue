@@ -16,6 +16,8 @@ const groups = computed(() => navFor(access.roles.value).filter(g => g.label !==
 function count(to: string): number {
   if (to === '/erp/invoices') return badges.value.overdueInvoices
   if (to === '/erp/incoming') return badges.value.mailWaiting
+  if (to === '/erp/app-orders') return badges.value.appOrders
+  if (to === '/bug-reports') return badges.value.bugReports
   if (to === '/alerts') return badges.value.alerts
   return 0
 }

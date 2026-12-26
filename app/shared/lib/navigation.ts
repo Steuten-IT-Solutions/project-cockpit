@@ -27,6 +27,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/erp/invoices', label: 'Rechnungen', icon: 'i-lucide-receipt-text', also: ['/erp/invoice'] },
       { to: '/erp/sales', label: 'Angebote & Aufträge', icon: 'i-lucide-file-pen-line', also: ['/erp/sales-document'] },
+      { to: '/erp/app-orders', label: 'Bestellungen', icon: 'i-lucide-shopping-cart' },
       { to: '/erp/subscriptions', label: 'Wiederkehrend', icon: 'i-lucide-repeat' },
       { to: '/erp/customers', label: 'Kunden', icon: 'i-lucide-users', also: ['/erp/customer'] },
       { to: '/erp/articles', label: 'Artikel', icon: 'i-lucide-package', also: ['/erp/article'] },
@@ -53,6 +54,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/projects', label: 'Projekte', icon: 'i-lucide-folder-git-2', also: ['/project', '/installation'] },
       { to: '/alerts', label: 'Warnungen', icon: 'i-lucide-triangle-alert' },
+      { to: '/bug-reports', label: 'Fehlermeldungen', icon: 'i-lucide-bug' },
       { to: '/costs', label: 'Kosten', icon: 'i-lucide-wallet' },
     ],
   },

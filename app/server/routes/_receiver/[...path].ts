@@ -1,19 +1,20 @@
 import type { H3Event } from 'h3'
 import { GitHubClient } from '../../lib/github/client'
-import { withLock } from '../../lib/lock'
+import { switchingMailer } from '../../lib/graph/send'
 import { GitHubWebhook, MAX_BODY as WEBHOOK_MAX_BODY } from '../../lib/releases/webhook'
 import { ReleaseSync } from '../../lib/releases/sync'
 import { BugReportReceiver, MAX_BODY as REPORT_MAX_BODY } from '../../lib/reports/receiver'
-import { BugReportSync } from '../../lib/reports/sync'
-import { BUG_REPORT_LOCK, BugReportRepository } from '../../lib/repositories/bugReports'
+import { PushSubscriptionRepository } from '../../lib/repositories/push'
 import { FormatOneRepository, IncomingReportRepository, InstallationWriter } from '../../lib/repositories/receiver'
 import { ReleaseRepository } from '../../lib/repositories/releases'
 import { type Answer, json, MAX_BODY as STATUS_MAX_BODY, Receiver } from '../../lib/status/receiver'
+import { Notifier, sendmail } from '../../lib/status/notifier'
+import { utc } from '../../lib/time'
 
 // The status subdomain (receiver/index.php in the PHP cockpit). Apache forwards
 // https://status.steuten-it-solutions.de/<path> to /_receiver/<path> here:
 // - POST /         status reports of the company apps (formats 1–3)
-// - POST /reports  bug reports (with the bug_reports section)
+// - POST /reports  bug reports of the company apps
 // - POST /github   the GitHub App's webhook (with releases.webhook_secret)
 // Everything else answers 404. No sessions, no pages: JSON only.
 
@@ -84,22 +85,21 @@ async function dispatch(event: H3Event, path: string): Promise<Answer> {
 
   const org = config.statusReports?.org ?? null
   const isReport = path === '/reports'
-  if (org === null || (isReport && config.bugReports === null)) return json(404, { error: 'not found' })
+  if (org === null) return json(404, { error: 'not found' })
 
   if (isReport) {
     if (method !== 'POST') return json(404, { error: 'not found' })
     const body = await readCapped(event, REPORT_MAX_BODY)
     const answer = await new BugReportReceiver(() => new IncomingReportRepository(pool), org, crypto)
       .handle(body, header('x-kompanie-signature'), clientIp(event), now())
-    // Create the issue right away; the background job catches up if this fails.
-    const reports = config.bugReports!
-    const clientId = reports.clientId ?? config.github?.clientId ?? null
-    const keyFile = reports.privateKeyFile ?? config.github?.privateKeyFile ?? null
-    if (answer.status === 201 && clientId !== null && keyFile !== null) {
+    if (answer.status === 201) {
+      // The body is valid JSON with a checked company name, or it would not have been accepted.
+      const { kompanie } = JSON.parse(body.toString('utf8')) as { kompanie: string }
       afterResponse(async () => {
-        const client = new GitHubClient(clientId, await readKeyFile(keyFile), config.github?.apiBase ?? 'https://api.github.com')
-        await new BugReportSync(client, new BugReportRepository(db), job => withLock(pool, BUG_REPORT_LOCK, job), reports.repo, reports.labelPrefix, config.timezone)
-          .run(now(), 3)
+        const push = await webPush(event)
+        const mail = switchingMailer(useErp(event).graph, sendmail(config.mail.sendmail), utc)
+        await new Notifier(config.baseUrl, config.alerts === null ? null : { to: config.alerts.email, from: config.alerts.from }, push, push === null ? null : new PushSubscriptionRepository(db), mail)
+          .bugReport(kompanie, now())
       })
     }
     return answer

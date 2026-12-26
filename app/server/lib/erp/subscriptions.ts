@@ -40,8 +40,9 @@ export class SubscriptionRepository {
     return rows<Line>(db, `SELECT ${LINE_COLUMNS} FROM subscription_lines WHERE subscription_id = ? ORDER BY position, id`, [id])
   }
 
-  async save(id: number | null, s: SubscriptionInput, lines: Line[], now: string): Promise<number> {
-    return transaction(this.pool, async (db) => {
+  /** outer: a transaction already running (accepting an app order); otherwise save opens its own. */
+  async save(id: number | null, s: SubscriptionInput, lines: Line[], now: string, outer?: Sql): Promise<number> {
+    const write = async (db: Sql) => {
       let target = id
       const values = [s.customerId, s.projectId, s.name, s.intervalMonths, s.nextDate, s.endDate, s.note, s.active ? 1 : 0, s.maintenance ? 1 : 0, s.renews ? 1 : 0, s.free ? 1 : 0, now]
       if (target === null) {
@@ -59,7 +60,8 @@ export class SubscriptionRepository {
           discountReasonOf(l.discountReason, l.discountBp)])
       }
       return target
-    })
+    }
+    return outer === undefined ? transaction(this.pool, write) : write(outer)
   }
 
   async delete(id: number): Promise<boolean> {
