@@ -4,9 +4,20 @@
 #   - no inline script or style and nothing loaded from another host: the site's CSP forbids them
 #     (scripts are allowed only as files from this host)
 #   - every internal link and asset points to a file that exists
+#   - style sheets and scripts are linked with the hash of their content (site.css?v=1a2b3c4d).
+#     Browsers keep these files for an hour; the changed address makes them load a new version at
+#     once, together with the page. After changing one, run: bin/check-website.sh --fix
 set -euo pipefail
 cd "$(dirname "$0")/../website"
 fail=0
+version() { sha256sum "$1" | cut -c1-8; }
+
+if [ "${1:-}" = "--fix" ]; then
+    for file in assets/*.css assets/*.js; do
+        find . -name '*.html' -exec sed -i -E "s#\"/${file//./\\.}(\?v=[0-9a-f]*)?\"#\"/$file?v=$(version "$file")\"#g" {} +
+    done
+fi
+
 err() { echo "website: $*" >&2; fail=1; }
 
 if grep -rn '{{OFFEN' --include='*.html' --include='*.css' --include='*.svg' . ; then
@@ -25,10 +36,16 @@ fi
 
 # Internal links: every src, srcset or href="/..." must name an existing file ("/x/" means x/index.html).
 while IFS=: read -r file target; do
-    target="${target#*=\"}"; target="${target%\"}"; target="${target%%#*}"
+    target="${target#*=\"}"; target="${target%\"}"; target="${target%%#*}"; target="${target%%\?*}"
     path=".$target"
     case "$target" in */) path="${path}index.html" ;; esac
     [ -e "$path" ] || err "$file links to $target, which does not exist"
 done < <(grep -roE '(src|srcset|href)="/[^"]*"' --include='*.html' . || true)
+
+while IFS=: read -r file target; do
+    target="${target#*=\"/}"; target="${target%\"}"; asset="${target%%\?*}"
+    [ -e "$asset" ] || continue # reported above
+    [ "$target" = "$asset?v=$(version "$asset")" ] || err "$file links to /$target without its current version; run bin/check-website.sh --fix"
+done < <(grep -roE '(src|href)="/assets/[^"]*\.(css|js)(\?[^"]*)?"' --include='*.html' . || true)
 
 exit "$fail"
