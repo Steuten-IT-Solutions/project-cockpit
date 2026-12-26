@@ -25,8 +25,8 @@ describe('order form of the club app', () => {
     expect(result).toMatchObject({ order: { maintenanceMonths: null, maintenanceCents: 0, setupCents: 60_000 } })
     if (result.kind !== 'ok') return
     expect(maintenanceText(result.order)).toBe('keine nach dem ersten Jahr')
-    expect(orderReceiptMail(result.order, 'a@b.de', 'c@d.de').text).toContain('keine, sie endet nach dem ersten Jahr')
-    expect(orderReceiptMail({ ...result.order, language: 'en' }, 'a@b.de', 'c@d.de').text).toContain('none, it ends after the first year')
+    expect(orderReceiptMail(result.order, 'a@b.de', 'c@d.de').text).toContain('keine weitere Wartung gewählt, sie endet deshalb nach dem ersten Jahr.')
+    expect(orderReceiptMail({ ...result.order, language: 'en' }, 'a@b.de', 'c@d.de').text).toContain('no further maintenance, so it ends after the first year.')
   })
 
   it('takes the colors only when the club chose them', () => {
