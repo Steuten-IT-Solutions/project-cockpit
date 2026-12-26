@@ -86,4 +86,16 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/club-app/terms/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/vereins-app/bedingungen/"/>
   </url>
+  <url>
+    <loc>https://www.steuten-it-solutions.de/vereins-app/auftragsverarbeitung/</loc>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/vereins-app/auftragsverarbeitung/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/club-app/data-processing/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/vereins-app/auftragsverarbeitung/"/>
+  </url>
+  <url>
+    <loc>https://www.steuten-it-solutions.de/en/club-app/data-processing/</loc>
+    <xhtml:link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/vereins-app/auftragsverarbeitung/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/club-app/data-processing/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/vereins-app/auftragsverarbeitung/"/>
+  </url>
 </urlset>
