@@ -316,7 +316,6 @@ h1, h2, h3 { line-height: 1.15; letter-spacing: -0.025em; }
 .card p { margin: 0; color: var(--muted); }
 /* A link below a card's text, such as "Apps" to the app preview; large enough for a thumb. */
 .card .card-more { margin: 8px 0 -10px; }
-.card .card-more + .card-more { margin-top: 2px; }
 .card-more a { display: inline-block; padding: 10px 0; color: var(--accent); font-weight: 600; text-decoration: none; }
 .card-more a::after { content: " \2192"; display: inline-block; margin-left: 0.3em; transition: transform 0.3s var(--ease); }
 .card-more a:hover { color: #ffffff; }
