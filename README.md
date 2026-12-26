@@ -168,7 +168,8 @@ motion. The CSP (`cockpit-setup website`) allows scripts from this host only (`s
   to `app/server/routes/_website/bestellung.post.ts` with up to 6 MB, because it may carry a logo.
   The order is stored in `app_orders`; company and club get a mail. Accepting it on the ERP page
   "Bestellungen" creates customer, invoice draft and maintenance contract (one that does not
-  renew if the club wants no maintenance after the first year). The prices in the pages must match
+  renew if the club wants no maintenance after the first year). Rejecting it always mails the club,
+  with an optional reason; if the mail fails, the order stays open. The prices in the pages must match
   `APP_PRICES` in `app/shared/lib/appOrders.ts` (unit test); a change to the terms needs a new
   `APP_TERMS_VERSION`. After changing the Apache part, run `cockpit-setup website` on the server.
 - **Contact form:** with the order form the only dynamic part. Apache forwards `POST /kontakt/senden`

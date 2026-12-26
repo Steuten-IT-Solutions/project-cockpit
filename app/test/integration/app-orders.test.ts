@@ -136,7 +136,18 @@ describe('orders of the club app', () => {
     expect(created).toMatchObject({ created: 'app_order', maintenanceCents: 10000 })
     const listed = (await callTool(read, 'list_app_orders', { status: 'open' })).structuredContent as { orders: unknown[] }
     expect(listed.orders).toEqual([expect.objectContaining({ club: 'Musikverein', statusLabel: 'Offen', termsVersion: null })])
-    expect((await send('POST', `/api/erp/app-orders/${created.id as number}/reject`)).status).toBe(200)
+    // Without the mail nothing is rejected: the club must hear about it.
+    const reject = `/api/erp/app-orders/${created.id as number}/reject`
+    chmodSync(join(dir, 'sendmail'), 0o644)
+    expect((await send('POST', reject, { reason: '' })).status).toBe(422)
+    chmodSync(join(dir, 'sendmail'), 0o755)
+    expect(await sql('SELECT status FROM app_orders WHERE id = ?', [created.id as number])).toEqual([{ status: 'open' }])
+    expect((await send('POST', reject, { reason: 'x'.repeat(1001) })).status).toBe(422)
+    writeFileSync(mailFile, '')
+    expect((await send('POST', reject, { reason: 'Reason 123' })).status).toBe(200)
+    const mail = readFileSync(mailFile, 'utf8')
+    expect(mail).toContain('To: max@example.org\r\n')
+    expect(mail).toContain('Reply-To: info@example.com\r\n')
     expect((await send('POST', `/api/erp/app-orders/${created.id as number}/reject`)).status).toBe(422)
     expect((await send('DELETE', `/api/erp/app-orders/${created.id as number}`)).status).toBe(200)
   })

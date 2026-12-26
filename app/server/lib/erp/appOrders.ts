@@ -89,8 +89,17 @@ export class AppOrderRepository {
     })
   }
 
-  async reject(id: number, now: string): Promise<boolean> {
-    return (await exec(this.pool, 'UPDATE app_orders SET status = \'rejected\', decided_at = ? WHERE id = ? AND status = \'open\'', [now, id])).affectedRows > 0
+  /**
+   * Rejects an open order and tells the club with `tell`. Both or nothing: if the mail fails, the
+   * order stays open. The lock makes a double click wait and then find the order already rejected.
+   */
+  async reject(id: number, now: string, tell: (order: AppOrder) => Promise<void>): Promise<void> {
+    await transaction(this.pool, async (db) => {
+      const order = await one<AppOrder>(db, `SELECT ${COLUMNS} FROM app_orders WHERE id = ? FOR UPDATE`, [id])
+      if (order?.status !== 'open') throw new InvoiceError('Die Bestellung ist nicht mehr offen.')
+      await exec(db, 'UPDATE app_orders SET status = \'rejected\', decided_at = ? WHERE id = ?', [now, id])
+      await tell(order)
+    })
   }
 
   /** Only rejected orders (e.g. spam): they hold personal data nobody needs any more. */

@@ -87,6 +87,8 @@ export function orderMail(order: AppOrderInput, logo: Logo | null, to: string, f
   }
 }
 
+// In the mails below, the club's name never ends a sentence: many end in "e.V.", which would give two full stops.
+
 /**
  * The confirmation of receipt for the club (§ 312i Abs. 1 Nr. 3 BGB asks for one without delay).
  * It says that this is not the acceptance yet. The free text of the form is left out: anyone can
@@ -98,7 +100,7 @@ export function orderReceiptMail(order: AppOrderInput, replyTo: string, from: st
     ? [
         'Hello,',
         '',
-        `we have received a club app order for ${order.club}. This e-mail only confirms that it arrived. The contract is concluded once we accept the order.`,
+        `the club app order for ${order.club} has reached us. This e-mail only confirms that it arrived. The contract is concluded once we accept the order.`,
         '',
         `The introduction costs ${moneyIn('en', order.setupCents)} and includes maintenance for the first year.`,
         order.maintenanceMonths === null
@@ -128,4 +130,37 @@ export function orderReceiptMail(order: AppOrderInput, replyTo: string, from: st
         'https://www.steuten-it-solutions.de/impressum/',
       ]
   return { from, to: order.email, replyTo, subject: english ? 'We have received your order' : 'Ihre Bestellung ist eingegangen', text: [...text, ''].join('\n'), attachments: [] }
+}
+
+/**
+ * Tells the club that its order was rejected, in the order's language. The reason is written by
+ * the owner on the page "Bestellungen" and may be empty.
+ */
+export function orderRejectedMail(order: Pick<AppOrderInput, 'language' | 'club' | 'email'>, reason: string, replyTo: string, from: string): OutgoingMail {
+  const english = order.language === 'en'
+  const because = reason === '' ? [] : [reason, '']
+  const text = english
+    ? [
+        'Hello,',
+        '',
+        `the club app order you placed for ${order.club} has reached us, thank you. Unfortunately, we cannot accept it. No contract has been concluded, and you will not be charged.`,
+        '',
+        ...because,
+        'If you have any questions, simply reply to this e-mail.',
+        '',
+        'Steuten IT Solutions',
+        'https://www.steuten-it-solutions.de/en/imprint/',
+      ]
+    : [
+        'Guten Tag,',
+        '',
+        `vielen Dank für die Bestellung der Vereins-App, die Sie für ${order.club} aufgegeben haben. Leider können wir sie nicht annehmen. Es ist kein Vertrag zustande gekommen, und Ihnen entstehen keine Kosten.`,
+        '',
+        ...because,
+        'Bei Fragen antworten Sie einfach auf diese E-Mail.',
+        '',
+        'Steuten IT Solutions',
+        'https://www.steuten-it-solutions.de/impressum/',
+      ]
+  return { from, to: order.email, replyTo, subject: english ? 'Your club app order' : 'Ihre Bestellung der Vereins-App', text: [...text, ''].join('\n'), attachments: [] }
 }
