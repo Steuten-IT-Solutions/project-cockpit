@@ -19,7 +19,6 @@ const INSTALLATION = 'c'.repeat(32)
 /** Answers of the fake APIs by method and path; every request is recorded. */
 function answer(method: string, path: string): [number, unknown] {
   const tpl = '/repos/Org/Kompanie-App-Template'
-  const reports = '/repos/Org/meldungen'
   if (path === '/app/installations?per_page=100') return [200, [{ id: 1, account: { login: 'Org' } }]]
   if (path === '/app/installations/1/access_tokens') return [201, { token: 'ghs_test' }]
   if (path === '/installation/repositories?per_page=100') {
@@ -43,8 +42,6 @@ function answer(method: string, path: string): [number, unknown] {
   }
   if (path.startsWith(`${tpl}/actions/workflows/`)) return [404, { message: 'Not Found' }]
   if (path === `${tpl}/contents/VERSION?ref=${SHA}`) return [200, { encoding: 'base64', content: Buffer.from('0.2.0\n').toString('base64') }]
-  if (method === 'GET' && path.startsWith(`${reports}/labels/`)) return [200, {}]
-  if (method === 'POST' && path === `${reports}/issues`) return [201, { number: 12, html_url: 'https://github.com/Org/meldungen/issues/12' }]
   // Vercel
   if (path.startsWith('/v10/projects?')) {
     return [200, { projects: [{ id: 'prj_a', name: 'kompanie-a', link: { org: 'Org', repo: 'kompanie-a', repoId: 42 }, alias: [{ domain: 'kompanie-a.de', target: 'PRODUCTION' }] }] }]
@@ -79,14 +76,14 @@ describe('background jobs', () => {
     chmodSync(sendmail, 0o755)
 
     await resetDatabase()
-    const now = new Date().toISOString().slice(0, 19).replace('T', ' ')
     const longAgo = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 19).replace('T', ' ')
     // An installation silent for three hours: the jobs open an alert and send a mail.
     await sql(`INSERT INTO installations (id, kompanie, variant, secret_enc, version, php, db_driver, cron_kind, checks, errors, features, update_check_ok, first_seen, last_seen, last_heartbeat)
       VALUES (?, 'Org/kompanie-a', 'standalone', 'secret', '0.1.0', '8.3', 'mysql', 'real', '{}', '{}', '', 1, ?, ?, ?)`, [INSTALLATION, longAgo, longAgo, longAgo])
-    // A bug report waiting for its issue.
+    // An open bug report stays, however old; done ones go after 30 days.
     await sql(`INSERT INTO bug_reports (installation_id, report_id, kompanie, payload, received_at) VALUES (?, ?, 'Org/kompanie-a', ?, ?)`,
-      [INSTALLATION, 'd'.repeat(32), JSON.stringify({ description: 'Knopf kaputt', expected: '', page: '', version: '0.1.0', variant: 'standalone', userAgent: '', role: 'Mitglied', name: null, lastError: null, created: 1792368000 }), now])
+      [INSTALLATION, 'd'.repeat(32), JSON.stringify({ description: 'Knopf kaputt', expected: '', page: '', version: '0.1.0', variant: 'standalone', userAgent: '', role: 'Mitglied', name: null, lastError: null, created: 1792368000 }), '2026-01-01 00:00:00'])
+    await sql(`INSERT INTO bug_reports (installation_id, report_id, kompanie, payload, received_at, done_at) VALUES (?, ?, 'Org/kompanie-a', '{"description":"alt"}', '2026-01-01 00:00:00', '2026-01-02 00:00:00')`, [INSTALLATION, 'e'.repeat(32)])
 
     await startServer({
       NUXT_BASE_URL: 'https://cockpit.example.org',
@@ -100,7 +97,6 @@ describe('background jobs', () => {
       NUXT_VERCEL_BILLING: 'false',
       NUXT_RELEASES_REPO: 'Org/Kompanie-App-Template',
       NUXT_STATUS_REPORTS_ORG: 'Org',
-      NUXT_BUG_REPORTS_REPO: 'Org/meldungen',
       NUXT_ALERTS_EMAIL: 'ops@example.org',
       NUXT_ALERTS_FROM: 'Cockpit <noreply@example.org>',
       NUXT_MAIL_SENDMAIL: sendmail,
@@ -128,7 +124,7 @@ describe('background jobs', () => {
     expect(run!.php_version).toMatch(/^node \d+\./)
     expect(run!.status).toBe('ok')
     expect(run!.finished_at).not.toBeNull()
-    expect(run!.message).toBe('Manuell gestartet · GitHub: 1 Repos aktualisiert · Releases: 1 Läufe geprüft · Vercel: 1 Projekte · Warnungen: 1 neu, 0 behoben · Fehlermeldungen: 1 als Issue angelegt')
+    expect(run!.message).toBe('Manuell gestartet · GitHub: 1 Repos aktualisiert · Releases: 1 Läufe geprüft · Vercel: 1 Projekte · Warnungen: 1 neu, 0 behoben')
   })
 
   it('stores what the PHP cron stored', async () => {
@@ -148,9 +144,9 @@ describe('background jobs', () => {
     expect(mail).toContain('Subject: Cockpit: 1 Warnung')
     expect(mail).toContain(`https://cockpit.example.org/installation?id=${INSTALLATION}`)
 
-    const [report] = await sql('SELECT issue_number, payload, done_at IS NOT NULL AS done FROM bug_reports') as Record<string, unknown>[]
-    expect(report).toEqual({ issue_number: 12, payload: '{}', done: 1 })
-    expect(requests).toContain('POST /repos/Org/meldungen/issues')
+    expect(await sql('SELECT report_id, done_at FROM bug_reports')).toEqual([{ report_id: 'd'.repeat(32), done_at: null }])
+    // Bug reports never go to GitHub.
+    expect(requests.filter(r => r.startsWith('POST') && r.includes('/issues'))).toEqual([])
   })
 
   it('refuses a second run within a minute', async () => {

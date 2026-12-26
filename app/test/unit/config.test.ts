@@ -7,7 +7,7 @@ describe('parseConfig', () => {
   it('switches every optional section off by default', () => {
     const config = parseConfig({})
     expect(config.timezone).toBe('Europe/Berlin')
-    expect([config.github, config.vercel, config.statusReports, config.alerts, config.push, config.bugReports, config.releases]).toEqual([null, null, null, null, null, null, null])
+    expect([config.github, config.vercel, config.statusReports, config.alerts, config.push, config.releases]).toEqual([null, null, null, null, null, null])
     expect(config.mail.sendmail).toBe('/usr/sbin/sendmail')
   })
 
@@ -16,14 +16,12 @@ describe('parseConfig', () => {
       github: { clientId: 'Iv23abc', privateKeyFile: '/etc/cockpit/github-app.pem', accounts: 'Steuten-IT-Solutions, ChrisSteuten' },
       vercel: { token: 'secret', teamId: 'team_abc123', billing: false },
       releases: { repo: 'Steuten-IT-Solutions/Kompanie-App-Template', webhookSecret: 'x'.repeat(32) },
-      bugReports: { repo: 'Steuten-IT-Solutions/kompanie-meldungen' },
       alerts: { email: 'ops@example.org', from: 'Cockpit <noreply@example.org>' },
       push: { privateKeyFile: '/etc/cockpit/vapid.pem', subject: 'mailto:ops@example.org' },
     })
     expect(config.github?.accounts).toEqual(['Steuten-IT-Solutions', 'ChrisSteuten'])
     expect(config.github?.apiBase).toBe('https://api.github.com')
     expect(config.vercel?.billing).toBe(false)
-    expect(config.bugReports?.labelPrefix).toBe('kompanie:')
     expect(config.releases?.webhookSecret).toHaveLength(32)
   })
 

@@ -8,7 +8,7 @@ import { fromPayload, type Incoming } from './bugReport'
 // Kompanie-App-Template docs/FEHLERMELDUNGEN.md). Signed like status reports with the
 // installation's secret: the one stored from its status reports, else the one learned from its
 // first bug report (trust on first use; a "key" never replaces a stored secret).
-// Answers 2xx only once the report is stored; the issue is created afterwards (BugReportSync).
+// Answers 2xx only once the report is stored; the page /bug-reports shows it.
 
 /** 2 MB image as base64 plus the texts and JSON around it. */
 export const MAX_BODY = 3_000_000
@@ -69,7 +69,7 @@ export class BugReportReceiver {
     }
     const at = utc(0, now * 1000)
     if (!(await store.claimNonce(report.installation, report.nonce, at))) return json(409, { error: 'report seen before', code: 'replay' })
-    // Sent again because the app missed our answer: already stored, no second issue.
+    // Sent again because the app missed our answer: already stored.
     if (await store.exists(report.installation, report.reportId)) return json(200, { ok: true, duplicate: true })
     await store.store(report, at)
     return json(201, { ok: true })

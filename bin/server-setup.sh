@@ -1522,11 +1522,11 @@ EOF
     mariadb-dump --single-transaction --routines "$db" | mariadb "$REHEARSAL_DB"
 
     # The copy must not reach the outside: no jobs every 15 minutes, no alert e-mails or push,
-    # no issues from bug reports, no receiver. GitHub and Vercel are only read (refresh button).
+    # no receiver. GitHub and Vercel are only read (refresh button).
     write_env "$ETC/rehearsal.env" --database="$REHEARSAL_DB" \
         --set=PORT="$REHEARSAL_PORT" --set=NUXT_SCHEDULED_JOBS=false --set=NUXT_SECURE_COOKIES=false \
         --set=NUXT_BASE_URL="http://localhost:$REHEARSAL_PORT" --set=NUXT_SETUP_TOKEN= \
-        --set=NUXT_ALERTS_EMAIL= --set=NUXT_PUSH_PRIVATE_KEY_FILE= --set=NUXT_BUG_REPORTS_REPO= \
+        --set=NUXT_ALERTS_EMAIL= --set=NUXT_PUSH_PRIVATE_KEY_FILE= \
         --set=NUXT_RELEASES_WEBHOOK_SECRET= --set=NUXT_RECEIVER_HOST=rehearsal.invalid
     systemctl start cockpit-rehearsal.service
 

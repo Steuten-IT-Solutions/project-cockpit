@@ -12,9 +12,8 @@ import { withLock } from '../lock'
 import { migrate } from '../migrator'
 import { WebPush } from '../push'
 import { ReleaseSync } from '../releases/sync'
-import { BugReportSync } from '../reports/sync'
 import { BillingRepository } from '../repositories/billing'
-import { BUG_REPORT_LOCK, BugReportRepository } from '../repositories/bugReports'
+import { BugReportRepository } from '../repositories/bugReports'
 import { ProjectRepository } from '../repositories/projects'
 import { PushSubscriptionRepository } from '../repositories/push'
 import { ReleaseRepository } from '../repositories/releases'
@@ -186,17 +185,10 @@ async function execute(ctx: JobContext, trigger: string | null): Promise<JobResu
     }
   }
 
-  // Bug reports of the company apps: issues in the private reports repository.
-  if (config.bugReports !== null && config.statusReports !== null) {
+  // Bug reports of the company apps: delete the done ones after their time (page /bug-reports).
+  if (config.statusReports !== null) {
     try {
-      const reports = new BugReportRepository(db)
-      await reports.prune(nowSeconds())
-      const sync = await bugReportSync(ctx, reports, readKey)
-      if (sync !== null) {
-        const result = await sync.run(nowSeconds())
-        if (result.created > 0) messages.push(`Fehlermeldungen: ${result.created} als Issue angelegt`)
-        if (result.errors.length > 0) fail(`Fehlermeldungen: ${result.failed} nicht angelegt, z. B. ${result.errors[0]}`)
-      }
+      await new BugReportRepository(db).prune(nowSeconds())
     }
     catch (e) {
       fail(`Fehlermeldungen: ${(e as Error).message}`)
@@ -321,25 +313,6 @@ async function buildNotifier(ctx: JobContext, readKey: (path: string) => Promise
     push === null ? null : new PushSubscriptionRepository(ctx.db),
     ctx.erp === undefined ? sendmail(config.mail.sendmail) : switchingMailer(graphOf(ctx)!, sendmail(config.mail.sendmail), utc),
   ), pushError]
-}
-
-/** The app of the bug_reports section if it names one, else the app of the github section. */
-async function bugReportSync(ctx: JobContext, store: BugReportRepository, readKey: (path: string) => Promise<string>): Promise<BugReportSync | null> {
-  const { config } = ctx
-  const reports = config.bugReports
-  if (reports === null) return null
-  const clientId = reports.clientId ?? config.github?.clientId ?? null
-  const keyFile = reports.privateKeyFile ?? config.github?.privateKeyFile ?? null
-  if (clientId === null || keyFile === null) return null
-  let key: string
-  try {
-    key = await readKey(keyFile)
-  }
-  catch {
-    throw new Error('Schlüsseldatei der GitHub App für Fehlermeldungen nicht lesbar.')
-  }
-  const client = new GitHubClient(clientId, key, config.github?.apiBase ?? 'https://api.github.com')
-  return new BugReportSync(client, store, job => withLock(ctx.pool, BUG_REPORT_LOCK, job), reports.repo, reports.labelPrefix, config.timezone)
 }
 
 /** The last runs, newest first (for tests and the dashboard). */

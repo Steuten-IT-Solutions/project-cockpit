@@ -74,7 +74,15 @@ export class Notifier {
   /** Returns whether at least one channel delivered. */
   async send(alerts: Alert[], now: number): Promise<boolean> {
     if (alerts.length === 0) return false
-    const [subject, body] = alertMessage(alerts, this.baseUrl)
+    return this.deliver(...alertMessage(alerts, this.baseUrl), now)
+  }
+
+  /** A new bug report. Without its content: that may name members and stays in the cockpit. */
+  async bugReport(kompanie: string, now: number): Promise<boolean> {
+    return this.deliver(`Cockpit: Neue Fehlermeldung von ${companyName(kompanie)}`, `Fehlermeldung ansehen: ${this.baseUrl}/bug-reports\n`, now)
+  }
+
+  private async deliver(subject: string, body: string, now: number): Promise<boolean> {
     let delivered = false
     if (this.email !== null) {
       try {

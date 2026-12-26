@@ -25,6 +25,7 @@ export interface AttentionInput {
   overdueList: { id: number, number: string | null, customerName: string, dueDate: string | null, openCents: number, reminderLevel: number }[]
   mailWaiting: number
   appOrders: number
+  bugReports: number
   alerts: { id: number, kompanie: string, alertKey: string }[]
   projects: { id: number, name: string, ciStatus: string | null, ciConclusion: string | null }[]
 }
@@ -63,6 +64,13 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       detail: 'Vereins-App über die Webseite', value: '', to: '/erp/app-orders',
     })
   }
+  if (input.bugReports > 0) {
+    items.push({
+      key: 'bug-reports', icon: 'i-lucide-bug', tone: 'warn',
+      title: input.bugReports === 1 ? '1 Fehlermeldung' : `${input.bugReports} Fehlermeldungen`,
+      detail: 'aus den Vereins-Apps', value: '', to: '/bug-reports',
+    })
+  }
   if (input.mailWaiting > 0) {
     items.push({
       key: 'mailbox', icon: 'i-lucide-inbox', tone: 'warn',
@@ -97,6 +105,7 @@ export interface OpenTasks {
   overdueInvoices: number
   mailWaiting: number
   appOrders: number
+  bugReports: number
   invoiceDrafts: number
   incomingDueSoon: number
   redCi: number
@@ -109,7 +118,7 @@ export interface OpenTasks {
  * one is a separate task), so the number shrinks with every task done.
  */
 export function openTaskCount(t: OpenTasks): number {
-  return t.alerts + t.overdueInvoices + t.mailWaiting + t.appOrders + t.invoiceDrafts + t.incomingDueSoon + t.redCi + (t.missingSettings ? 1 : 0)
+  return t.alerts + t.overdueInvoices + t.mailWaiting + t.appOrders + t.bugReports + t.invoiceDrafts + t.incomingDueSoon + t.redCi + (t.missingSettings ? 1 : 0)
 }
 
 /** "Guten Morgen" … "Guten Abend" for an hour of the day (0–23). */

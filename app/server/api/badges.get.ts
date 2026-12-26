@@ -6,6 +6,7 @@ import { AppOrderRepository } from '../lib/erp/appOrders'
 import { IncomingRepository } from '../lib/erp/incoming'
 import { InvoiceRepository } from '../lib/erp/invoices'
 import { MailFileRepository } from '../lib/erp/mailbox'
+import { BugReportRepository } from '../lib/repositories/bugReports'
 import { ProjectRepository } from '../lib/repositories/projects'
 import { AlertRepository } from '../lib/repositories/status'
 
@@ -23,7 +24,7 @@ export default defineEventHandler(async (event): Promise<OpenTasks & { total: nu
   const sales = canAccess(roles, 'sales')
   const purchasing = canAccess(roles, 'purchasing')
   const superUser = canAccess(roles, 'super')
-  const [alerts, invoices, mailFiles, incoming, projects, settings, appOrders] = await Promise.all([
+  const [alerts, invoices, mailFiles, incoming, projects, settings, appOrders, reports] = await Promise.all([
     superUser ? new AlertRepository(db).open() : [],
     sales ? new InvoiceRepository(erp.pool).list(today) : [],
     purchasing ? new MailFileRepository(erp.pool).waiting() : [],
@@ -31,6 +32,7 @@ export default defineEventHandler(async (event): Promise<OpenTasks & { total: nu
     superUser ? new ProjectRepository(db).all() : [],
     superUser ? erp.master.settings() : true,
     sales ? new AppOrderRepository(erp.pool).openCount() : 0,
+    superUser ? new BugReportRepository(db).openCount() : 0,
   ])
   // Same rule as the start page (api/erp/overview.get.ts): open and due within 7 days, which
   // includes those already past their due date.
@@ -40,6 +42,7 @@ export default defineEventHandler(async (event): Promise<OpenTasks & { total: nu
     overdueInvoices: invoices.filter(i => i.state === 'overdue').length,
     mailWaiting: mailFiles.length,
     appOrders,
+    bugReports: reports,
     invoiceDrafts: invoices.filter(i => i.state === 'draft').length,
     incomingDueSoon: incoming.filter(i => i.status === 'open' && i.dueDate !== null && i.dueDate <= dueBy).length,
     // Hidden projects are left out, as on the projects page.

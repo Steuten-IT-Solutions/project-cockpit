@@ -48,7 +48,6 @@ export default defineNuxtConfig({
     statusReports: { org: '' },
     alerts: { email: '', from: '' },
     push: { privateKeyFile: '', subject: '' },
-    bugReports: { repo: '', labelPrefix: '', clientId: '', privateKeyFile: '' },
     releases: { repo: '', webhookSecret: '' },
     // graphLogin/graphApi: Microsoft's addresses; only the integration tests change them.
     mail: { sendmail: '', graphLogin: '', graphApi: '' },

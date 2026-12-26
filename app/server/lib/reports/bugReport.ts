@@ -1,12 +1,9 @@
 import { isRecord } from '../text'
 import { imageSize } from './image'
 
-// Validates one bug report of a company app and renders it as a GitHub issue
-// (src/Reports/BugReport.php). The payload is built by the company app template
+// Validates one bug report of a company app (src/Reports/BugReport.php). The payload is built by the company app template
 // (docs/FEHLERMELDUNGEN.md there). Everything arrives from the internet, so only known
-// fields with the expected shapes are kept. Free text is never interpreted: in the issue it
-// sits in code blocks and code spans, so it can neither mention people, reference issues
-// nor inject markup.
+// fields with the expected shapes are kept. Free text is never interpreted, only shown as text.
 
 export const MAX_TEXT = 2000
 export const MAX_SCREENSHOT = 2 * 1024 * 1024
@@ -40,9 +37,6 @@ export interface Incoming {
   screenshot: Buffer | null
   screenshotType: string | null
 }
-
-// PHP's /\s+/u: Unicode white space including U+0085 (JavaScript's \s lacks it and adds U+FEFF).
-const WHITESPACE = /[\p{Z}\t\n\v\f\r\u0085]+/gu
 
 /** PHP's trim(): only space, tab, line breaks, NUL and vertical tab. */
 export function phpTrim(value: string): string {
@@ -110,73 +104,6 @@ export function fromPayload(input: unknown, org: string, now: number): Incoming 
     screenshot,
     screenshotType,
   }
-}
-
-/** Issue title: the first line of the description, shortened. */
-export function title(description: string): string {
-  const line = phpTrim(description.split('\n')[0]!).replace(WHITESPACE, ' ')
-  const chars = [...line]
-  return chars.length > 120 ? `${chars.slice(0, 119).join('').replace(/[ \t\n\r\0\v]+$/, '')}…` : line
-}
-
-/** Label of a company: prefix and the repository name, lower case, at most 50 characters (GitHub's limit). */
-export function label(prefix: string, kompanie: string): string {
-  // strtolower() changes only A–Z; the repository name is ASCII anyway.
-  const slug = kompanie.slice(kompanie.lastIndexOf('/') + 1).replace(/[A-Z]/g, c => c.toLowerCase())
-  return [...`${prefix}${slug}`].slice(0, 50).join('')
-}
-
-/** 'dd.MM.yyyy HH:mm' in the given time zone. */
-function localTime(seconds: number, timezone: string): string {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-    timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date(seconds * 1000)).map(p => [p.type, p.value]))
-  return `${parts.day}.${parts.month}.${parts.year} ${parts.hour}:${parts.minute}`
-}
-
-/** Issue body: a table of the attached details, then description, expectation and screenshot. */
-export function body(fields: Fields, kompanie: string, installation: string, reportId: string, screenshotUrl: string | null, timezone: string): string {
-  const rows: [string, string][] = [
-    ['Kompanie', kompanie],
-    ['Seite in der App', fields.page === '' ? '–' : fields.page],
-    ['App-Version', `${fields.version} (${fields.variant})`],
-    ['Gerät/Browser', fields.userAgent === '' ? '–' : fields.userAgent],
-    ['Rolle', fields.role],
-    ['Name', fields.name ?? '– (nicht mitgeschickt)'],
-    ['Zeit', `${localTime(fields.created, timezone)} (${timezone})`],
-    ['Letzte Fehlermeldung', fields.lastError ?? '–'],
-    ['Installation', installation],
-    ['Meldungs-ID', reportId],
-  ]
-  let out = '| Angabe | Wert |\n|---|---|\n'
-  for (const [name, value] of rows) {
-    out += `| ${name} | ${cell(value)} |\n`
-  }
-  out += `\n### Beschreibung\n\n${block(fields.description)}\n`
-  if (fields.expected !== '') {
-    out += `\n### Erwartet\n\n${block(fields.expected)}\n`
-  }
-  if (screenshotUrl !== null) {
-    out += `\n### Bildschirmfoto\n\n![Bildschirmfoto](${screenshotUrl}?raw=true)\n\n[Bildschirmfoto öffnen](${screenshotUrl})\n`
-  }
-  return `${out}\n<sub>Gemeldet über „Fehler melden“ in der App, mit Einwilligung der meldenden Person.</sub>\n`
-}
-
-/** Text in a fenced code block whose fence is longer than any backtick run inside. */
-export function block(value: string): string {
-  const fence = '`'.repeat(Math.max(3, longestRun(value) + 1))
-  return `${fence}text\n${value}\n${fence}`
-}
-
-/** A table cell as a code span: no mentions, links or markup; pipes escaped for the table. */
-export function cell(value: string): string {
-  const flat = phpTrim(value.replace(WHITESPACE, ' '))
-  const ticks = '`'.repeat(longestRun(flat) + 1)
-  return `${ticks} ${flat.replaceAll('|', '\\|')} ${ticks}`
-}
-
-function longestRun(value: string): number {
-  return Math.max(0, ...(value.match(/`+/g) ?? []).map(run => run.length))
 }
 
 /**

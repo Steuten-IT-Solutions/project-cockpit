@@ -48,6 +48,7 @@ const attention = computed(() => (erp.value === undefined || erp.value === null)
       overdueList: erp.value.overdueList,
       mailWaiting: badges.value.mailWaiting,
       appOrders: badges.value.appOrders,
+      bugReports: badges.value.bugReports,
       alerts: ops.value?.openAlerts ?? [],
       projects: ops.value?.projects ?? [],
     }))
