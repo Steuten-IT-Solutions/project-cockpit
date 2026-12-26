@@ -25,6 +25,9 @@ export function maintenanceText(o: { maintenanceMonths: number | null, maintenan
   return `${euro(o.maintenanceCents)} ${o.maintenanceMonths === 12 ? 'pro Jahr' : 'pro Monat'}, ab dem zweiten Jahr`
 }
 
+/** Longest reason in the mail that tells a club its order was rejected. */
+export const MAX_REJECT_REASON = 1000
+
 /** File types of the logo: the ones the form "Neue Kompanie" of the app's repository takes. */
 export const APP_LOGO_TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg' }
 

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { APP_PRICES, APP_TERMS_VERSION, appOrderFromFields, maintenanceText, proposeArticles, proposeCustomer } from '../../shared/lib/appOrders'
-import { logoType, MAX_LOGO, orderMail, orderReceiptMail, orderResultPath, parseOrderForm, readOrderBody } from '../../server/lib/website/order'
+import { logoType, MAX_LOGO, orderMail, orderReceiptMail, orderRejectedMail, orderResultPath, parseOrderForm, readOrderBody } from '../../server/lib/website/order'
 
 const fields = {
   club: 'Schützenverein Musterdorf e.V.', firstName: 'Erika', lastName: 'Muster', position: 'Kassiererin', email: 'erika@example.org', phone: '',
@@ -86,6 +86,15 @@ describe('order form of the club app', () => {
     expect(receipt.text).toContain('600,00\u00a0€')
     expect(receipt.text).not.toContain('Grün')
     expect(orderReceiptMail({ ...order, language: 'en' }, 'a@b.de', 'c@d.de').text).toContain('€100.00 per year')
+  })
+
+  it('tells the club about a rejection, with the reason only if there is one', () => {
+    const order = { language: 'de' as const, club: 'Musikverein', email: 'max@example.org' }
+    const mail = orderRejectedMail(order, 'Wir sind bis März ausgebucht.', 'info@example.com', 'noreply@example.com')
+    expect(mail).toMatchObject({ to: 'max@example.org', replyTo: 'info@example.com', subject: 'Ihre Bestellung der Vereins-App' })
+    expect(mail.text).toContain('Ihnen entstehen keine Kosten.\n\nWir sind bis März ausgebucht.\n\nBei Fragen')
+    expect(orderRejectedMail(order, '', 'a@b.de', 'c@d.de').text).toContain('Ihnen entstehen keine Kosten.\n\nBei Fragen')
+    expect(orderRejectedMail({ ...order, language: 'en' }, '', 'a@b.de', 'c@d.de').text).toContain('we cannot accept it. No contract')
   })
 
   it('proposes articles and an existing customer', () => {

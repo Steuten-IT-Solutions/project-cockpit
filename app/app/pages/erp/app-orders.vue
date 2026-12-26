@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { APP_LOGO_TYPES, APP_ORDER_STATUS, APP_PLATFORMS, type AppOrder, maintenanceText } from '#shared/lib/appOrders'
+import { APP_LOGO_TYPES, APP_ORDER_STATUS, APP_PLATFORMS, type AppOrder, maintenanceText, MAX_REJECT_REASON } from '#shared/lib/appOrders'
 import { euro } from '#shared/lib/erp'
 
 // Orders of the club app from the website. An order does nothing by itself: "Annehmen" creates
@@ -24,6 +24,14 @@ const setupItems = computed(() => (data.value?.articles ?? []).filter(a => a.int
 // Only maintenance articles with the rhythm the club chose (yearly ones if it wants none).
 const maintenanceItems = (months: number | null) => (data.value?.articles ?? []).filter(a => a.intervalMonths === (months ?? 12)).map(a => ({ value: a.id, label: a.name }))
 
+/** The order whose "Ablehnen" form is open, with the reason for the mail to the club. */
+const rejectId = ref<number | null>(null)
+const reason = ref('')
+function openReject(id: number) {
+  rejectId.value = id
+  reason.value = ''
+}
+
 function open(order: Page['orders'][number]) {
   openId.value = order.id
   form.customerId = order.proposal?.customerId ?? NEW
@@ -43,7 +51,10 @@ async function accept(id: number) {
   }
 }
 async function reject(id: number) {
-  if (await run(`reject-${id}`, () => cockpitPost(`/api/erp/app-orders/${id}/reject`)) !== null) await refreshAll()
+  if (await run(`reject-${id}`, () => cockpitPost(`/api/erp/app-orders/${id}/reject`, { reason: reason.value })) !== null) {
+    rejectId.value = null
+    await refreshAll()
+  }
 }
 async function remove(id: number) {
   if (await run(`delete-${id}`, () => cockpitSend('DELETE', `/api/erp/app-orders/${id}`)) !== null) await refreshAll()
@@ -58,7 +69,7 @@ const COLOR = { open: 'warning', accepted: 'success', rejected: 'neutral' } as c
     </PageTitle>
     <p class="max-w-2xl text-sm text-muted">
       Vereine bestellen die Vereins-App auf der Webseite. Beim Annehmen legt das ERP den Kunden, einen Rechnungsentwurf für die Einführung und das
-      Wartungsabo an. Verschickt wird dabei nichts: Die Rechnung prüfst du und schreibst sie selbst fest.
+      Wartungsabo an. Verschickt wird dabei nichts: Die Rechnung prüfst du und schreibst sie selbst fest. Beim Ablehnen bekommt der Verein immer eine E-Mail.
     </p>
     <UCard v-if="data.orders.length === 0">
       <p class="text-sm text-muted">
@@ -164,11 +175,27 @@ const COLOR = { open: 'warning', accepted: 'success', rejected: 'neutral' } as c
               </UButton>
             </div>
           </form>
+          <form v-else-if="o.status === 'open' && rejectId === o.id" class="space-y-3 border-t border-default pt-3" @submit.prevent="reject(o.id)">
+            <p class="text-sm break-words">
+              Der Verein bekommt eine Absage per E-Mail an {{ o.email }}. Darin steht, dass kein Vertrag zustande gekommen ist und keine Kosten entstehen.
+            </p>
+            <UFormField label="Begründung (optional)" :help="o.language === 'en' ? 'Steht so in der E-Mail. Der Verein hat auf Englisch bestellt, schreib sie also bitte auf Englisch.' : 'Steht so in der E-Mail.'">
+              <UTextarea v-model="reason" :maxlength="MAX_REJECT_REASON" :rows="3" autoresize class="w-full" />
+            </UFormField>
+            <div class="flex flex-wrap gap-2">
+              <UButton type="submit" color="error" :loading="busy === `reject-${o.id}`">
+                Ablehnen und E-Mail senden
+              </UButton>
+              <UButton color="neutral" variant="ghost" @click="rejectId = null">
+                Abbrechen
+              </UButton>
+            </div>
+          </form>
           <div v-else-if="o.status === 'open'" class="flex flex-wrap gap-2 border-t border-default pt-3">
             <UButton icon="i-lucide-check" @click="open(o)">
               Annehmen
             </UButton>
-            <UButton color="neutral" variant="outline" :loading="busy === `reject-${o.id}`" @click="reject(o.id)">
+            <UButton color="neutral" variant="outline" @click="openReject(o.id)">
               Ablehnen
             </UButton>
           </div>
