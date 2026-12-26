@@ -12,6 +12,7 @@
   <link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/">
   <link rel="stylesheet" href="/assets/site.css">
   <script src="/assets/phones.js" defer></script>
+  <script src="/assets/carousel.js" defer></script>
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 </head>
 <body class="home">
@@ -97,8 +98,10 @@
         <p class="kicker">Projekte</p>
         <h2>Im Einsatz</h2>
         <p class="section-lead">Eine Auswahl von Webseiten und Apps, die wir entwickelt haben und betreiben.</p>
+        <!-- Swipeable row; assets/carousel.js adds arrows and dots. -->
+        <div class="carousel reveal">
         <div class="projects">
-          <a class="project project-wide project-half reveal" href="https://marinekompanie-lank.de/app">
+          <a class="project" href="https://marinekompanie-lank.de/app">
             <div class="project-text">
               <h3>App der Marinekompanie Lank</h3>
               <p>Die App für die Mitglieder der Marinekompanie Lank.</p>
@@ -106,7 +109,7 @@
             </div>
             <div class="project-shot"><img src="/assets/projects/marine.webp" alt="Startseite der App der Marinekompanie Lank auf dem Smartphone" width="540" height="1169" loading="lazy"></div>
           </a>
-          <a class="project project-wide project-half reveal" href="https://bruderschaft-lanklatum-app.de/">
+          <a class="project" href="https://bruderschaft-lanklatum-app.de/">
             <div class="project-text">
               <h3>App der St. Sebastianus Schützenbruderschaft Lank-Latum</h3>
               <p>Die App der St. Sebastianus Schützenbruderschaft von 1475 Lank-Latum e.V.</p>
@@ -114,7 +117,7 @@
             </div>
             <div class="project-shot"><img src="/assets/projects/bruderschaft.webp" alt="Startseite der App der St. Sebastianus Schützenbruderschaft Lank-Latum auf dem Smartphone" width="540" height="1169" loading="lazy"></div>
           </a>
-          <a class="project reveal" href="https://toolbox-hub.app">
+          <a class="project" href="https://toolbox-hub.app">
             <div class="project-text">
               <h3>ToolBox Hub</h3>
               <p>Kostenlose Online-Werkzeuge für Entwickler, Designer und alle anderen, die direkt im Browser laufen.</p>
@@ -122,7 +125,7 @@
             </div>
             <div class="project-shot"><img src="/assets/projects/toolbox.webp" alt="Startseite von ToolBox Hub auf dem Smartphone" width="540" height="1169" loading="lazy"></div>
           </a>
-          <a class="project reveal" href="https://my-garden-planner.app">
+          <a class="project" href="https://my-garden-planner.app">
             <div class="project-text">
               <h3>Garden Planner</h3>
               <p>Beete und Blumenkästen planen, gute Nachbarpflanzen finden, Aussaat und Gießen im Blick behalten.</p>
@@ -130,7 +133,7 @@
             </div>
             <div class="project-shot"><img src="/assets/projects/garden.webp" alt="Startseite des Garden Planner auf dem Smartphone" width="540" height="1169" loading="lazy"></div>
           </a>
-          <a class="project reveal" href="https://partyplaylist.app">
+          <a class="project" href="https://partyplaylist.app">
             <div class="project-text">
               <h3>PartyPlaylist</h3>
               <p>Gäste schlagen Songs vor und stimmen ab, für die perfekte Playlist auf jeder Feier.</p>
@@ -138,6 +141,7 @@
             </div>
             <div class="project-shot"><img src="/assets/projects/party.webp" alt="Startseite von PartyPlaylist auf dem Smartphone" width="540" height="1169" loading="lazy"></div>
           </a>
+        </div>
         </div>
       </div>
     </section>
