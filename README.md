@@ -139,6 +139,9 @@ motion. The CSP (`cockpit-setup website`) allows scripts from this host only (`s
 - **Check:** `bin/check-website.sh` (CI job `website`) fails on open placeholders
   (`{{OFFEN: …}}`), inline scripts or styles, resources loaded from other hosts (links to
   other sites are fine) and broken internal links, so an unfinished page cannot be deployed.
+- **Caching:** browsers keep files in `assets/` for an hour, so pages link style sheets and scripts with
+  the hash of their content (`site.css?v=…`). After changing one, run `bin/check-website.sh --fix`; the
+  check fails if a page still links the old version.
 - **Deployment:** part of every build (`/srv/cockpit/app/website`).
 - **Search engines:** `website/sitemap.xml` lists every indexable page with its German and English
   version (hreflang) and is named in `robots.txt`. Add new pages there too; the contact result
