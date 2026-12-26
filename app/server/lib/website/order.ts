@@ -98,13 +98,13 @@ export function orderReceiptMail(order: AppOrderInput, replyTo: string, from: st
     ? [
         'Hello,',
         '',
-        `we have received an order of the club app for ${order.club}. This e-mail only confirms that it arrived; the contract is concluded once we accept the order.`,
+        `we have received a club app order for ${order.club}. This e-mail only confirms that it arrived. The contract is concluded once we accept the order.`,
         '',
-        `Introduction including maintenance for the first year: ${moneyIn(order.language, order.setupCents)}`,
+        `The introduction costs ${moneyIn('en', order.setupCents)} and includes maintenance for the first year.`,
         order.maintenanceMonths === null
-          ? 'Maintenance from the second year: none, it ends after the first year'
-          : `Maintenance from the second year: ${moneyIn('en', order.maintenanceCents)} per ${order.maintenanceMonths === 12 ? 'year' : 'month'}`,
-        'Final prices. No VAT is charged pursuant to § 19 UStG (German VAT Act).',
+          ? 'You have chosen no further maintenance, so it ends after the first year.'
+          : `From the second year on, maintenance costs ${moneyIn('en', order.maintenanceCents)} per ${order.maintenanceMonths === 12 ? 'year' : 'month'}.`,
+        'All prices are final. No VAT is charged pursuant to § 19 UStG (German VAT Act).',
         '',
         'We will get back to you with the next steps. If you did not place this order, please reply to this e-mail.',
         '',
@@ -114,13 +114,13 @@ export function orderReceiptMail(order: AppOrderInput, replyTo: string, from: st
     : [
         'Guten Tag,',
         '',
-        `wir haben eine Bestellung der Vereins-App für ${order.club} erhalten. Diese E-Mail bestätigt nur den Eingang; der Vertrag kommt zustande, sobald wir die Bestellung annehmen.`,
+        `wir haben eine Bestellung der Vereins-App für ${order.club} erhalten. Diese E-Mail bestätigt nur den Eingang. Der Vertrag kommt zustande, sobald wir die Bestellung annehmen.`,
         '',
-        `Einführung inklusive Wartung für das erste Jahr: ${moneyIn(order.language, order.setupCents)}`,
+        `Die Einführung kostet ${moneyIn('de', order.setupCents)} und enthält die Wartung für das erste Jahr.`,
         order.maintenanceMonths === null
-          ? 'Wartung ab dem zweiten Jahr: keine, sie endet nach dem ersten Jahr'
-          : `Wartung ab dem zweiten Jahr: ${moneyIn('de', order.maintenanceCents)} pro ${order.maintenanceMonths === 12 ? 'Jahr' : 'Monat'}`,
-        'Endpreise. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.',
+          ? 'Sie haben keine weitere Wartung gewählt, sie endet deshalb nach dem ersten Jahr.'
+          : `Ab dem zweiten Jahr kostet die Wartung ${moneyIn('de', order.maintenanceCents)} pro ${order.maintenanceMonths === 12 ? 'Jahr' : 'Monat'}.`,
+        'Alle Preise sind Endpreise. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.',
         '',
         'Wir melden uns mit den nächsten Schritten bei Ihnen. Falls Sie nicht bestellt haben, antworten Sie bitte auf diese E-Mail.',
         '',
