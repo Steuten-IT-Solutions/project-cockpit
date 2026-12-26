@@ -10,7 +10,7 @@
   <link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/vereins-app/bestellen/">
   <link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/club-app/order/">
   <link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/vereins-app/bestellen/">
-  <link rel="stylesheet" href="/assets/site.css?v=869719b5">
+  <link rel="stylesheet" href="/assets/site.css?v=41c77bb7">
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 </head>
 <body>
@@ -39,19 +39,17 @@
           <ul><li>Einrichtung mit Ihrem Namen, Logo und Ihren Farben</li><li>Wartung für das erste Jahr inklusive</li></ul>
         </article>
         <article class="card price">
-          <h2 class="form-title">Wartung ab dem zweiten Jahr</h2>
+          <h2 class="form-title">Wartung ab dem zweiten Jahr, freiwillig</h2>
           <p class="price-amount"><strong>100 €</strong> pro Jahr, oder 10&nbsp;€ pro Monat</p>
-          <ul><li>Neue Versionen mit Verbesserungen und Fehlerbehebungen</li><li>Verlängert sich automatisch, jederzeit zum Ende des bezahlten Zeitraums kündbar</li></ul>
+          <ul><li>Neue Versionen mit Verbesserungen und Fehlerbehebungen</li><li>Verlängert sich automatisch, jederzeit zum Ende des bezahlten Zeitraums kündbar</li><li>Ohne Wartung läuft die App weiter, bekommt aber keine neuen Versionen mehr</li></ul>
         </article>
         <p class="form-note">Endpreise. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet. Webspace und eigene Domain sind nicht enthalten.</p>
         <h2 class="form-title">So geht es weiter</h2>
-        <ol class="order-steps"><li>Sie bekommen sofort eine E-Mail, dass Ihre Bestellung da ist.</li><li>Wir prüfen die Bestellung und melden uns wegen Logo, Farben und Webspace.</li><li>Mit unserer Annahme kommt der Vertrag zustande, und Sie erhalten die Rechnung.</li></ol>
+        <ol class="order-steps"><li>Sie bekommen sofort eine E-Mail, dass Ihre Bestellung da ist.</li><li>Wir prüfen die Bestellung und melden uns zu Webspace und offenen Fragen.</li><li>Mit unserer Annahme kommt der Vertrag zustande, und Sie erhalten die Rechnung.</li></ol>
         <p>Noch Fragen? <a href="/vereins-app/#kontakt">Schreiben Sie uns</a> oder <a href="/app-vorschau/">probieren Sie die App vorher aus</a>.</p>
       </div>
-      <!-- Goes to the same address as the contact form; "form" tells the two apart. -->
-      <form class="contact-form panel" action="/kontakt/senden" method="post">
+      <form class="contact-form panel" action="/vereins-app/bestellen/senden" method="post" enctype="multipart/form-data">
         <h2 class="form-title">Ihre Bestellung</h2>
-        <input type="hidden" name="form" value="order">
           <label for="club">Name des Vereins</label>
           <input id="club" name="club" type="text" autocomplete="organization" maxlength="100" required>
           <div class="form-pair">
@@ -92,8 +90,24 @@
 
           <fieldset>
             <legend>Wartung ab dem zweiten Jahr</legend>
-            <label class="choice"><input type="radio" name="maintenanceMonths" value="12" required checked> <span>100 € pro Jahr</span></label>
+            <label class="choice"><input type="radio" name="maintenanceMonths" value="12" required> <span>100 € pro Jahr</span></label>
             <label class="choice"><input type="radio" name="maintenanceMonths" value="1"> <span>10 € pro Monat</span></label>
+            <label class="choice"><input type="radio" name="maintenanceMonths" value="0"> <span>Keine Wartung nach dem ersten Jahr</span></label>
+          </fieldset>
+
+          <label for="logo">Logo des Vereins (freiwillig)</label>
+          <input id="logo" name="logo" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml">
+          <p class="form-note">PNG, JPG, WebP oder SVG bis 5 MB, möglichst mindestens 512 Pixel groß. Sie können es auch später schicken.</p>
+
+          <fieldset class="order-colors">
+            <legend>Farben der App</legend>
+            <label class="choice"><input type="radio" name="colors" value="later" checked> <span>Klären wir später</span></label>
+            <label class="choice"><input type="radio" name="colors" value="chosen"> <span>Jetzt auswählen</span></label>
+            <!-- Shown once "chosen" is selected (site.css). -->
+            <div class="color-fields">
+              <label class="app-custom"><input name="mainColor" type="color" value="#1f4a9c"><span>Hauptfarbe</span></label>
+              <label class="app-custom"><input name="accentColor" type="color" value="#c9a24a"><span>Zweite Farbe</span></label>
+            </div>
           </fieldset>
 
           <label for="note">Nachricht (freiwillig)</label>

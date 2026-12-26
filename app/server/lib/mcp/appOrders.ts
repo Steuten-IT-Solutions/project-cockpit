@@ -1,4 +1,4 @@
-import { APP_MAINTENANCE, APP_ORDER_LIMITS, APP_ORDER_STATUS, APP_PLATFORMS, type AppOrderStatus, appOrderFromFields } from '#shared/lib/appOrders'
+import { APP_ORDER_LIMITS, APP_ORDER_STATUS, APP_PLATFORMS, type AppOrderStatus, appOrderFromFields, maintenanceText } from '#shared/lib/appOrders'
 import { AppOrderRepository } from '../erp/appOrders'
 import type { ErpWriter } from './drafts'
 import { page, PAGING, withEuro } from './shape'
@@ -13,7 +13,7 @@ type OrderTool = ToolDef<ErpWriter>
 const listAppOrders: OrderTool = {
   name: 'list_app_orders',
   title: 'Bestellungen der Vereins-App',
-  description: 'Bestellungen der Vereins-App (Kompanie-App) von der Webseite: Verein, Ansprechpartner, Anschrift, Preise, Rhythmus der Wartung und Status '
+  description: 'Bestellungen der Vereins-App (Kompanie-App) von der Webseite: Verein, Ansprechpartner, Anschrift, Preise, Wartung (freiwillig, null = keine nach dem ersten Jahr), Farben, ob ein Logo da ist (logoType) und Status '
     + '(open = wartet auf Annahme). Bei angenommenen stehen Kunde, Rechnung und Wartungsabo als id dabei. Annehmen und Ablehnen gehen nur im Cockpit.',
   area: 'sales',
   inputSchema: objectSchema({
@@ -26,7 +26,7 @@ const listAppOrders: OrderTool = {
     const { items, ...paging } = page(list, args)
     return withEuro({
       ...paging,
-      orders: items.map(o => ({ ...o, statusLabel: APP_ORDER_STATUS[o.status], platformLabel: APP_PLATFORMS[o.platform], maintenanceLabel: APP_MAINTENANCE[o.maintenanceMonths] })),
+      orders: items.map(o => ({ ...o, statusLabel: APP_ORDER_STATUS[o.status], platformLabel: APP_PLATFORMS[o.platform], maintenanceLabel: maintenanceText(o) })),
       page: '/erp/app-orders',
     })
   },
@@ -52,14 +52,16 @@ const createAppOrder: OrderTool = {
     postcode: text('postcode', 'PLZ, fünf Ziffern (nur Deutschland).'),
     city: text('city', 'Ort.'),
     platform: { type: 'string', enum: Object.keys(APP_PLATFORMS), description: 'Wo die App laufen soll: wordpress, webspace oder unsure (noch offen).' },
-    maintenanceMonths: { type: 'integer', enum: [12, 1], description: 'Wartung ab dem zweiten Jahr: 12 = jährlich, 1 = monatlich.' },
+    maintenanceMonths: { type: 'integer', enum: [12, 1, 0], description: 'Wartung ab dem zweiten Jahr: 12 = jährlich, 1 = monatlich, 0 = keine (sie ist freiwillig).' },
+    mainColor: { type: 'string', maxLength: 7, description: 'Optional: Hauptfarbe als #rrggbb.' },
+    accentColor: { type: 'string', maxLength: 7, description: 'Optional: zweite Farbe als #rrggbb.' },
     language: { type: 'string', enum: ['de', 'en'], description: 'Sprache der Belege, Standard: de.' },
     note: text('note', 'Optional: Notiz.'),
   }, ['club', 'firstName', 'lastName', 'position', 'email', 'street', 'postcode', 'city', 'platform', 'maintenanceMonths']),
   run: async (args, { services }) => {
     const order = appOrderFromFields(args.all(), null)
     if (typeof order === 'string') throw new ToolInputError(order)
-    const id = await new AppOrderRepository(services.pool).create(order, services.now())
+    const id = await new AppOrderRepository(services.pool).create(order, null, services.now())
     return withEuro({ created: 'app_order', id, club: order.club, setupCents: order.setupCents, maintenanceCents: order.maintenanceCents, page: '/erp/app-orders', message: 'Bestellung notiert. Annehmen geht im Cockpit.' })
   },
 }

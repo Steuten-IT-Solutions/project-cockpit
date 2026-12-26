@@ -1,3 +1,4 @@
+import { euro } from './erp'
 import type { Language } from './language'
 
 // Orders of the club app (Kompanie-App) from the company website. Shared by the public form
@@ -18,8 +19,14 @@ export type AppOrderStatus = keyof typeof APP_ORDER_STATUS
 export const APP_PLATFORMS = { wordpress: 'WordPress-Webseite', webspace: 'Webspace mit PHP', unsure: 'Noch offen' } as const
 export type AppPlatform = keyof typeof APP_PLATFORMS
 
-/** Rhythm of the maintenance from the second year on, in months. */
-export const APP_MAINTENANCE: Record<number, string> = { 12: 'jährlich', 1: 'monatlich' }
+/** The maintenance from the second year on, for people. It is optional: null means none. */
+export function maintenanceText(o: { maintenanceMonths: number | null, maintenanceCents: number }): string {
+  if (o.maintenanceMonths === null) return 'keine nach dem ersten Jahr'
+  return `${euro(o.maintenanceCents)} ${o.maintenanceMonths === 12 ? 'pro Jahr' : 'pro Monat'}, ab dem zweiten Jahr`
+}
+
+/** File types of the logo: the ones the form "Neue Kompanie" of the app's repository takes. */
+export const APP_LOGO_TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg' }
 
 export interface AppOrderInput {
   language: Language
@@ -34,9 +41,13 @@ export interface AppOrderInput {
   postcode: string
   city: string
   platform: AppPlatform
-  maintenanceMonths: 1 | 12
+  /** Rhythm of the maintenance from the second year on; null: none wanted. */
+  maintenanceMonths: 1 | 12 | null
   setupCents: number
   maintenanceCents: number
+  /** "#rrggbb", or null when the club has not decided yet. */
+  mainColor: string | null
+  accentColor: string | null
   /** Null for an order that did not come through the website (e.g. by phone). */
   termsVersion: string | null
   note: string | null
@@ -45,6 +56,8 @@ export interface AppOrderInput {
 export interface AppOrder extends AppOrderInput {
   id: number
   status: AppOrderStatus
+  /** The logo itself is fetched on its own (/api/erp/app-orders/<id>/logo). */
+  logoType: string | null
   customerId: number | null
   invoiceId: number | null
   subscriptionId: number | null
@@ -87,7 +100,10 @@ export function appOrderFromFields(fields: Record<string, unknown>, termsVersion
   const platform = line(fields.platform)
   if (!Object.hasOwn(APP_PLATFORMS, platform)) return 'Bitte wählen, wo die App laufen soll.'
   const maintenance = String(fields.maintenanceMonths ?? '')
-  if (maintenance !== '12' && maintenance !== '1') return 'Bitte wählen, ob die Wartung jährlich oder monatlich bezahlt wird.'
+  if (!['12', '1', '0'].includes(maintenance)) return 'Bitte wählen: Wartung jährlich, monatlich oder keine.'
+  // Both colors are optional; an empty value means "not decided yet".
+  const colors = [line(fields.mainColor).toLowerCase(), line(fields.accentColor).toLowerCase()]
+  if (colors.some(c => c !== '' && !/^#[0-9a-f]{6}$/.test(c))) return 'Farben bitte als Farbcode angeben, z. B. #2e6b3f.'
   // eslint-disable-next-line no-control-regex
   const note = (typeof fields.note === 'string' ? fields.note : '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim()
   if (note.length > APP_ORDER_LIMITS.note) return 'Die Nachricht ist zu lang.'
@@ -96,9 +112,11 @@ export function appOrderFromFields(fields: Record<string, unknown>, termsVersion
     phone: text.phone === '' ? null : text.phone,
     language: fields.language === 'en' ? 'en' : 'de',
     platform: platform as AppPlatform,
-    maintenanceMonths: maintenance === '12' ? 12 : 1,
+    maintenanceMonths: maintenance === '12' ? 12 : maintenance === '1' ? 1 : null,
     setupCents: APP_PRICES.setup,
-    maintenanceCents: maintenance === '12' ? APP_PRICES.yearly : APP_PRICES.monthly,
+    maintenanceCents: maintenance === '12' ? APP_PRICES.yearly : maintenance === '1' ? APP_PRICES.monthly : 0,
+    mainColor: colors[0] || null,
+    accentColor: colors[1] || null,
     termsVersion,
     note: note === '' ? null : note,
   }
@@ -108,13 +126,14 @@ interface ArticleChoice { id: number, name: string, intervalMonths: number | nul
 
 /**
  * The articles proposed for accepting an order: the introduction (no rhythm) and the
- * maintenance with the chosen rhythm, both recognized by their names. Null where none fits;
+ * maintenance with the chosen rhythm (yearly if none is wanted, see AppOrderRepository.accept),
+ * both recognized by their names. Null where none fits;
  * the page then asks for one.
  */
-export function proposeArticles(articles: ArticleChoice[], months: number): { setupArticleId: number | null, maintenanceArticleId: number | null } {
+export function proposeArticles(articles: ArticleChoice[], months: number | null): { setupArticleId: number | null, maintenanceArticleId: number | null } {
   return {
     setupArticleId: articles.find(a => a.intervalMonths === null && /einführung/i.test(a.name))?.id ?? null,
-    maintenanceArticleId: articles.find(a => a.intervalMonths === months && /wartung/i.test(a.name))?.id ?? null,
+    maintenanceArticleId: articles.find(a => a.intervalMonths === (months ?? 12) && /wartung/i.test(a.name))?.id ?? null,
   }
 }
 

@@ -1,48 +1,86 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { APP_PRICES, APP_TERMS_VERSION, appOrderFromFields, proposeArticles, proposeCustomer } from '../../shared/lib/appOrders'
-import { isOrderForm, orderMail, orderReceiptMail, orderResultPath, parseOrderForm } from '../../server/lib/website/order'
+import { APP_PRICES, APP_TERMS_VERSION, appOrderFromFields, maintenanceText, proposeArticles, proposeCustomer } from '../../shared/lib/appOrders'
+import { logoType, MAX_LOGO, orderMail, orderReceiptMail, orderResultPath, parseOrderForm, readOrderBody } from '../../server/lib/website/order'
 
 const fields = {
-  form: 'order', club: 'Schützenverein Musterdorf e.V.', firstName: 'Erika', lastName: 'Muster', position: 'Kassiererin', email: 'erika@example.org', phone: '',
+  club: 'Schützenverein Musterdorf e.V.', firstName: 'Erika', lastName: 'Muster', position: 'Kassiererin', email: 'erika@example.org', phone: '',
   street: 'Dorfstraße 1', postcode: '12345', city: 'Musterdorf', platform: 'wordpress', maintenanceMonths: '12', note: 'Bitte in Grün.', website: '', authorized: 'yes', terms: 'yes',
 }
-const body = (change: Record<string, string> = {}) => new URLSearchParams({ ...fields, ...change }).toString()
+const order = (change: Record<string, string> = {}, logo: Buffer | null = null) => parseOrderForm({ ...fields, ...change }, logo)
+const PNG = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0])
 
 describe('order form of the club app', () => {
   it('reads a valid order with our prices', () => {
-    const result = parseOrderForm(body({ setupCents: '1' }))
-    expect(result).toEqual({ kind: 'ok', order: expect.objectContaining({
+    const result = order({ setupCents: '1' })
+    expect(result).toEqual({ kind: 'ok', logo: null, order: expect.objectContaining({
       club: fields.club, phone: null, language: 'de', maintenanceMonths: 12, setupCents: 60_000, maintenanceCents: 10_000, termsVersion: APP_TERMS_VERSION, note: 'Bitte in Grün.',
     }) })
-    expect(parseOrderForm(body({ maintenanceMonths: '1', lang: 'en' }))).toMatchObject({ order: { maintenanceCents: 1_000, language: 'en' } })
+    expect(order({ maintenanceMonths: '1', lang: 'en' })).toMatchObject({ order: { maintenanceCents: 1_000, language: 'en' } })
+  })
+
+  it('takes an order without maintenance after the first year', () => {
+    const result = order({ maintenanceMonths: '0' })
+    expect(result).toMatchObject({ order: { maintenanceMonths: null, maintenanceCents: 0, setupCents: 60_000 } })
+    if (result.kind !== 'ok') return
+    expect(maintenanceText(result.order)).toBe('keine nach dem ersten Jahr')
+    expect(orderReceiptMail(result.order, 'a@b.de', 'c@d.de').text).toContain('keine, sie endet nach dem ersten Jahr')
+    expect(orderReceiptMail({ ...result.order, language: 'en' }, 'a@b.de', 'c@d.de').text).toContain('none, it ends after the first year')
+  })
+
+  it('takes the colors only when the club chose them', () => {
+    const colors = { mainColor: '#2E6B3F', accentColor: '#ffffff' }
+    expect(order({ ...colors, colors: 'chosen' })).toMatchObject({ order: { mainColor: '#2e6b3f', accentColor: '#ffffff' } })
+    expect(order({ ...colors, colors: 'later' })).toMatchObject({ order: { mainColor: null, accentColor: null } })
+    expect(order({ mainColor: 'red;x', colors: 'chosen' }).kind).toBe('invalid')
+  })
+
+  it('recognizes the logo by its content', () => {
+    expect(order({}, PNG)).toMatchObject({ kind: 'ok', logo: { type: 'image/png' } })
+    expect(logoType(Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]))).toBe('image/jpeg')
+    expect(logoType(Buffer.from('RIFF1234WEBPVP8 '))).toBe('image/webp')
+    expect(logoType(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBe('image/svg+xml')
+    expect(order({}, Buffer.from('<html><svg></svg></html>')).kind).toBe('invalid')
+    expect(order({}, Buffer.concat([PNG, Buffer.alloc(MAX_LOGO)])).kind).toBe('invalid')
+  })
+
+  it('reads the form as the browser sends it, with and without a logo', async () => {
+    const read = async (file: Blob, name: string) => {
+      const form = new FormData()
+      form.set('club', 'Schützenverein')
+      form.set('logo', file, name)
+      const request = new Response(form)
+      return readOrderBody(Buffer.from(await request.arrayBuffer()), request.headers.get('content-type')!)
+    }
+    expect(await read(new Blob([]), '')).toMatchObject({ fields: { club: 'Schützenverein' }, logo: null })
+    expect(await read(new Blob([PNG]), 'logo.png')).toEqual({ fields: { club: 'Schützenverein' }, logo: PNG })
+    expect(await readOrderBody(Buffer.from('x'), 'multipart/form-data')).toBeNull()
   })
 
   it('needs both confirmations and every required field', () => {
-    for (const change of [{ authorized: '' }, { terms: '' }, { club: ' ' }, { position: '' }, { email: 'x' }, { postcode: '1234' }, { platform: 'constructor' }, { maintenanceMonths: '3' }, { note: 'x'.repeat(2001) }]) {
-      expect(parseOrderForm(body(change)).kind, JSON.stringify(change)).toBe('invalid')
+    for (const change of [{ authorized: '' }, { terms: '' }, { club: ' ' }, { position: '' }, { email: 'x' }, { postcode: '1234' }, { platform: 'constructor' }, { maintenanceMonths: '3' }, { maintenanceMonths: '' }, { note: 'x'.repeat(2001) }]) {
+      expect(order(change).kind, JSON.stringify(change)).toBe('invalid')
     }
   })
 
   it('treats a filled honeypot as spam and refuses links in the fields', () => {
-    expect(parseOrderForm(body({ website: 'x' })).kind).toBe('spam')
-    expect(parseOrderForm(body({ club: 'Gewinn https://spam.example' })).kind).toBe('invalid')
+    expect(order({ website: 'x' }).kind).toBe('spam')
+    expect(order({ club: 'Gewinn https://spam.example' }).kind).toBe('invalid')
   })
 
-  it('tells order and contact form apart and answers in the language of the page', () => {
-    expect(isOrderForm(body())).toBe(true)
-    expect(isOrderForm('name=x')).toBe(false)
-    expect(orderResultPath(body(), true)).toBe('/vereins-app/bestellen/danke/')
-    expect(orderResultPath(body({ lang: 'en' }), false)).toBe('/en/club-app/order/error/')
+  it('answers in the language of the page', () => {
+    expect(orderResultPath(undefined, true)).toBe('/vereins-app/bestellen/danke/')
+    expect(orderResultPath('en', false)).toBe('/en/club-app/order/error/')
   })
 
   it('writes both mails; the receipt leaves out the free text', () => {
     const order = appOrderFromFields({ ...fields, club: 'Verein\r\nBcc: x@example.org' }, null)
     if (typeof order === 'string') throw new Error(order)
-    const mail = orderMail(order, 'info@example.com', 'noreply@example.com')
+    const mail = orderMail(order, { data: PNG, type: 'image/png' }, 'info@example.com', 'noreply@example.com')
     expect(mail.subject).toBe('Neue Bestellung der Vereins-App: Verein Bcc: x@example.org')
     expect(mail.text).toContain('Bitte in Grün.')
+    expect(mail.text).toContain('PNG, im ERP bei der Bestellung')
     const receipt = orderReceiptMail(order, 'info@example.com', 'noreply@example.com')
     expect(receipt).toMatchObject({ to: 'erika@example.org', replyTo: 'info@example.com' })
     expect(receipt.text).toContain('600,00\u00a0€')
@@ -53,6 +91,8 @@ describe('order form of the club app', () => {
   it('proposes articles and an existing customer', () => {
     const articles = [{ id: 1, name: 'Einführung Kompanie App', intervalMonths: null }, { id: 2, name: 'Wartung Jährlich', intervalMonths: 12 }, { id: 3, name: 'Wartung Monatlich', intervalMonths: 1 }]
     expect(proposeArticles(articles, 1)).toEqual({ setupArticleId: 1, maintenanceArticleId: 3 })
+    // Without maintenance the yearly article stands for the first, included year.
+    expect(proposeArticles(articles, null)).toEqual({ setupArticleId: 1, maintenanceArticleId: 2 })
     expect(proposeArticles([], 12)).toEqual({ setupArticleId: null, maintenanceArticleId: null })
     const customers = [{ id: 7, name: 'Anderer', email: 'ERIKA@example.org' }, { id: 8, name: 'schützenverein musterdorf e.v.', email: null }]
     expect(proposeCustomer(customers, fields)).toBe(8)

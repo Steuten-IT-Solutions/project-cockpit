@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { APP_MAINTENANCE, APP_ORDER_STATUS, APP_PLATFORMS, type AppOrder } from '#shared/lib/appOrders'
+import { APP_LOGO_TYPES, APP_ORDER_STATUS, APP_PLATFORMS, type AppOrder, maintenanceText } from '#shared/lib/appOrders'
 import { euro } from '#shared/lib/erp'
 
 // Orders of the club app from the website. An order does nothing by itself: "Annehmen" creates
@@ -21,8 +21,8 @@ const openId = ref<number | null>(null)
 const form = reactive({ customerId: NEW, setupArticleId: undefined as number | undefined, maintenanceArticleId: undefined as number | undefined })
 const customerItems = computed(() => [{ value: NEW, label: 'Neuen Kunden anlegen' }, ...(data.value?.customers ?? []).map(c => ({ value: c.id, label: c.name }))])
 const setupItems = computed(() => (data.value?.articles ?? []).filter(a => a.intervalMonths === null).map(a => ({ value: a.id, label: a.name })))
-// Only maintenance articles with the rhythm the club chose.
-const maintenanceItems = (months: number) => (data.value?.articles ?? []).filter(a => a.intervalMonths === months).map(a => ({ value: a.id, label: a.name }))
+// Only maintenance articles with the rhythm the club chose (yearly ones if it wants none).
+const maintenanceItems = (months: number | null) => (data.value?.articles ?? []).filter(a => a.intervalMonths === (months ?? 12)).map(a => ({ value: a.id, label: a.name }))
 
 function open(order: Page['orders'][number]) {
   openId.value = order.id
@@ -112,7 +112,27 @@ const COLOR = { open: 'warning', accepted: 'success', rejected: 'neutral' } as c
               Wartung
             </dt>
             <dd class="tabular-nums">
-              {{ euro(o.maintenanceCents) }} {{ APP_MAINTENANCE[o.maintenanceMonths] }}, ab dem zweiten Jahr
+              {{ maintenanceText(o) }}
+            </dd>
+            <dt class="text-muted">
+              Farben
+            </dt>
+            <dd class="flex flex-wrap gap-x-4 gap-y-1">
+              <span v-if="o.mainColor === null">noch offen</span>
+              <!-- An SVG square, because the CSP allows no style attributes in the served page. -->
+              <span v-for="c in [o.mainColor, o.accentColor].filter(x => x !== null)" :key="c" class="inline-flex items-center gap-1.5">
+                <svg viewBox="0 0 16 16" class="size-4 rounded border border-default" aria-hidden="true"><rect width="16" height="16" :fill="c" /></svg>{{ c }}
+              </span>
+            </dd>
+            <dt class="text-muted">
+              Logo
+            </dt>
+            <dd>
+              <span v-if="o.logoType === null">noch offen</span>
+              <a v-else :href="`/api/erp/app-orders/${o.id}/logo`" download class="inline-flex items-center gap-2 text-primary hover:underline">
+                <img :src="`/api/erp/app-orders/${o.id}/logo`" :alt="`Logo von ${o.club}`" class="h-16 max-w-40 rounded border border-default bg-white object-contain p-1">
+                {{ (APP_LOGO_TYPES[o.logoType] ?? '').toUpperCase() }} herunterladen
+              </a>
             </dd>
           </dl>
           <p v-if="o.note" class="whitespace-pre-line break-words rounded-lg bg-elevated/50 p-3 text-sm">
@@ -130,7 +150,10 @@ const COLOR = { open: 'warning', accepted: 'success', rejected: 'neutral' } as c
               <USelect v-model="form.maintenanceArticleId" :items="maintenanceItems(o.maintenanceMonths)" placeholder="Bitte wählen" class="w-full" />
             </UFormField>
             <p class="text-xs text-muted">
-              Es gelten die Preise der Bestellung, auch wenn der Artikel inzwischen etwas anderes kostet. Die erste Wartungsrechnung ist in einem Jahr fällig.
+              Es gelten die Preise der Bestellung, auch wenn der Artikel inzwischen etwas anderes kostet.
+              {{ o.maintenanceMonths === null
+                ? 'Der Verein möchte nach dem ersten Jahr keine Wartung: Das Abo verlängert sich nicht und erzeugt keine Rechnungen. Der Artikel zählt nur, falls du die Verlängerung später einschaltest.'
+                : 'Die erste Wartungsrechnung ist in einem Jahr fällig.' }}
             </p>
             <div class="flex flex-wrap gap-2">
               <UButton type="submit" :loading="busy === `accept-${o.id}`" :disabled="form.setupArticleId === undefined || form.maintenanceArticleId === undefined">

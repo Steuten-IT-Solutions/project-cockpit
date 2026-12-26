@@ -695,6 +695,12 @@ body:has(.app-show[open]) { overflow: hidden; }
 .contact-form legend { padding: 0; font-weight: 600; font-size: 0.95rem; }
 .contact-form .choice { display: flex; gap: 12px; align-items: flex-start; padding: 6px 0; font-weight: 400; cursor: pointer; }
 .contact-form .choice input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; padding: 0; accent-color: var(--accent); }
+.contact-form input[type="file"]::file-selector-button { margin-right: 12px; padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.color-fields { display: flex; flex-wrap: wrap; gap: 10px 24px; padding: 6px 0; }
+/* Hidden until the visitor wants to choose; browsers without :has() always show the colors. */
+.order-colors:has([value="later"]:checked) .color-fields { display: none; }
+.contact-form .app-custom { margin: 0; font-weight: 400; }
+.contact-form .app-custom input { flex: none; width: 52px; height: 44px; padding: 3px; }
 .contact-intro .price { margin-top: 16px; }
 .contact-intro .form-note + .form-title { margin-top: 28px; }
 .order-steps { margin: 0 0 20px; padding-left: 1.3em; color: var(--muted); }

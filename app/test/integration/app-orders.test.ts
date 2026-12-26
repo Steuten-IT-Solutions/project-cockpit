@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,7 +14,7 @@ import { BASE, resetDatabase, sql, startServer, stopServer } from './setup'
 const dir = mkdtempSync(join(tmpdir(), 'cockpit-orders-'))
 const mailFile = join(dir, 'mail.txt')
 const form = {
-  form: 'order', club: 'Schützenverein Musterdorf e.V.', firstName: 'Erika', lastName: 'Muster', position: 'Kassiererin', email: 'erika@example.org', phone: '0123 456',
+  club: 'Schützenverein Musterdorf e.V.', firstName: 'Erika', lastName: 'Muster', position: 'Kassiererin', email: 'erika@example.org', phone: '0123 456',
   street: 'Dorfstraße 1', postcode: '12345', city: 'Musterdorf', platform: 'wordpress', maintenanceMonths: '1', note: 'Bitte in Grün.', website: '', authorized: 'yes', terms: 'yes',
 }
 type Listed = AppOrder & { proposal: { customerId: number | null, setupArticleId: number | null, maintenanceArticleId: number | null } | null }
@@ -26,8 +27,11 @@ describe('orders of the club app', () => {
     const response = await client.request(path, { method, body: body === undefined ? undefined : JSON.stringify(body) })
     return { status: response.status, body: await response.json() as Record<string, unknown> }
   }
-  const submit = async (change: Record<string, string> = {}) => {
-    const response = await fetch(`${BASE}/_website/kontakt`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...form, ...change }) })
+  const submit = async (change: Record<string, string> = {}, logo: Buffer = Buffer.alloc(0)) => {
+    const body = new FormData()
+    for (const [name, value] of Object.entries({ ...form, ...change })) body.set(name, value)
+    body.set('logo', new Blob([new Uint8Array(logo)]), 'logo.png')
+    const response = await fetch(`${BASE}/_website/bestellung`, { method: 'POST', redirect: 'manual', body })
     return [response.status, response.headers.get('location')]
   }
   const orders = async () => (await send('GET', '/api/erp/app-orders')).body.orders as Listed[]
@@ -96,6 +100,28 @@ describe('orders of the club app', () => {
     // Deleting the draft must still work and only loosens the link.
     expect((await send('DELETE', `/api/erp/invoices/${accepted!.invoiceId}`)).status).toBe(200)
     expect((await orders())[0]).toMatchObject({ invoiceId: null })
+  })
+
+  it('keeps logo and colors, and creates a contract that ends when no maintenance is wanted', async () => {
+    // The largest logo allowed must fit through form, database and download unchanged.
+    const logo = Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), randomBytes(5 * 1024 * 1024 - 8)])
+    const change = { club: 'Ohne Wartung e.V.', maintenanceMonths: '0', colors: 'chosen', mainColor: '#2e6b3f', accentColor: '#c9a24a' }
+    expect(await submit(change, Buffer.from('kein Bild'))).toEqual([303, '/vereins-app/bestellen/fehler/'])
+    expect(await submit({ ...change, lang: 'en' }, Buffer.alloc(6 * 1024 * 1024))).toEqual([303, '/vereins-app/bestellen/fehler/'])
+    expect(await submit(change, logo)).toEqual([303, '/vereins-app/bestellen/danke/'])
+    const order = (await orders()).find(o => o.club === change.club)!
+    expect(order).toMatchObject({ maintenanceMonths: null, maintenanceCents: 0, mainColor: '#2e6b3f', accentColor: '#c9a24a', logoType: 'image/png' })
+    expect(order).not.toHaveProperty('logo')
+    const path = `/api/erp/app-orders/${order.id}`
+    const download = await client.request(`${path}/logo`)
+    expect(download.headers.get('content-disposition')).toBe(`attachment; filename="logo-${order.id}.png"`)
+    expect(Buffer.from(await download.arrayBuffer()).equals(logo)).toBe(true)
+    expect((await fetch(`${BASE}${path}/logo`, { redirect: 'manual' })).status).not.toBe(200)
+
+    const yearly = (await send('POST', '/api/erp/catalog', { name: 'Wartung Jährlich', unit: 'LS', price: '100,00', vatRate: 0, intervalMonths: 12 })).body.id as number
+    expect((await send('POST', `${path}/accept`, { customerId: null, setupArticleId: setup, maintenanceArticleId: yearly })).status).toBe(200)
+    const [contract] = await sql('SELECT interval_months, maintenance, renews, active FROM subscriptions ORDER BY id DESC LIMIT 1') as unknown[]
+    expect(contract).toEqual({ interval_months: 12, maintenance: 1, renews: 0, active: 1 })
   })
 
   it('lets Claude read orders and note one, and rejects and deletes it', async () => {

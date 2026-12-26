@@ -1,35 +1,66 @@
-import { APP_TERMS_VERSION, type AppOrderInput, appOrderFromFields, APP_PLATFORMS } from '#shared/lib/appOrders'
+import { APP_LOGO_TYPES, APP_TERMS_VERSION, type AppOrderInput, appOrderFromFields, APP_PLATFORMS, maintenanceText } from '#shared/lib/appOrders'
 import { moneyIn } from '#shared/lib/language'
+import { isSvg } from '../erp/logo'
 import type { OutgoingMail } from '../erp/mail'
 
-// The order form of the club app on the company website (/vereins-app/bestellen/). It posts to
-// the same address as the contact form (hidden field form=order), because that is the only path
-// Apache forwards to Node; see server/routes/_website/kontakt.post.ts. The same spam protection
-// applies: honeypot field "website" and the rate limit of the contact form.
+// The order form of the club app on the company website (/vereins-app/bestellen/). Apache forwards
+// its POST to server/routes/_website/bestellung.post.ts, apart from the contact form because the
+// logo needs a much larger request. Spam protection is the same: a honeypot field ("website")
+// and a rate limit in memory.
 
-export type OrderResult = { kind: 'ok', order: AppOrderInput } | { kind: 'spam' } | { kind: 'invalid', reason: string }
+/** Largest logo, the same limit as in the form "Neue Kompanie" of the app's repository. */
+export const MAX_LOGO = 5 * 1024 * 1024
+/** Largest request: the logo plus the text fields. Apache's limit is the same (bin/server-setup.sh). */
+export const MAX_ORDER_BODY = 6 * 1024 * 1024
 
-export function isOrderForm(body: string): boolean {
-  return new URLSearchParams(body).get('form') === 'order'
-}
+export interface Logo { data: Buffer, type: string }
+export type OrderResult = { kind: 'ok', order: AppOrderInput, logo: Logo | null } | { kind: 'spam' } | { kind: 'invalid', reason: string }
 
 /** The thank-you or error page of the order form in the visitor's language. */
-export function orderResultPath(body: string, ok: boolean): string {
-  if (new URLSearchParams(body).get('lang') === 'en') return ok ? '/en/club-app/order/thanks/' : '/en/club-app/order/error/'
+export function orderResultPath(lang: unknown, ok: boolean): string {
+  if (lang === 'en') return ok ? '/en/club-app/order/thanks/' : '/en/club-app/order/error/'
   return ok ? '/vereins-app/bestellen/danke/' : '/vereins-app/bestellen/fehler/'
 }
 
-export function parseOrderForm(body: string): OrderResult {
-  const params = new URLSearchParams(body)
-  if ((params.get('website') ?? '') !== '') return { kind: 'spam' }
+/** The type of a logo by its first bytes; name and type sent by the browser prove nothing. */
+export function logoType(data: Buffer): string | null {
+  if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))) return 'image/png'
+  if (data.subarray(0, 3).equals(Buffer.from([0xFF, 0xD8, 0xFF]))) return 'image/jpeg'
+  if (data.subarray(0, 4).toString('latin1') === 'RIFF' && data.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp'
+  return isSvg(data) ? 'image/svg+xml' : null
+}
+
+/** The text fields and the logo of a multipart body; null if it cannot be read. */
+export async function readOrderBody(body: Buffer, contentType: string): Promise<{ fields: Record<string, string>, logo: Buffer | null } | null> {
+  try {
+    const form = await new Response(new Uint8Array(body), { headers: { 'content-type': contentType } }).formData()
+    const fields: Record<string, string> = {}
+    for (const [name, value] of form) if (typeof value === 'string') fields[name] = value
+    const file = form.get('logo')
+    // A file field left empty arrives as a file without content.
+    return { fields, logo: file !== null && typeof file !== 'string' && file.size > 0 ? Buffer.from(await file.arrayBuffer()) : null }
+  }
+  catch {
+    return null
+  }
+}
+
+export function parseOrderForm(fields: Record<string, string>, file: Buffer | null): OrderResult {
+  if ((fields.website ?? '') !== '') return { kind: 'spam' }
   // Only clubs can order: whoever orders confirms to act for the club and to know the terms.
-  if (params.get('authorized') !== 'yes' || params.get('terms') !== 'yes') return { kind: 'invalid', reason: 'confirmation' }
-  const order = appOrderFromFields({ ...Object.fromEntries(params), language: params.get('lang') }, APP_TERMS_VERSION)
-  return typeof order === 'string' ? { kind: 'invalid', reason: order } : { kind: 'ok', order }
+  if (fields.authorized !== 'yes' || fields.terms !== 'yes') return { kind: 'invalid', reason: 'confirmation' }
+  // A color field always sends a value, so the form asks separately whether the colors are meant.
+  const colors = fields.colors === 'chosen' ? {} : { mainColor: '', accentColor: '' }
+  const order = appOrderFromFields({ ...fields, ...colors, language: fields.lang }, APP_TERMS_VERSION)
+  if (typeof order === 'string') return { kind: 'invalid', reason: order }
+  if (file === null) return { kind: 'ok', order, logo: null }
+  const type = logoType(file)
+  if (type === null || file.length > MAX_LOGO) return { kind: 'invalid', reason: 'logo' }
+  return { kind: 'ok', order, logo: { data: file, type } }
 }
 
 /** Tells the company about a new order. */
-export function orderMail(order: AppOrderInput, to: string, from: string): OutgoingMail {
+export function orderMail(order: AppOrderInput, logo: Logo | null, to: string, from: string): OutgoingMail {
   return {
     from,
     to,
@@ -45,7 +76,9 @@ export function orderMail(order: AppOrderInput, to: string, from: string): Outgo
       `Anschrift:  ${order.street}, ${order.postcode} ${order.city}`,
       `Läuft auf:  ${APP_PLATFORMS[order.platform]}`,
       `Einführung: ${moneyIn('de', order.setupCents)}`,
-      `Wartung ab dem zweiten Jahr: ${moneyIn('de', order.maintenanceCents)} ${order.maintenanceMonths === 12 ? 'pro Jahr' : 'pro Monat'}`,
+      `Wartung:    ${maintenanceText(order)}`,
+      `Farben:     ${order.mainColor === null ? 'noch offen' : [order.mainColor, order.accentColor].filter(c => c !== null).join(' und ')}`,
+      `Logo:       ${logo === null ? 'noch offen' : `${APP_LOGO_TYPES[logo.type]!.toUpperCase()}, im ERP bei der Bestellung`}`,
       '',
       order.note ?? '',
       '',
@@ -68,7 +101,9 @@ export function orderReceiptMail(order: AppOrderInput, replyTo: string, from: st
         `we have received an order of the club app for ${order.club}. This e-mail only confirms that it arrived; the contract is concluded once we accept the order.`,
         '',
         `Introduction including maintenance for the first year: ${moneyIn(order.language, order.setupCents)}`,
-        `Maintenance from the second year: ${moneyIn(order.language, order.maintenanceCents)} per ${order.maintenanceMonths === 12 ? 'year' : 'month'}`,
+        order.maintenanceMonths === null
+          ? 'Maintenance from the second year: none, it ends after the first year'
+          : `Maintenance from the second year: ${moneyIn('en', order.maintenanceCents)} per ${order.maintenanceMonths === 12 ? 'year' : 'month'}`,
         'Final prices. No VAT is charged pursuant to § 19 UStG (German VAT Act).',
         '',
         'We will get back to you with the next steps. If you did not place this order, please reply to this e-mail.',
@@ -82,7 +117,9 @@ export function orderReceiptMail(order: AppOrderInput, replyTo: string, from: st
         `wir haben eine Bestellung der Vereins-App für ${order.club} erhalten. Diese E-Mail bestätigt nur den Eingang; der Vertrag kommt zustande, sobald wir die Bestellung annehmen.`,
         '',
         `Einführung inklusive Wartung für das erste Jahr: ${moneyIn(order.language, order.setupCents)}`,
-        `Wartung ab dem zweiten Jahr: ${moneyIn(order.language, order.maintenanceCents)} pro ${order.maintenanceMonths === 12 ? 'Jahr' : 'Monat'}`,
+        order.maintenanceMonths === null
+          ? 'Wartung ab dem zweiten Jahr: keine, sie endet nach dem ersten Jahr'
+          : `Wartung ab dem zweiten Jahr: ${moneyIn('de', order.maintenanceCents)} pro ${order.maintenanceMonths === 12 ? 'Jahr' : 'Monat'}`,
         'Endpreise. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.',
         '',
         'Wir melden uns mit den nächsten Schritten bei Ihnen. Falls Sie nicht bestellt haben, antworten Sie bitte auf diese E-Mail.',

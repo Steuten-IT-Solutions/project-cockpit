@@ -10,7 +10,7 @@
   <link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/vereins-app/bestellen/">
   <link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/club-app/order/">
   <link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/vereins-app/bestellen/">
-  <link rel="stylesheet" href="/assets/site.css?v=869719b5">
+  <link rel="stylesheet" href="/assets/site.css?v=41c77bb7">
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 </head>
 <body>
@@ -39,19 +39,17 @@
           <ul><li>Set-up with your name, logo and colours</li><li>Maintenance for the first year included</li></ul>
         </article>
         <article class="card price">
-          <h2 class="form-title">Maintenance from the second year</h2>
+          <h2 class="form-title">Maintenance from the second year, optional</h2>
           <p class="price-amount"><strong>€100</strong> per year, or €10 per month</p>
-          <ul><li>New versions with improvements and bug fixes</li><li>Renews automatically, can be cancelled at any time to the end of the paid period</li></ul>
+          <ul><li>New versions with improvements and bug fixes</li><li>Renews automatically, can be cancelled at any time to the end of the paid period</li><li>Without maintenance the app keeps running but no longer receives new versions</li></ul>
         </article>
         <p class="form-note">Final prices. No VAT is charged pursuant to § 19 UStG (German VAT Act). Web space and your own domain are not included.</p>
         <h2 class="form-title">What happens next</h2>
-        <ol class="order-steps"><li>You immediately receive an e-mail that your order has arrived.</li><li>We check the order and contact you about logo, colours and web space.</li><li>The contract is concluded with our acceptance, and you receive the invoice.</li></ol>
+        <ol class="order-steps"><li>You immediately receive an e-mail that your order has arrived.</li><li>We check the order and contact you about web space and open questions.</li><li>The contract is concluded with our acceptance, and you receive the invoice.</li></ol>
         <p>Any questions? <a href="/en/club-app/#contact">Write to us</a> or <a href="/en/app-preview/">try the app first</a>.</p>
       </div>
-      <!-- Goes to the same address as the contact form; "form" tells the two apart. -->
-      <form class="contact-form panel" action="/kontakt/senden" method="post">
+      <form class="contact-form panel" action="/vereins-app/bestellen/senden" method="post" enctype="multipart/form-data">
         <h2 class="form-title">Your order</h2>
-        <input type="hidden" name="form" value="order">
         <input type="hidden" name="lang" value="en">
           <label for="club">Name of the club</label>
           <input id="club" name="club" type="text" autocomplete="organization" maxlength="100" required>
@@ -93,8 +91,24 @@
 
           <fieldset>
             <legend>Maintenance from the second year</legend>
-            <label class="choice"><input type="radio" name="maintenanceMonths" value="12" required checked> <span>€100 per year</span></label>
+            <label class="choice"><input type="radio" name="maintenanceMonths" value="12" required> <span>€100 per year</span></label>
             <label class="choice"><input type="radio" name="maintenanceMonths" value="1"> <span>€10 per month</span></label>
+            <label class="choice"><input type="radio" name="maintenanceMonths" value="0"> <span>No maintenance after the first year</span></label>
+          </fieldset>
+
+          <label for="logo">Logo of the club (optional)</label>
+          <input id="logo" name="logo" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml">
+          <p class="form-note">PNG, JPG, WebP or SVG up to 5 MB, if possible at least 512 pixels in size. You can also send it later.</p>
+
+          <fieldset class="order-colors">
+            <legend>Colours of the app</legend>
+            <label class="choice"><input type="radio" name="colors" value="later" checked> <span>We will decide later</span></label>
+            <label class="choice"><input type="radio" name="colors" value="chosen"> <span>Choose now</span></label>
+            <!-- Shown once "chosen" is selected (site.css). -->
+            <div class="color-fields">
+              <label class="app-custom"><input name="mainColor" type="color" value="#1f4a9c"><span>Main colour</span></label>
+              <label class="app-custom"><input name="accentColor" type="color" value="#c9a24a"><span>Second colour</span></label>
+            </div>
           </fieldset>
 
           <label for="note">Message (optional)</label>

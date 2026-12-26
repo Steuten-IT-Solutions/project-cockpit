@@ -1970,7 +1970,7 @@ EOF
 
 # Company website on WEB_HOST (www) and WEB_APEX: static files from $APP/website (website/ in
 # the repository, deployed with every merge). No PHP, no .htaccess, a CSP that allows only files
-# from this host (scripts too, but no inline ones). Only the contact form's POST goes to the Node cockpit (needs step "node"
+# from this host (scripts too, but no inline ones). Only the POSTs of the contact and the order form go to the Node cockpit (needs step "node"
 # and the cutover; until then the form shows its error page). The apex redirects to www. Access logs go to /var/log/website and are deleted
 # after at most 7 days (the privacy notice on the site says so). Without a certificate the site
 # answers on port 80 only; once both names point to this server, the step gets one from Let's
@@ -1992,7 +1992,7 @@ website_site() {
         Require all denied
     </FilesMatch>
     ErrorDocument 404 /404.html
-    # The contact form is the only dynamic part: POST /kontakt/senden goes to the Node cockpit
+    # The two forms are the only dynamic part: POST /kontakt/senden goes to the Node cockpit
     # (app/server/routes/_website), which mails it to info@ and redirects to a static page.
     # Other methods are refused, so nothing else of the cockpit is reachable through www.
     ProxyRequests Off
@@ -2004,6 +2004,18 @@ website_site() {
         </LimitExcept>
         LimitRequestBody 32768
         ProxyPass "http://127.0.0.1:$APP_PORT/_website/kontakt"
+    </Location>
+    # The order form of the club app, apart from the contact form because it may carry a logo of
+    # up to 5 MB (6 MB in all, MAX_ORDER_BODY in app/server/lib/website/order.ts).
+    <Location "/vereins-app/bestellen/senden">
+        <LimitExcept POST>
+            Require all denied
+        </LimitExcept>
+        LimitRequestBody 6291456
+        ProxyPass "http://127.0.0.1:$APP_PORT/_website/bestellung"
+        ErrorDocument 413 /vereins-app/bestellen/fehler/index.html
+        ErrorDocument 502 /vereins-app/bestellen/fehler/index.html
+        ErrorDocument 503 /vereins-app/bestellen/fehler/index.html
     </Location>
     # Node not running: the form's error page instead of Apache's.
     ErrorDocument 502 /kontakt/fehler/index.html
