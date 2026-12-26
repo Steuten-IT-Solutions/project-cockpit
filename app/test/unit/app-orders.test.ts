@@ -94,6 +94,14 @@ describe('order form of the club app', () => {
     expect(mail).toMatchObject({ to: 'max@example.org', replyTo: 'info@example.com', subject: 'Ihre Bestellung der Vereins-App' })
     expect(mail.text).toContain('Ihnen entstehen keine Kosten.\n\nWir sind bis März ausgebucht.\n\nBei Fragen')
     expect(orderRejectedMail(order, '', 'a@b.de', 'c@d.de').text).toContain('Ihnen entstehen keine Kosten.\n\nBei Fragen')
+    // Club names often end in "e.V.": no mail may show two full stops.
+    for (const language of ['de', 'en'] as const) {
+      const club = appOrderFromFields({ ...fields, club: 'Musikverein e.V.', language }, null)
+      if (typeof club === 'string') throw new Error(club)
+      expect(club.language).toBe(language)
+      expect(orderRejectedMail(club, '', 'a@b.de', 'c@d.de').text).not.toContain('..')
+      expect(orderReceiptMail(club, 'a@b.de', 'c@d.de').text).not.toContain('..')
+    }
     expect(orderRejectedMail({ ...order, language: 'en' }, '', 'a@b.de', 'c@d.de').text).toContain('we cannot accept it. No contract')
   })
 

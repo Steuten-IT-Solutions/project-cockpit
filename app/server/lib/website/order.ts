@@ -87,6 +87,8 @@ export function orderMail(order: AppOrderInput, logo: Logo | null, to: string, f
   }
 }
 
+// In the mails below, the club's name never ends a sentence: many end in "e.V.", which would give two full stops.
+
 /**
  * The confirmation of receipt for the club (§ 312i Abs. 1 Nr. 3 BGB asks for one without delay).
  * It says that this is not the acceptance yet. The free text of the form is left out: anyone can
@@ -98,7 +100,7 @@ export function orderReceiptMail(order: AppOrderInput, replyTo: string, from: st
     ? [
         'Hello,',
         '',
-        `we have received a club app order for ${order.club}. This e-mail only confirms that it arrived. The contract is concluded once we accept the order.`,
+        `the club app order for ${order.club} has reached us. This e-mail only confirms that it arrived. The contract is concluded once we accept the order.`,
         '',
         `The introduction costs ${moneyIn('en', order.setupCents)} and includes maintenance for the first year.`,
         order.maintenanceMonths === null
@@ -141,7 +143,7 @@ export function orderRejectedMail(order: Pick<AppOrderInput, 'language' | 'club'
     ? [
         'Hello,',
         '',
-        `thank you for your club app order for ${order.club}. Unfortunately, we cannot accept it. No contract has been concluded, and you will not be charged.`,
+        `the club app order you placed for ${order.club} has reached us, thank you. Unfortunately, we cannot accept it. No contract has been concluded, and you will not be charged.`,
         '',
         ...because,
         'If you have any questions, simply reply to this e-mail.',
@@ -152,7 +154,7 @@ export function orderRejectedMail(order: Pick<AppOrderInput, 'language' | 'club'
     : [
         'Guten Tag,',
         '',
-        `vielen Dank für Ihre Bestellung der Vereins-App für ${order.club}. Leider können wir sie nicht annehmen. Es ist kein Vertrag zustande gekommen, und Ihnen entstehen keine Kosten.`,
+        `vielen Dank für die Bestellung der Vereins-App, die Sie für ${order.club} aufgegeben haben. Leider können wir sie nicht annehmen. Es ist kein Vertrag zustande gekommen, und Ihnen entstehen keine Kosten.`,
         '',
         ...because,
         'Bei Fragen antworten Sie einfach auf diese E-Mail.',
