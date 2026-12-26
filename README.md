@@ -122,10 +122,12 @@ plain HTML, one stylesheet and two small scripts, no cookies, nothing loaded
 from other hosts, plus a contact form (see below). `assets/phones.js` lets visitors drag the phones
 in the hero (without it they are plain links). `assets/app-preview.js` runs "Ihre Vereins-App in 30 Sekunden"
 on its own page `/app-vorschau/` (a sample app in the visitor's name, two colours and logo, which never leaves the browser; help and dark mode work as in the real app, full-screen view for sales talks, link that carries the
-settings behind the `#`, prefilled contact form); without scripts that page only shows a note and the form. The home page links there. Pages are
+settings behind the `#`, prefilled contact form); without scripts that page only shows a note and the form. The home page links there.
+`/vereins-app/` (`/en/club-app/`) describes the club app with features and prices, mainly for visitors
+from search engines; the prices are the ones of the ERP articles, so change both together. Pages are
 folders with an `index.html` (`/impressum/`, `/datenschutz/`); `404.html` is the error page.
 The site is German and English: the English pages mirror the German ones under `/en/`
-(`/en/app-preview/`, `/en/imprint/`, `/en/privacy/`, `/en/contact/thanks/`, `/en/contact/error/`). Each pair links to the
+(`/en/club-app/`, `/en/app-preview/`, `/en/imprint/`, `/en/privacy/`, `/en/contact/thanks/`, `/en/contact/error/`). Each pair links to the
 other with a language switch in the header and `<link rel="alternate" hreflang>` in the head; the
 English legal pages say that the German texts are binding. Change both languages in the same pull
 request. The English form sends `lang=en`, so the contact route redirects to the English result pages.

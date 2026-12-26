@@ -316,6 +316,7 @@ h1, h2, h3 { line-height: 1.15; letter-spacing: -0.025em; }
 .card p { margin: 0; color: var(--muted); }
 /* A link below a card's text, such as "Apps" to the app preview; large enough for a thumb. */
 .card .card-more { margin: 8px 0 -10px; }
+.card .card-more + .card-more { margin-top: 2px; }
 .card-more a { display: inline-block; padding: 10px 0; color: var(--accent); font-weight: 600; text-decoration: none; }
 .card-more a::after { content: " \2192"; display: inline-block; margin-left: 0.3em; transition: transform 0.3s var(--ease); }
 .card-more a:hover { color: #ffffff; }
@@ -582,6 +583,14 @@ body:has(.app-show[open]) { overflow: hidden; }
   .app-actions { grid-area: actions; }
 }
 
+/* Club app page: prices and questions, two cards beside each other from 900 px. */
+.hero-club h1 { font-size: clamp(2.1rem, 6vw, 3.8rem); hyphens: manual; }
+.price h3 { margin-top: 0; }
+.card .price-amount { margin: 0 0 14px; }
+.price-amount strong { margin-right: 6px; color: var(--text); font-size: 2.6rem; font-weight: 750; letter-spacing: -0.03em; }
+.price ul { margin: 0; padding-left: 1.2em; color: var(--muted); }
+.cards-two .card h3 { margin-top: 0; }
+
 /* Process */
 .steps { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .step { position: relative; padding: 26px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
@@ -690,6 +699,7 @@ body:has(.app-show[open]) { overflow: hidden; }
   .phone { width: 230px; padding: 7px; }
   .section { padding: 112px 0; }
   .cards { grid-template-columns: repeat(3, 1fr); gap: 22px; }
+  .cards-two { grid-template-columns: repeat(2, 1fr); }
   .projects { grid-template-columns: repeat(6, 1fr); gap: 22px; }
   .project { grid-column: span 2; }
   .project-wide { grid-column: span 6; min-height: 300px; grid-template-columns: 1fr 220px; padding-left: 40px; }
