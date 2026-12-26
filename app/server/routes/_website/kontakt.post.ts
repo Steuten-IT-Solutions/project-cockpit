@@ -1,4 +1,4 @@
-import type { H3Event } from 'h3'
+import { readCapped } from '../../lib/website/body'
 import { ContactLimiter, contactMail, contactResultPath, MAX_BODY, parseContactForm } from '../../lib/website/contact'
 
 // The contact form of the company website. The website itself is static HTML that Apache
@@ -8,18 +8,6 @@ import { ContactLimiter, contactMail, contactResultPath, MAX_BODY, parseContactF
 
 /** One limiter for the whole process (see ContactLimiter: memory only, reset on restart). */
 const limiter = new ContactLimiter()
-
-/** The body, but at most limit + 1 bytes (one more than allowed marks it as too large). */
-async function readCapped(event: H3Event, limit: number): Promise<string> {
-  const chunks: Buffer[] = []
-  let size = 0
-  for await (const chunk of event.node.req) {
-    const buffer = chunk as Buffer
-    if (size <= limit) chunks.push(buffer.subarray(0, limit + 1 - size))
-    size += buffer.length
-  }
-  return Buffer.concat(chunks).toString('utf8')
-}
 
 export default defineEventHandler(async (event) => {
   const website = useRuntimeConfig(event).website
@@ -31,7 +19,7 @@ export default defineEventHandler(async (event) => {
     return 'Not Found'
   }
   setResponseHeader(event, 'Cache-Control', 'no-store')
-  const body = await readCapped(event, MAX_BODY)
+  const body = (await readCapped(event.node.req, MAX_BODY)).toString('utf8')
   // A body that is too large is not read for its language either: German error page.
   const done = (page: 'danke' | 'fehler') =>
     sendRedirect(event, contactResultPath(body.length > MAX_BODY ? '' : body, page === 'danke'), 303)

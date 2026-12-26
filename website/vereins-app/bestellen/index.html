@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vereins-App bestellen · Steuten IT Solutions</title>
+  <meta name="description" content="Vereins-App online bestellen: Einführung 600 € inklusive Wartung für das erste Jahr, danach 100 € pro Jahr oder 10 € pro Monat. Zahlung per Rechnung.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#111618">
+  <link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/vereins-app/bestellen/">
+  <link rel="alternate" hreflang="en" href="https://www.steuten-it-solutions.de/en/club-app/order/">
+  <link rel="alternate" hreflang="x-default" href="https://www.steuten-it-solutions.de/vereins-app/bestellen/">
+  <link rel="stylesheet" href="/assets/site.css?v=41c77bb7">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+</head>
+<body>
+  <a class="skip" href="#inhalt">Zum Inhalt springen</a>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a class="brand" href="/" aria-label="Steuten IT Solutions, Startseite">
+        <img src="/assets/logo-light.svg" alt="Steuten IT Solutions" width="146" height="36">
+      </a>
+      <nav aria-label="Hauptnavigation">
+        <a class="nav-section" href="/vereins-app/">Vereins-App</a>
+        <a class="lang-switch" href="/en/club-app/order/" hreflang="en" lang="en"><span aria-hidden="true">EN</span><span class="sr-only">English</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="inhalt" class="section">
+    <div class="wrap contact-row">
+      <div class="contact-intro">
+        <p class="kicker">Vereins-App</p>
+        <h1>Vereins-App bestellen</h1>
+        <p>Für Vereine mit Sitz in Deutschland. Sie zahlen erst nach unserer Rechnung per Überweisung.</p>
+        <article class="card price">
+          <h2 class="form-title">Einführung</h2>
+          <p class="price-amount"><strong>600 €</strong> einmalig</p>
+          <ul><li>Einrichtung mit Ihrem Namen, Logo und Ihren Farben</li><li>Wartung für das erste Jahr inklusive</li></ul>
+        </article>
+        <article class="card price">
+          <h2 class="form-title">Wartung ab dem zweiten Jahr, freiwillig</h2>
+          <p class="price-amount"><strong>100 €</strong> pro Jahr, oder 10&nbsp;€ pro Monat</p>
+          <ul><li>Neue Versionen mit Verbesserungen und Fehlerbehebungen</li><li>Verlängert sich automatisch, jederzeit zum Ende des bezahlten Zeitraums kündbar</li><li>Ohne Wartung läuft die App weiter, bekommt aber keine neuen Versionen mehr</li></ul>
+        </article>
+        <p class="form-note">Endpreise. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet. Webspace und eigene Domain sind nicht enthalten.</p>
+        <h2 class="form-title">So geht es weiter</h2>
+        <ol class="order-steps"><li>Sie bekommen sofort eine E-Mail, dass Ihre Bestellung da ist.</li><li>Wir prüfen die Bestellung und melden uns zu Webspace und offenen Fragen.</li><li>Mit unserer Annahme kommt der Vertrag zustande, und Sie erhalten die Rechnung.</li></ol>
+        <p>Noch Fragen? <a href="/vereins-app/#kontakt">Schreiben Sie uns</a> oder <a href="/app-vorschau/">probieren Sie die App vorher aus</a>.</p>
+      </div>
+      <form class="contact-form panel" action="/vereins-app/bestellen/senden" method="post" enctype="multipart/form-data">
+        <h2 class="form-title">Ihre Bestellung</h2>
+          <label for="club">Name des Vereins</label>
+          <input id="club" name="club" type="text" autocomplete="organization" maxlength="100" required>
+          <div class="form-pair">
+            <div>
+          <label for="firstName">Vorname</label>
+          <input id="firstName" name="firstName" type="text" autocomplete="given-name" maxlength="50" required>
+            </div>
+            <div>
+          <label for="lastName">Nachname</label>
+          <input id="lastName" name="lastName" type="text" autocomplete="family-name" maxlength="50" required>
+            </div>
+          </div>
+          <label for="position">Ihre Funktion im Verein, z. B. Kassierer</label>
+          <input id="position" name="position" type="text" autocomplete="organization-title" maxlength="80" required>
+          <label for="email">E-Mail-Adresse</label>
+          <input id="email" name="email" type="email" autocomplete="email" maxlength="190" required>
+          <label for="phone">Telefon (freiwillig)</label>
+          <input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="40">
+          <label for="street">Straße und Hausnummer</label>
+          <input id="street" name="street" type="text" autocomplete="street-address" maxlength="100" required>
+          <div class="form-pair">
+            <div>
+          <label for="postcode">PLZ</label>
+          <input id="postcode" name="postcode" type="text" autocomplete="postal-code" maxlength="5" inputmode="numeric" pattern="[0-9]{5}" required>
+            </div>
+            <div>
+          <label for="city">Ort</label>
+          <input id="city" name="city" type="text" autocomplete="address-level2" maxlength="80" required>
+            </div>
+          </div>
+          <label for="platform">Wo soll die App laufen?</label>
+          <select id="platform" name="platform" required>
+            <option value="">Bitte wählen</option>
+            <option value="wordpress">Auf unserer WordPress-Webseite</option>
+            <option value="webspace">Auf unserem Webspace mit PHP</option>
+            <option value="unsure">Wissen wir noch nicht</option>
+          </select>
+
+          <fieldset>
+            <legend>Wartung ab dem zweiten Jahr</legend>
+            <label class="choice"><input type="radio" name="maintenanceMonths" value="12" required> <span>100 € pro Jahr</span></label>
+            <label class="choice"><input type="radio" name="maintenanceMonths" value="1"> <span>10 € pro Monat</span></label>
+            <label class="choice"><input type="radio" name="maintenanceMonths" value="0"> <span>Keine Wartung nach dem ersten Jahr</span></label>
+          </fieldset>
+
+          <label for="logo">Logo des Vereins (freiwillig)</label>
+          <input id="logo" name="logo" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml">
+          <p class="form-note">PNG, JPG, WebP oder SVG bis 5 MB, möglichst mindestens 512 Pixel groß. Sie können es auch später schicken.</p>
+
+          <fieldset class="order-colors">
+            <legend>Farben der App</legend>
+            <label class="choice"><input type="radio" name="colors" value="later" checked> <span>Klären wir später</span></label>
+            <label class="choice"><input type="radio" name="colors" value="chosen"> <span>Jetzt auswählen</span></label>
+            <!-- Shown once "chosen" is selected (site.css). -->
+            <div class="color-fields">
+              <label class="app-custom"><input name="mainColor" type="color" value="#1f4a9c"><span>Hauptfarbe</span></label>
+              <label class="app-custom"><input name="accentColor" type="color" value="#c9a24a"><span>Zweite Farbe</span></label>
+            </div>
+          </fieldset>
+
+          <label for="note">Nachricht (freiwillig)</label>
+          <textarea id="note" name="note" rows="4" maxlength="2000"></textarea>
+
+          <!-- Left empty by people; bots that fill in every field are recognised by it. -->
+          <div class="hp" aria-hidden="true">
+            <label for="website">Bitte leer lassen</label>
+            <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+          </div>
+
+          <label class="choice"><input type="checkbox" name="authorized" value="yes" required> <span>Ich bestelle für den genannten Verein und darf ihn dabei vertreten.</span></label>
+          <label class="choice"><input type="checkbox" name="terms" value="yes" required> <span>Ich stimme den <a href="/vereins-app/bedingungen/">Vertragsbedingungen</a> zu.</span></label>
+
+          <p class="form-note">Wie wir Ihre Angaben verarbeiten, steht in der <a href="/datenschutz/#bestellung">Datenschutzerklärung</a>.</p>
+          <button class="button" type="submit">Zahlungspflichtig bestellen</button>
+      </form>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <span>© 2026 Steuten IT Solutions</span>
+      <nav aria-label="Rechtliches">
+        <a href="/impressum/">Impressum</a>
+        <a href="/datenschutz/">Datenschutz</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

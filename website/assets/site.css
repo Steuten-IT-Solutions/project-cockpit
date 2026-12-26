@@ -50,6 +50,8 @@ a:hover { color: #ffffff; }
 
 .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 20px; }
 .narrow > * { max-width: 760px; }
+/* Long German words ("Schlussbestimmungen") must not make small phones scroll sideways. */
+.narrow h1, .narrow h2 { hyphens: auto; overflow-wrap: anywhere; }
 
 .skip {
   position: absolute;
@@ -668,7 +670,7 @@ body:has(.app-show[open]) { overflow: hidden; }
 .contact-form { display: grid; gap: 6px; }
 .contact-form label { margin-top: 10px; font-weight: 600; font-size: 0.95rem; }
 
-.contact-form input, .contact-form textarea {
+.contact-form input, .contact-form select, .contact-form textarea {
   width: 100%;
   padding: 13px 15px;
   border: 1px solid var(--border-strong);
@@ -679,12 +681,30 @@ body:has(.app-show[open]) { overflow: hidden; }
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 .contact-form textarea { resize: vertical; min-height: 160px; }
-.contact-form input:focus-visible, .contact-form textarea:focus-visible {
+.contact-form input:focus-visible, .contact-form select:focus-visible, .contact-form textarea:focus-visible {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 .contact-form .button { justify-self: start; margin-top: 4px; }
+
+/* Order form of the club app: field pairs, radio buttons and check boxes. */
+.form-pair { display: grid; gap: 6px 14px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.form-pair > div { display: grid; gap: 6px; align-content: start; }
+.contact-form fieldset { margin: 10px 0 0; padding: 0; border: 0; }
+.contact-form legend { padding: 0; font-weight: 600; font-size: 0.95rem; }
+.contact-form .choice { display: flex; gap: 12px; align-items: flex-start; padding: 6px 0; font-weight: 400; cursor: pointer; }
+.contact-form .choice input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; padding: 0; accent-color: var(--accent); }
+.contact-form input[type="file"]::file-selector-button { margin-right: 12px; padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.color-fields { display: flex; flex-wrap: wrap; gap: 10px 24px; padding: 6px 0; }
+/* Hidden until the visitor wants to choose; browsers without :has() always show the colors. */
+.order-colors:has([value="later"]:checked) .color-fields { display: none; }
+.contact-form .app-custom { margin: 0; font-weight: 400; }
+.contact-form .app-custom input { flex: none; width: 52px; height: 44px; padding: 3px; }
+.contact-intro .price { margin-top: 16px; }
+.contact-intro .form-note + .form-title { margin-top: 28px; }
+.order-steps { margin: 0 0 20px; padding-left: 1.3em; color: var(--muted); }
+.order-steps li { margin: 6px 0; }
 
 .form-note { margin: 12px 0 8px; color: var(--muted); font-size: 0.88rem; }
 

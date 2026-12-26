@@ -31,6 +31,7 @@ function badge(to: string): { count: number, alarm: boolean } | null {
   if (to === '/' && b.total > 0) return { count: b.total, alarm: b.alerts + b.overdueInvoices + b.redCi > 0 }
   if (to === '/erp/invoices' && b.overdueInvoices > 0) return { count: b.overdueInvoices, alarm: true }
   if (to === '/erp/incoming' && b.mailWaiting > 0) return { count: b.mailWaiting, alarm: false }
+  if (to === '/erp/app-orders' && b.appOrders > 0) return { count: b.appOrders, alarm: false }
   if (to === '/alerts' && b.alerts > 0) return { count: b.alerts, alarm: true }
   return null
 }

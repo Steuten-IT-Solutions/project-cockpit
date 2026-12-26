@@ -65,8 +65,8 @@ export default defineNuxtConfig({
     // Host name of the status subdomain (e.g. status.steuten-it-solutions.de). When set, the
     // receiver (server/routes/_receiver) answers only requests for that host.
     receiverHost: '',
-    // The contact form of the company website (server/routes/_website). It answers only for
-    // this host name; the message goes from contactFrom to contactTo (sendmail or Microsoft 365).
+    // The contact and order forms of the company website (server/routes/_website). They answer
+    // only for this host name; the messages go from contactFrom to contactTo (sendmail or Microsoft 365).
     website: {
       host: 'www.steuten-it-solutions.de',
       contactTo: 'info@steuten-it-solutions.de',
