@@ -1,4 +1,4 @@
-/* Company website (www). Static, two small scripts (phones.js and app-preview.js), no external
+/* Company website (www). Static, three small scripts (phones.js, carousel.js and app-preview.js), no external
    resources: the CSP of its Apache site (bin/server-setup.sh, step "website") allows only files
    from this host.
    Design: dark anthracite like the logo, with silver light and glass surfaces. All motion is
@@ -354,7 +354,52 @@ h1, h2, h3 { line-height: 1.15; letter-spacing: -0.025em; }
 @keyframes spin { to { --angle: 360deg; } }
 
 /* Projects */
-.projects { display: grid; gap: 18px; }
+/* A carousel: one row that snaps from card to card when swiped or scrolled. The next card peeks in
+   at the side, so that visitors see there is more. Arrows and dots come from assets/carousel.js. */
+.projects {
+  display: flex;
+  gap: 16px;
+  /* Room for the cards to lift on hover, because a scrolling row cuts off what sticks out. */
+  margin: -6px 0;
+  padding: 6px 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+}
+.projects::-webkit-scrollbar { display: none; }
+.projects > .project { flex: 0 0 88%; scroll-snap-align: start; }
+.projects > .project:focus-visible { outline-offset: -3px; border-radius: var(--radius); }
+
+/* On phones and tablets the row reaches the edges of the screen. */
+@media (max-width: 899px) {
+  .projects { margin-inline: -20px; padding-inline: 20px; scroll-padding-inline: 20px; }
+}
+
+.carousel-controls { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 18px; }
+.carousel-controls[hidden] { display: none; }
+.carousel-arrow {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.2s, opacity 0.2s;
+}
+/* The arrow itself: two sides of a turned square. */
+.carousel-arrow::before { content: ""; display: block; width: 10px; height: 10px; margin: 0 auto; border: solid currentColor; border-width: 0 0 2px 2px; translate: 2px 0; rotate: 45deg; }
+.carousel-next::before { translate: -2px 0; rotate: 225deg; }
+.carousel-arrow:hover { background: var(--surface-hover); }
+.carousel-arrow:disabled { opacity: 0.35; cursor: default; }
+.carousel-dots { display: flex; }
+/* Small dots with a larger area to tap. */
+.carousel-dot { width: 28px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; }
+.carousel-dot::before { content: ""; display: block; width: 8px; height: 8px; margin: 0 auto; border-radius: 4px; background: var(--steel); transition: width 0.3s var(--ease), background 0.3s; }
+.carousel-dot[aria-current]::before { width: 22px; background: var(--silver); }
 
 .project {
   position: relative;
@@ -685,6 +730,7 @@ body:has(.app-show[open]) { overflow: hidden; }
   .stats-row { gap: 0; }
   .stat { padding: 36px 24px; border-left: 1px solid var(--border); }
   .stat:first-child { border-left: 0; padding-left: 0; }
+  .projects > .project { flex-basis: 60%; }
   .project { grid-template-columns: 1fr 150px; }
   .steps { grid-template-columns: repeat(2, 1fr); }
   .person { grid-template-columns: auto 1fr; gap: 40px; padding: 36px 40px; }
@@ -699,14 +745,9 @@ body:has(.app-show[open]) { overflow: hidden; }
   .section { padding: 112px 0; }
   .cards { grid-template-columns: repeat(3, 1fr); gap: 22px; }
   .cards-two { grid-template-columns: repeat(2, 1fr); }
-  .projects { grid-template-columns: repeat(6, 1fr); gap: 22px; }
-  .project { grid-column: span 2; }
-  .project-wide { grid-column: span 6; min-height: 300px; grid-template-columns: 1fr 220px; padding-left: 40px; }
-  .project-wide .project-text { justify-content: center; max-width: 52ch; }
-  .project-wide h3 { font-size: 1.6rem; }
-  /* The two club apps share the top row. */
-  .project-half { grid-column: span 3; grid-template-columns: 1fr 170px; padding-left: 32px; }
-  .project-half h3 { font-size: 1.35rem; }
+  .projects { gap: 22px; }
+  .projects > .project { flex-basis: calc((100% - 22px) / 2); grid-template-columns: 1fr 170px; min-height: 300px; padding-left: 32px; }
+  .project h3 { font-size: 1.35rem; }
   .steps { grid-template-columns: repeat(4, 1fr); }
   .contact-row { grid-template-columns: 1fr 1.1fr; align-items: start; gap: 64px; }
 }
@@ -728,7 +769,7 @@ body:has(.app-show[open]) { overflow: hidden; }
 
 /* Visitors who prefer less motion get a calm page without any animation. */
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
+  html, .projects { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   @view-transition { navigation: none; }
 }

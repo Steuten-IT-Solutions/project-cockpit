@@ -118,9 +118,10 @@ the new Nuxt cockpit; see `app/README.md`, "Deployment" and "Cutover checklist".
 ## Company website
 
 `website/` is the company website for `www.steuten-it-solutions.de` (the apex redirects to www):
-plain HTML, one stylesheet and two small scripts, no cookies, nothing loaded
+plain HTML, one stylesheet and three small scripts, no cookies, nothing loaded
 from other hosts, plus a contact form (see below). `assets/phones.js` lets visitors drag the phones
-in the hero (without it they are plain links). `assets/app-preview.js` runs "Ihre Vereins-App in 30 Sekunden"
+in the hero (without it they are plain links). `assets/carousel.js` adds arrows and dots to the row of
+projects, which can be swiped without it too. `assets/app-preview.js` runs "Ihre Vereins-App in 30 Sekunden"
 on its own page `/app-vorschau/` (a sample app in the visitor's name, two colours and logo, which never leaves the browser; help and dark mode work as in the real app, full-screen view for sales talks, link that carries the
 settings behind the `#`, prefilled contact form); without scripts that page only shows a note and the form. The club app page links there.
 `/vereins-app/` (`/en/club-app/`), linked from the home page, describes the club app with features and prices, mainly for visitors

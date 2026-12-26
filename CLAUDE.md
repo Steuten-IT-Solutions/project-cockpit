@@ -23,7 +23,7 @@ architecture, server setup and security model.
 - Only `public/` (cockpit), `receiver/` (status subdomain) and `website/` (static company site on
   www) are web-reachable. Do not add PHP files to the first two other than their `index.php`;
   everything else is routed through it. `website/` holds only HTML, CSS, images and the
-  small scripts `assets/phones.js` and `assets/app-preview.js` (its contact form posts to `app/server/routes/_website`); run
+  small scripts `assets/phones.js`, `assets/carousel.js` and `assets/app-preview.js` (its contact form posts to `app/server/routes/_website`); run
   `bin/check-website.sh` after changing it.
 - Escape every dynamic value in templates with `$e()`. No inline scripts or styles:
   the CSP forbids them.
