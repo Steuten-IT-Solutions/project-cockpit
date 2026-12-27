@@ -101,6 +101,9 @@ describe('order form of the club app', () => {
       expect(club.language).toBe(language)
       expect(orderRejectedMail(club, '', 'a@b.de', 'c@d.de').text).not.toContain('..')
       expect(orderReceiptMail(club, 'a@b.de', 'c@d.de').text).not.toContain('..')
+      // Sent from noreply@: the text names the address for questions.
+      expect(orderRejectedMail(club, '', 'a@b.de', 'c@d.de').text).toContain(' a@b.de.')
+      expect(orderReceiptMail(club, 'a@b.de', 'c@d.de').text).toContain(' a@b.de.')
     }
     expect(orderRejectedMail({ ...order, language: 'en' }, '', 'a@b.de', 'c@d.de').text).toContain('we cannot accept it. No contract')
   })

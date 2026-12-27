@@ -87,7 +87,9 @@ export function orderMail(order: AppOrderInput, logo: Logo | null, to: string, f
   }
 }
 
-// In the mails below, the club's name never ends a sentence: many end in "e.V.", which would give two full stops.
+// The mails below come from noreply@. A reply does reach the company (Reply-To), but the sender looks
+// as if it did not, so the text names the address to write to.
+// The club's name never ends a sentence: many end in "e.V.", which would give two full stops.
 
 /**
  * The confirmation of receipt for the club (§ 312i Abs. 1 Nr. 3 BGB asks for one without delay).
@@ -108,7 +110,7 @@ export function orderReceiptMail(order: AppOrderInput, replyTo: string, from: st
           : `From the second year on, maintenance costs ${moneyIn('en', order.maintenanceCents)} per ${order.maintenanceMonths === 12 ? 'year' : 'month'}.`,
         'All prices are final. No VAT is charged pursuant to § 19 UStG (German VAT Act).',
         '',
-        'We will get back to you with the next steps. If you did not place this order, please reply to this e-mail.',
+        `We will get back to you with the next steps. If you did not place this order, please write to ${replyTo}.`,
         '',
         'Steuten IT Solutions',
         'https://www.steuten-it-solutions.de/en/imprint/',
@@ -124,7 +126,7 @@ export function orderReceiptMail(order: AppOrderInput, replyTo: string, from: st
           : `Ab dem zweiten Jahr kostet die Wartung ${moneyIn('de', order.maintenanceCents)} pro ${order.maintenanceMonths === 12 ? 'Jahr' : 'Monat'}.`,
         'Alle Preise sind Endpreise. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.',
         '',
-        'Wir melden uns mit den nächsten Schritten bei Ihnen. Falls Sie nicht bestellt haben, antworten Sie bitte auf diese E-Mail.',
+        `Wir melden uns mit den nächsten Schritten bei Ihnen. Falls Sie nicht bestellt haben, schreiben Sie bitte an ${replyTo}.`,
         '',
         'Steuten IT Solutions',
         'https://www.steuten-it-solutions.de/impressum/',
@@ -146,7 +148,7 @@ export function orderRejectedMail(order: Pick<AppOrderInput, 'language' | 'club'
         `the club app order you placed for ${order.club} has reached us, thank you. Unfortunately, we cannot accept it. No contract has been concluded, and you will not be charged.`,
         '',
         ...because,
-        'If you have any questions, simply reply to this e-mail.',
+        `If you have any questions, please write to ${replyTo}.`,
         '',
         'Steuten IT Solutions',
         'https://www.steuten-it-solutions.de/en/imprint/',
@@ -157,7 +159,7 @@ export function orderRejectedMail(order: Pick<AppOrderInput, 'language' | 'club'
         `vielen Dank für die Bestellung der Vereins-App, die Sie für ${order.club} aufgegeben haben. Leider können wir sie nicht annehmen. Es ist kein Vertrag zustande gekommen, und Ihnen entstehen keine Kosten.`,
         '',
         ...because,
-        'Bei Fragen antworten Sie einfach auf diese E-Mail.',
+        `Bei Fragen schreiben Sie bitte an ${replyTo}.`,
         '',
         'Steuten IT Solutions',
         'https://www.steuten-it-solutions.de/impressum/',
