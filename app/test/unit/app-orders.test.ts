@@ -20,6 +20,25 @@ describe('order form of the club app', () => {
     expect(order({ maintenanceMonths: '1', lang: 'en' })).toMatchObject({ order: { maintenanceCents: 1_000, language: 'en' } })
   })
 
+  it('takes the prices of the chosen offer', () => {
+    expect(order()).toMatchObject({ order: { offer: 'app' } })
+    expect(order({ offer: 'website' })).toMatchObject({ order: { offer: 'website', setupCents: 60_000, maintenanceCents: 10_000 } })
+    expect(order({ offer: 'both' })).toMatchObject({ order: { offer: 'both', setupCents: 100_000, maintenanceCents: 20_000 } })
+    expect(order({ offer: 'both', maintenanceMonths: '1' })).toMatchObject({ order: { maintenanceCents: 2_000 } })
+    expect(order({ offer: 'constructor' }).kind).toBe('invalid')
+  })
+
+  it('names the offer in the mails', () => {
+    const both = order({ offer: 'both' })
+    if (both.kind !== 'ok') throw new Error(both.kind)
+    const mail = orderMail(both.order, null, 'a@b.de', 'c@d.de')
+    expect(mail.subject).toBe('Neue Bestellung des Kombipakets aus Vereins-App und Vereins-Webseite: Schützenverein Musterdorf e.V.')
+    expect(mail.text).toContain('Angebot:    Kombipaket aus App und Webseite')
+    expect(orderReceiptMail(both.order, 'a@b.de', 'c@d.de').text).toContain('1.000,00\u00a0€')
+    expect(orderRejectedMail({ ...both.order, offer: 'website' }, '', 'a@b.de', 'c@d.de').subject).toBe('Ihre Bestellung der Vereins-Webseite')
+    expect(orderReceiptMail({ ...both.order, offer: 'website', language: 'en' }, 'a@b.de', 'c@d.de').text).toContain('the club website order for')
+  })
+
   it('takes an order without maintenance after the first year', () => {
     const result = order({ maintenanceMonths: '0' })
     expect(result).toMatchObject({ order: { maintenanceMonths: null, maintenanceCents: 0, setupCents: 60_000 } })
@@ -89,7 +108,7 @@ describe('order form of the club app', () => {
   })
 
   it('tells the club about a rejection, with the reason only if there is one', () => {
-    const order = { language: 'de' as const, club: 'Musikverein', email: 'max@example.org' }
+    const order = { language: 'de' as const, offer: 'app' as const, club: 'Musikverein', email: 'max@example.org' }
     const mail = orderRejectedMail(order, 'Wir sind bis März ausgebucht.', 'info@example.com', 'noreply@example.com')
     expect(mail).toMatchObject({ to: 'max@example.org', replyTo: 'info@example.com', subject: 'Ihre Bestellung der Vereins-App' })
     expect(mail.text).toContain('Ihnen entstehen keine Kosten.\n\nWir sind bis März ausgebucht.\n\nBei Fragen')
@@ -110,10 +129,17 @@ describe('order form of the club app', () => {
 
   it('proposes articles and an existing customer', () => {
     const articles = [{ id: 1, name: 'Einführung Kompanie App', intervalMonths: null }, { id: 2, name: 'Wartung Jährlich', intervalMonths: 12 }, { id: 3, name: 'Wartung Monatlich', intervalMonths: 1 }]
-    expect(proposeArticles(articles, 1)).toEqual({ setupArticleId: 1, maintenanceArticleId: 3 })
+    const more = [...['Webseite', 'Kombipaket'].flatMap((name, i) => [
+      { id: 10 * i + 11, name: `Einführung ${name} inkl. 1 Jahr Wartung`, intervalMonths: null }, { id: 10 * i + 12, name: `Wartung ${name} jährlich`, intervalMonths: 12 },
+    ]), ...articles]
+    expect(proposeArticles(more, 12, 'app')).toEqual({ setupArticleId: 1, maintenanceArticleId: 2 })
+    expect(proposeArticles(more, 12, 'website')).toEqual({ setupArticleId: 11, maintenanceArticleId: 12 })
+    expect(proposeArticles(more, null, 'both')).toEqual({ setupArticleId: 21, maintenanceArticleId: 22 })
+    expect(proposeArticles(articles, 12, 'website')).toEqual({ setupArticleId: null, maintenanceArticleId: null })
+    expect(proposeArticles(articles, 1, 'app')).toEqual({ setupArticleId: 1, maintenanceArticleId: 3 })
     // Without maintenance the yearly article stands for the first, included year.
-    expect(proposeArticles(articles, null)).toEqual({ setupArticleId: 1, maintenanceArticleId: 2 })
-    expect(proposeArticles([], 12)).toEqual({ setupArticleId: null, maintenanceArticleId: null })
+    expect(proposeArticles(articles, null, 'app')).toEqual({ setupArticleId: 1, maintenanceArticleId: 2 })
+    expect(proposeArticles([], 12, 'app')).toEqual({ setupArticleId: null, maintenanceArticleId: null })
     const customers = [{ id: 7, name: 'Anderer', email: 'ERIKA@example.org' }, { id: 8, name: 'schützenverein musterdorf e.v.', email: null }]
     expect(proposeCustomer(customers, fields)).toBe(8)
     expect(proposeCustomer(customers.slice(0, 1), fields)).toBe(7)
@@ -123,14 +149,15 @@ describe('order form of the club app', () => {
 
 describe('texts on the website', () => {
   const page = (path: string) => readFileSync(join(import.meta.dirname, '../../../website', path, 'index.html'), 'utf8').replaceAll('&nbsp;', ' ')
-  const de = (cents: number) => `${cents / 100} €`
-  const en = (cents: number) => `€${cents / 100}`
+  const amounts = Object.values(APP_PRICES).flatMap(p => Object.values(p))
+  const de = (cents: number) => `${(cents / 100).toLocaleString('de-DE')} €`
+  const en = (cents: number) => `€${(cents / 100).toLocaleString('en')}`
 
   it.each(['vereins-app', 'vereins-app/bestellen', 'vereins-app/bedingungen'])('shows our prices on /%s/', (path) => {
-    for (const cents of Object.values(APP_PRICES)) expect(page(path)).toContain(de(cents))
+    for (const cents of amounts) expect(page(path)).toContain(de(cents))
   })
   it.each(['en/club-app', 'en/club-app/order', 'en/club-app/terms'])('shows our prices on /%s/', (path) => {
-    for (const cents of Object.values(APP_PRICES)) expect(page(path)).toContain(en(cents))
+    for (const cents of amounts) expect(page(path)).toContain(en(cents))
   })
   it('names the version of the terms', () => {
     const [y, m, d] = APP_TERMS_VERSION.split('-')

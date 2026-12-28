@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Vereins-App bestellen · Steuten IT Solutions</title>
-  <meta name="description" content="Vereins-App online bestellen: Einführung 600 € inklusive Wartung für das erste Jahr, danach 100 € pro Jahr oder 10 € pro Monat. Zahlung per Rechnung.">
+  <title>Vereins-App und Webseite bestellen · Steuten IT Solutions</title>
+  <meta name="description" content="Vereins-App oder Vereins-Webseite für 600 €, beides zusammen für 1.000 €, inklusive Wartung für das erste Jahr. Zahlung per Rechnung.">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#111618">
   <link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/vereins-app/bestellen/">
@@ -31,18 +31,24 @@
     <div class="wrap contact-row">
       <div class="contact-intro">
         <p class="kicker">Vereins-App</p>
-        <h1>Vereins-App bestellen</h1>
+        <h1>App und Webseite bestellen</h1>
         <p>Für Vereine mit Sitz in Deutschland. Sie zahlen erst nach unserer Rechnung per Überweisung.</p>
         <article class="card price">
-          <h2 class="form-title">Einführung</h2>
+          <h2 class="form-title">Nur die App</h2>
           <p class="price-amount"><strong>600 €</strong> einmalig</p>
-          <ul><li>Einrichtung mit Ihrem Namen, Logo und Ihren Farben</li><li>Wartung für das erste Jahr inklusive</li></ul>
+          <ul><li>Alle Bereiche der App</li><li>Wartung ab dem zweiten Jahr, freiwillig: 100 € pro Jahr oder 10&nbsp;€ pro Monat</li></ul>
         </article>
         <article class="card price">
-          <h2 class="form-title">Wartung ab dem zweiten Jahr, freiwillig</h2>
-          <p class="price-amount"><strong>100 €</strong> pro Jahr, oder 10&nbsp;€ pro Monat</p>
-          <ul><li>Neue Versionen mit Verbesserungen und Fehlerbehebungen</li><li>Verlängert sich automatisch, jederzeit zum Ende des bezahlten Zeitraums kündbar</li><li>Ohne Wartung läuft die App weiter, bekommt aber keine neuen Versionen mehr</li></ul>
+          <h2 class="form-title">Nur die Webseite</h2>
+          <p class="price-amount"><strong>600 €</strong> einmalig</p>
+          <ul><li>Webseite mit eigenen Seiten, Neuigkeiten, Terminen und Galerie</li><li>Wartung ab dem zweiten Jahr, freiwillig: 100 € pro Jahr oder 10&nbsp;€ pro Monat</li></ul>
         </article>
+        <article class="card price">
+          <h2 class="form-title">Kombipaket</h2>
+          <p class="price-amount"><strong>1.000 €</strong> einmalig</p>
+          <ul><li>App und Webseite zusammen</li><li>Wartung ab dem zweiten Jahr, freiwillig: 200 € pro Jahr oder 20&nbsp;€ pro Monat</li></ul>
+        </article>
+        <p>Die Einrichtung mit Ihrem Namen, Logo und Ihren Farben und die Wartung für das erste Jahr sind enthalten. Danach ist die Wartung freiwillig: Sie verlängert sich automatisch und ist jederzeit zum Ende des bezahlten Zeitraums kündbar. Ohne Wartung laufen App und Webseite weiter, bekommen aber keine neuen Versionen mehr.</p>
         <p class="form-note">Endpreise. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet. Webspace und eigene Domain sind nicht enthalten.</p>
         <h2 class="form-title">So geht es weiter</h2>
         <ol class="order-steps"><li>Sie bekommen sofort eine E-Mail, dass Ihre Bestellung da ist.</li><li>Wir prüfen die Bestellung und melden uns zu Webspace und offenen Fragen.</li><li>Mit unserer Annahme kommt der Vertrag zustande, und Sie erhalten die Rechnung.</li></ol>
@@ -50,6 +56,12 @@
       </div>
       <form class="contact-form panel" action="/vereins-app/bestellen/senden" method="post" enctype="multipart/form-data">
         <h2 class="form-title">Ihre Bestellung</h2>
+          <fieldset>
+            <legend>Was möchten Sie bestellen?</legend>
+            <label class="choice"><input type="radio" name="offer" value="app" required> <span>Nur die App, 600 €</span></label>
+            <label class="choice"><input type="radio" name="offer" value="website"> <span>Nur die Webseite, 600 €</span></label>
+            <label class="choice"><input type="radio" name="offer" value="both"> <span>Kombipaket aus App und Webseite, 1.000 €</span></label>
+          </fieldset>
           <label for="club">Name des Vereins</label>
           <input id="club" name="club" type="text" autocomplete="organization" maxlength="100" required>
           <div class="form-pair">
@@ -80,18 +92,19 @@
           <input id="city" name="city" type="text" autocomplete="address-level2" maxlength="80" required>
             </div>
           </div>
-          <label for="platform">Wo soll die App laufen?</label>
+          <label for="platform">Wo sollen App oder Webseite laufen?</label>
           <select id="platform" name="platform" required>
             <option value="">Bitte wählen</option>
             <option value="wordpress">Auf unserer WordPress-Webseite</option>
             <option value="webspace">Auf unserem Webspace mit PHP</option>
             <option value="unsure">Wissen wir noch nicht</option>
           </select>
+          <p class="form-note">Die Webseite läuft nicht innerhalb von WordPress. Sie ersetzt Ihre bisherige Webseite oder bekommt eine andere Adresse.</p>
 
           <fieldset>
             <legend>Wartung ab dem zweiten Jahr</legend>
-            <label class="choice"><input type="radio" name="maintenanceMonths" value="12" required> <span>100 € pro Jahr</span></label>
-            <label class="choice"><input type="radio" name="maintenanceMonths" value="1"> <span>10 € pro Monat</span></label>
+            <label class="choice"><input type="radio" name="maintenanceMonths" value="12" required> <span>100 € pro Jahr, beim Kombipaket 200 €</span></label>
+            <label class="choice"><input type="radio" name="maintenanceMonths" value="1"> <span>10 € pro Monat, beim Kombipaket 20 €</span></label>
             <label class="choice"><input type="radio" name="maintenanceMonths" value="0"> <span>Keine Wartung nach dem ersten Jahr</span></label>
           </fieldset>
 
@@ -100,7 +113,7 @@
           <p class="form-note">PNG, JPG, WebP oder SVG bis 5 MB, möglichst mindestens 512 Pixel groß. Sie können es auch später schicken.</p>
 
           <fieldset class="order-colors">
-            <legend>Farben der App</legend>
+            <legend>Farben von App und Webseite</legend>
             <label class="choice"><input type="radio" name="colors" value="later" checked> <span>Klären wir später</span></label>
             <label class="choice"><input type="radio" name="colors" value="chosen"> <span>Jetzt auswählen</span></label>
             <!-- Shown once "chosen" is selected (site.css). -->

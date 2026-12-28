@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { APP_LOGO_TYPES, APP_ORDER_STATUS, APP_PLATFORMS, type AppOrder, maintenanceText, MAX_REJECT_REASON } from '#shared/lib/appOrders'
+import { APP_LOGO_TYPES, APP_OFFERS, APP_ORDER_STATUS, APP_PLATFORMS, type AppOrder, maintenanceText, MAX_REJECT_REASON } from '#shared/lib/appOrders'
 import { euro } from '#shared/lib/erp'
 
 // Orders of the club app from the website. An order does nothing by itself: "Annehmen" creates
@@ -59,6 +59,8 @@ async function reject(id: number) {
 async function remove(id: number) {
   if (await run(`delete-${id}`, () => cockpitSend('DELETE', `/api/erp/app-orders/${id}`)) !== null) await refreshAll()
 }
+/** How the variable KOMPANIE_ANGEBOT of the app's template repository names the offers. */
+const OFFER_VALUES = { app: 'app', website: 'webseite', both: 'kombi' } as const
 const COLOR = { open: 'warning', accepted: 'success', rejected: 'neutral' } as const
 </script>
 
@@ -68,7 +70,7 @@ const COLOR = { open: 'warning', accepted: 'success', rejected: 'neutral' } as c
       Bestellungen
     </PageTitle>
     <p class="max-w-2xl text-sm text-muted">
-      Vereine bestellen die Vereins-App auf der Webseite. Beim Annehmen legt das ERP den Kunden, einen Rechnungsentwurf für die Einführung und das
+      Vereine bestellen auf unserer Webseite die Vereins-App, eine Vereins-Webseite oder beides. Beim Annehmen legt das ERP den Kunden, einen Rechnungsentwurf für die Einführung und das
       Wartungsabo an. Verschickt wird dabei nichts: Die Rechnung prüfst du und schreibst sie selbst fest. Beim Ablehnen bekommt der Verein immer eine E-Mail.
     </p>
     <UCard v-if="data.orders.length === 0">
@@ -92,6 +94,12 @@ const COLOR = { open: 'warning', accepted: 'success', rejected: 'neutral' } as c
           </div>
           <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt class="text-muted">
+              Angebot
+            </dt>
+            <dd class="font-medium">
+              {{ APP_OFFERS[o.offer] }}
+            </dd>
+            <dt class="text-muted">
               Bestellt von
             </dt>
             <dd class="min-w-0 break-words">
@@ -112,7 +120,10 @@ const COLOR = { open: 'warning', accepted: 'success', rejected: 'neutral' } as c
             <dt class="text-muted">
               Läuft auf
             </dt>
-            <dd>{{ APP_PLATFORMS[o.platform] }}</dd>
+            <dd>
+              {{ APP_PLATFORMS[o.platform] }}
+              <span v-if="o.offer !== 'app' && o.platform === 'wordpress'" class="block text-xs text-muted">Die Webseite läuft nicht in WordPress: Sie ersetzt die bisherige oder braucht eine andere Adresse. Bitte mit dem Verein klären.</span>
+            </dd>
             <dt class="text-muted">
               Einführung
             </dt>
@@ -207,6 +218,7 @@ const COLOR = { open: 'warning', accepted: 'success', rejected: 'neutral' } as c
             </div>
             <p class="text-xs text-muted">
               Sobald das Repository der App angelegt ist, wähle es im Wartungsabo als Projekt. Erst dann steht die App in der Wartungsliste.
+              Trag dort im Kern-Repo auch das Angebot in die Variable KOMPANIE_ANGEBOT ein: Name des Repositorys und <strong>{{ OFFER_VALUES[o.offer] }}</strong>.
             </p>
           </div>
           <div v-else class="border-t border-default pt-3">

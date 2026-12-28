@@ -1,9 +1,9 @@
-import { APP_LOGO_TYPES, APP_TERMS_VERSION, type AppOrderInput, appOrderFromFields, APP_PLATFORMS, maintenanceText } from '#shared/lib/appOrders'
+import { APP_LOGO_TYPES, APP_OFFER_WORDS, APP_OFFERS, APP_TERMS_VERSION, type AppOrderInput, appOrderFromFields, APP_PLATFORMS, maintenanceText } from '#shared/lib/appOrders'
 import { moneyIn } from '#shared/lib/language'
 import { isSvg } from '../erp/logo'
 import type { OutgoingMail } from '../erp/mail'
 
-// The order form of the club app on the company website (/vereins-app/bestellen/). Apache forwards
+// The order form of the club app and the club website on the company website (/vereins-app/bestellen/). Apache forwards
 // its POST to server/routes/_website/bestellung.post.ts, apart from the contact form because the
 // logo needs a much larger request. Spam protection is the same: a honeypot field ("website")
 // and a rate limit in memory.
@@ -65,11 +65,12 @@ export function orderMail(order: AppOrderInput, logo: Logo | null, to: string, f
     from,
     to,
     replyTo: order.email,
-    subject: `Neue Bestellung der Vereins-App: ${order.club}`,
+    subject: `Neue Bestellung ${APP_OFFER_WORDS[order.offer].de}: ${order.club}`,
     text: [
       'Neue Bestellung über die Webseite. Annehmen oder ablehnen: ERP, Seite „Bestellungen“.',
       '',
       `Verein:     ${order.club}`,
+      `Angebot:    ${APP_OFFERS[order.offer]}`,
       `Bestellt:   ${order.firstName} ${order.lastName} (${order.position})`,
       `E-Mail:     ${order.email}`,
       `Telefon:    ${order.phone ?? '–'}`,
@@ -102,7 +103,7 @@ export function orderReceiptMail(order: AppOrderInput, replyTo: string, from: st
     ? [
         'Hello,',
         '',
-        `the club app order for ${order.club} has reached us. This e-mail only confirms that it arrived. The contract is concluded once we accept the order.`,
+        `the ${APP_OFFER_WORDS[order.offer].en} order for ${order.club} has reached us. This e-mail only confirms that it arrived. The contract is concluded once we accept the order.`,
         '',
         `The introduction costs ${moneyIn('en', order.setupCents)} and includes maintenance for the first year.`,
         order.maintenanceMonths === null
@@ -118,7 +119,7 @@ export function orderReceiptMail(order: AppOrderInput, replyTo: string, from: st
     : [
         'Guten Tag,',
         '',
-        `wir haben eine Bestellung der Vereins-App für ${order.club} erhalten. Diese E-Mail bestätigt nur den Eingang. Der Vertrag kommt zustande, sobald wir die Bestellung annehmen.`,
+        `wir haben eine Bestellung ${APP_OFFER_WORDS[order.offer].de} für ${order.club} erhalten. Diese E-Mail bestätigt nur den Eingang. Der Vertrag kommt zustande, sobald wir die Bestellung annehmen.`,
         '',
         `Die Einführung kostet ${moneyIn('de', order.setupCents)} und enthält die Wartung für das erste Jahr.`,
         order.maintenanceMonths === null
@@ -138,14 +139,14 @@ export function orderReceiptMail(order: AppOrderInput, replyTo: string, from: st
  * Tells the club that its order was rejected, in the order's language. The reason is written by
  * the owner on the page "Bestellungen" and may be empty.
  */
-export function orderRejectedMail(order: Pick<AppOrderInput, 'language' | 'club' | 'email'>, reason: string, replyTo: string, from: string): OutgoingMail {
+export function orderRejectedMail(order: Pick<AppOrderInput, 'language' | 'offer' | 'club' | 'email'>, reason: string, replyTo: string, from: string): OutgoingMail {
   const english = order.language === 'en'
   const because = reason === '' ? [] : [reason, '']
   const text = english
     ? [
         'Hello,',
         '',
-        `the club app order you placed for ${order.club} has reached us, thank you. Unfortunately, we cannot accept it. No contract has been concluded, and you will not be charged.`,
+        `the ${APP_OFFER_WORDS[order.offer].en} order you placed for ${order.club} has reached us, thank you. Unfortunately, we cannot accept it. No contract has been concluded, and you will not be charged.`,
         '',
         ...because,
         `If you have any questions, please write to ${replyTo}.`,
@@ -156,7 +157,7 @@ export function orderRejectedMail(order: Pick<AppOrderInput, 'language' | 'club'
     : [
         'Guten Tag,',
         '',
-        `vielen Dank für die Bestellung der Vereins-App, die Sie für ${order.club} aufgegeben haben. Leider können wir sie nicht annehmen. Es ist kein Vertrag zustande gekommen, und Ihnen entstehen keine Kosten.`,
+        `vielen Dank für die Bestellung ${APP_OFFER_WORDS[order.offer].de}, die Sie für ${order.club} aufgegeben haben. Leider können wir sie nicht annehmen. Es ist kein Vertrag zustande gekommen, und Ihnen entstehen keine Kosten.`,
         '',
         ...because,
         `Bei Fragen schreiben Sie bitte an ${replyTo}.`,
@@ -164,5 +165,5 @@ export function orderRejectedMail(order: Pick<AppOrderInput, 'language' | 'club'
         'Steuten IT Solutions',
         'https://www.steuten-it-solutions.de/impressum/',
       ]
-  return { from, to: order.email, replyTo, subject: english ? 'Your club app order' : 'Ihre Bestellung der Vereins-App', text: [...text, ''].join('\n'), attachments: [] }
+  return { from, to: order.email, replyTo, subject: english ? `Your ${APP_OFFER_WORDS[order.offer].en} order` : `Ihre Bestellung ${APP_OFFER_WORDS[order.offer].de}`, text: [...text, ''].join('\n'), attachments: [] }
 }

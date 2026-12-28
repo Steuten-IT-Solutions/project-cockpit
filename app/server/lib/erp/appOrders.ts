@@ -1,5 +1,5 @@
 import type { Pool } from 'mysql2/promise'
-import type { AppOrder, AppOrderInput } from '#shared/lib/appOrders'
+import type { AppOffer, AppOrder, AppOrderInput } from '#shared/lib/appOrders'
 import { addMonths, type Line } from '#shared/lib/erp'
 import { fullName } from '#shared/lib/personName'
 import type { CatalogItem } from '#shared/types/erp'
@@ -8,15 +8,17 @@ import { MasterData } from './masterData'
 import { exec, one, rows, transaction } from './sql'
 import { SubscriptionRepository } from './subscriptions'
 
-// Orders of the club app from the website (page "Bestellungen"). Accepting one creates what the
+// Orders of the club app and the club website from our website (page "Bestellungen"). Accepting one creates what the
 // ERP needs in a single transaction: the customer (or an existing one), the invoice draft for
 // the introduction and the maintenance contract, whose first invoice is due after the first
 // year, which the introduction includes. Nothing is sent: the draft is checked and finalized by hand.
 
-const COLUMNS = `id, status, language, club, first_name AS firstName, last_name AS lastName, position, email, phone, street, postcode, city, platform,
+const COLUMNS = `id, status, language, offer, club, first_name AS firstName, last_name AS lastName, position, email, phone, street, postcode, city, platform,
   maintenance_months AS maintenanceMonths, setup_cents AS setupCents, maintenance_cents AS maintenanceCents, main_color AS mainColor, accent_color AS accentColor,
   logo_type AS logoType, terms_version AS termsVersion, note,
   customer_id AS customerId, invoice_id AS invoiceId, subscription_id AS subscriptionId, created_at AS createdAt, decided_at AS decidedAt`
+
+const CONTRACT_NAMES: Record<AppOffer, string> = { app: 'Wartung Vereins-App', website: 'Wartung Vereins-Webseite', both: 'Wartung App und Webseite' }
 
 export interface AcceptInput {
   /** An existing customer, or null to create the club as a new one. */
@@ -42,9 +44,9 @@ export class AppOrderRepository {
   }
 
   async create(o: AppOrderInput, logo: { data: Buffer, type: string } | null, now: string): Promise<number> {
-    return (await exec(this.pool, `INSERT INTO app_orders (language, club, first_name, last_name, position, email, phone, street, postcode, city, platform,
-      maintenance_months, setup_cents, maintenance_cents, main_color, accent_color, logo, logo_type, terms_version, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [o.language, o.club, o.firstName, o.lastName, o.position, o.email, o.phone, o.street, o.postcode, o.city, o.platform,
+    return (await exec(this.pool, `INSERT INTO app_orders (language, offer, club, first_name, last_name, position, email, phone, street, postcode, city, platform,
+      maintenance_months, setup_cents, maintenance_cents, main_color, accent_color, logo, logo_type, terms_version, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [o.language, o.offer, o.club, o.firstName, o.lastName, o.position, o.email, o.phone, o.street, o.postcode, o.city, o.platform,
       o.maintenanceMonths, o.setupCents, o.maintenanceCents, o.mainColor, o.accentColor, logo?.data ?? null, logo?.type ?? null, o.termsVersion, o.note, now])).insertId
   }
 
@@ -81,7 +83,7 @@ export class AppOrderRepository {
       // line (at the article's price) only counts if renewing is switched on later.
       // Without a project yet: the club's repository only exists once the app has been set up.
       const subscriptionId = await new SubscriptionRepository(this.pool).save(null, {
-        customerId, projectId: null, name: `Wartung Vereins-App ${order.club}`.slice(0, 100), intervalMonths: order.maintenanceMonths ?? 12,
+        customerId, projectId: null, name: `${CONTRACT_NAMES[order.offer]} ${order.club}`.slice(0, 100), intervalMonths: order.maintenanceMonths ?? 12,
         nextDate: addMonths(today, 12), endDate: null, note: null, active: true, maintenance: true, renews: order.maintenanceMonths !== null, free: false,
       }, [line(maintenance, order.maintenanceMonths === null ? maintenance.unitPriceCents : order.maintenanceCents)], now, db)
       await exec(db, 'UPDATE app_orders SET status = \'accepted\', customer_id = ?, invoice_id = ?, subscription_id = ?, decided_at = ? WHERE id = ?', [customerId, invoiceId, subscriptionId, now, id])

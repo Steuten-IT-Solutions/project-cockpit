@@ -8,10 +8,28 @@ import type { Language } from './language'
  * The prices the website shows, in cents. A unit test compares them with the texts in
  * website/, so the pages and the orders cannot drift apart.
  */
-export const APP_PRICES = { setup: 60_000, yearly: 10_000, monthly: 1_000 }
+export const APP_PRICES = {
+  app: { setup: 60_000, yearly: 10_000, monthly: 1_000 },
+  website: { setup: 60_000, yearly: 10_000, monthly: 1_000 },
+  both: { setup: 100_000, yearly: 20_000, monthly: 2_000 },
+}
+
+/** What a club can order: the app, the website, or both as a bundle. */
+export const APP_OFFERS = { app: 'Nur die App', website: 'Nur die Webseite', both: 'Kombipaket aus App und Webseite' } as const
+export type AppOffer = keyof typeof APP_OFFERS
+
+/**
+ * The ordered product inside a sentence of a mail: German after "Bestellung" (genitive), English
+ * in front of "order".
+ */
+export const APP_OFFER_WORDS: Record<AppOffer, Record<Language, string>> = {
+  app: { de: 'der Vereins-App', en: 'club app' },
+  website: { de: 'der Vereins-Webseite', en: 'club website' },
+  both: { de: 'des Kombipakets aus Vereins-App und Vereins-Webseite', en: 'club app and website' },
+}
 
 /** The date of the terms in website/vereins-app/bedingungen/; change both together. */
-export const APP_TERMS_VERSION = '2026-12-26'
+export const APP_TERMS_VERSION = '2026-12-28'
 
 export const APP_ORDER_STATUS = { open: 'Offen', accepted: 'Angenommen', rejected: 'Abgelehnt' } as const
 export type AppOrderStatus = keyof typeof APP_ORDER_STATUS
@@ -33,6 +51,7 @@ export const APP_LOGO_TYPES: Record<string, string> = { 'image/png': 'png', 'ima
 
 export interface AppOrderInput {
   language: Language
+  offer: AppOffer
   club: string
   firstName: string
   lastName: string
@@ -100,8 +119,12 @@ export function appOrderFromFields(fields: Record<string, unknown>, termsVersion
   }
   if (!EMAIL.test(text.email)) return 'Die E-Mail-Adresse ist ungültig.'
   if (!/^\d{5}$/.test(text.postcode)) return 'Die PLZ muss aus fünf Ziffern bestehen.'
+  // The form always sends the choice; an order noted without it is for the app, like all before it existed.
+  const offer = line(fields.offer) || 'app'
+  if (!Object.hasOwn(APP_OFFERS, offer)) return 'Bitte wählen: App, Webseite oder beides.'
+  const prices = APP_PRICES[offer as AppOffer]
   const platform = line(fields.platform)
-  if (!Object.hasOwn(APP_PLATFORMS, platform)) return 'Bitte wählen, wo die App laufen soll.'
+  if (!Object.hasOwn(APP_PLATFORMS, platform)) return 'Bitte wählen, wo App oder Webseite laufen sollen.'
   const maintenance = String(fields.maintenanceMonths ?? '')
   if (!['12', '1', '0'].includes(maintenance)) return 'Bitte wählen: Wartung jährlich, monatlich oder keine.'
   // Both colors are optional; an empty value means "not decided yet".
@@ -114,10 +137,11 @@ export function appOrderFromFields(fields: Record<string, unknown>, termsVersion
     ...text,
     phone: text.phone === '' ? null : text.phone,
     language: fields.language === 'en' ? 'en' : 'de',
+    offer: offer as AppOffer,
     platform: platform as AppPlatform,
     maintenanceMonths: maintenance === '12' ? 12 : maintenance === '1' ? 1 : null,
-    setupCents: APP_PRICES.setup,
-    maintenanceCents: maintenance === '12' ? APP_PRICES.yearly : maintenance === '1' ? APP_PRICES.monthly : 0,
+    setupCents: prices.setup,
+    maintenanceCents: maintenance === '12' ? prices.yearly : maintenance === '1' ? prices.monthly : 0,
     mainColor: colors[0] || null,
     accentColor: colors[1] || null,
     termsVersion,
@@ -130,13 +154,15 @@ interface ArticleChoice { id: number, name: string, intervalMonths: number | nul
 /**
  * The articles proposed for accepting an order: the introduction (no rhythm) and the
  * maintenance with the chosen rhythm (yearly if none is wanted, see AppOrderRepository.accept),
- * both recognized by their names. Null where none fits;
- * the page then asks for one.
+ * both recognized by their names: "Kombi" for the bundle, "Webseite" for the website, neither for the
+ * app. Null where none fits; the page then asks for one.
  */
-export function proposeArticles(articles: ArticleChoice[], months: number | null): { setupArticleId: number | null, maintenanceArticleId: number | null } {
+export function proposeArticles(articles: ArticleChoice[], months: number | null, offer: AppOffer): { setupArticleId: number | null, maintenanceArticleId: number | null } {
+  const offerOf = (name: string): AppOffer => (/kombi/i.test(name) ? 'both' : /web(seite|site)/i.test(name) ? 'website' : 'app')
+  const fitting = articles.filter(a => offerOf(a.name) === offer)
   return {
-    setupArticleId: articles.find(a => a.intervalMonths === null && /einführung/i.test(a.name))?.id ?? null,
-    maintenanceArticleId: articles.find(a => a.intervalMonths === (months ?? 12) && /wartung/i.test(a.name))?.id ?? null,
+    setupArticleId: fitting.find(a => a.intervalMonths === null && /einführung/i.test(a.name))?.id ?? null,
+    maintenanceArticleId: fitting.find(a => a.intervalMonths === (months ?? 12) && /wartung/i.test(a.name))?.id ?? null,
   }
 }
 
