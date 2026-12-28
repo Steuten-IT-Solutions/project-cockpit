@@ -10,7 +10,7 @@
 
 /**
  * How an incoming invoice counts for the return:
- * - none: no § 13b tax (German VAT is on the invoice, a German supplier, or goods bought abroad,
+ * - none: no § 13b tax (a German supplier, VAT rightly charged on the invoice, or goods bought abroad,
  *   which customs taxes on import instead).
  * - eu: a service of a company in another EU country (§ 13b Abs. 1) → Kennzahlen 46/47.
  * - foreign: any other § 13b case, above all a service of a company outside the EU
@@ -39,9 +39,17 @@ export interface VatSuggestion { vatCase: VatCase, sure: boolean, reason: string
 /**
  * The case the ERP proposes for an invoice. "sure" is false where a person should look: a foreign
  * invoice without VAT may still be goods, or a company abroad may have a German branch.
+ * A foreign service with VAT on the invoice is one of those, too: if § 13b applies, the buyer owes
+ * the tax even when the seller wrongly charged it (UStAE 13b.14 Abs. 1), e.g. because the seller
+ * does not know the buyer's VAT id. The proposal stays "none", so no return changes by itself.
  */
 export function suggestVatCase(invoice: { taxCents: number, category: string }, supplierCountry: string | null): VatSuggestion {
-  if (invoice.taxCents !== 0) return { vatCase: 'none', sure: true, reason: 'Auf der Rechnung steht Umsatzsteuer.' }
+  if (invoice.taxCents !== 0) {
+    const foreignService = supplierCountry !== null && supplierCountry !== '' && supplierCountry !== 'DE' && !GOODS_CATEGORIES.includes(invoice.category)
+    return foreignService
+      ? { vatCase: 'none', sure: false, reason: 'Lieferant im Ausland, aber Umsatzsteuer auf der Rechnung. Bei einer Dienstleistung kann § 13b trotzdem gelten.' }
+      : { vatCase: 'none', sure: true, reason: 'Auf der Rechnung steht Umsatzsteuer.' }
+  }
   if (supplierCountry === null || supplierCountry === '') return { vatCase: 'none', sure: false, reason: 'Beim Lieferanten ist kein Land eingetragen.' }
   if (supplierCountry === 'DE') return { vatCase: 'none', sure: true, reason: 'Lieferant in Deutschland.' }
   if (GOODS_CATEGORIES.includes(invoice.category)) {
@@ -149,7 +157,7 @@ export function vatMonths(invoices: VatInvoice[], rates: RateTable): VatMonth[] 
   }))
 }
 
-/** Foreign invoices without VAT: the ones a person should check once. */
+/** Invoices whose case is only a guess: the ones a person should check once. */
 export function needsReview(invoice: VatInvoice): boolean {
   return invoice.vatCase === null && !suggestVatCase(invoice, invoice.supplierCountry).sure
 }

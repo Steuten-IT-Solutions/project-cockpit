@@ -10,7 +10,11 @@ const invoice = (over: Partial<VatInvoice> = {}): VatInvoice => ({
 
 describe('suggestVatCase', () => {
   it('sees no § 13b tax where VAT is on the invoice or the supplier is German', () => {
-    expect(suggestVatCase({ taxCents: 1710, category: 'software' }, 'US')).toMatchObject({ vatCase: 'none', sure: true })
+    expect(suggestVatCase({ taxCents: 1710, category: 'software' }, 'DE')).toMatchObject({ vatCase: 'none', sure: true })
+    // Goods from abroad with German VAT (marketplace sellers) need no look.
+    expect(suggestVatCase({ taxCents: 948, category: 'hardware' }, 'CN')).toMatchObject({ vatCase: 'none', sure: true })
+    // A service from abroad with VAT may still be a § 13b case, so a person should look.
+    expect(suggestVatCase({ taxCents: 380, category: 'hosting' }, 'US')).toMatchObject({ vatCase: 'none', sure: false })
     expect(suggestVatCase({ taxCents: 0, category: 'hosting' }, 'DE')).toMatchObject({ vatCase: 'none', sure: true })
   })
   it('proposes Kz 46/47 for the EU and 84/85 for other countries, to be checked', () => {
@@ -78,7 +82,8 @@ describe('needsReview', () => {
   it('asks for unsure suggestions until a case is set', () => {
     expect(needsReview(invoice())).toBe(true)
     expect(needsReview(invoice({ vatCase: 'foreign' }))).toBe(false)
-    expect(needsReview(invoice({ taxCents: 100 }))).toBe(false)
+    expect(needsReview(invoice({ taxCents: 100 }))).toBe(true)
+    expect(needsReview(invoice({ taxCents: 100, supplierCountry: 'DE' }))).toBe(false)
   })
 })
 
