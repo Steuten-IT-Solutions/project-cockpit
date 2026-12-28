@@ -132,7 +132,12 @@ const DATE_LABELS = [/(?:rechnungsdatum|belegdatum|ausstellungsdatum|invoice\s+d
 const DUE_LABELS = [/(?:fällig(?:\s+am|keit(?:sdatum)?)?|zahlbar\s+(?:bis|am)(?:\s+zum)?|zahlungsziel|due\s+date|date\s+due|payment\s+due|due\s+(?:on|by))\s*[:.]?\s*/i,
   /\bdue\s+/i]
 const NET = /netto|zwischensumme|subtotal/i
-const TAX = /umsatzsteuer|mehrwertsteuer|mwst|\bust\b(?!-?id)|\bvat\b(?!\s*(?:id|no|reg))/i
+// A total before tax ("Gesamtbetrag ohne Steuer", "Total excluding tax" on Stripe invoices): it is
+// the net amount, although it starts like the gross total and may name the tax.
+const NET_TOTAL = /(?:gesamt|summe|betrag|total)\S*\s.*(?:\bohne|\bexkl\.?|\bexcl(?:uding|usive\s+of|\.)?|\bbefore)\s+(?:\S+\s+)?(?:\S*steuer|mwst|ust|vat|tax)\b/i
+// The last part finds tax lines that only name the rate and its base, whatever the tax is called:
+// "Standard - GERMANY (19 % auf 20,00 $)" or "(19% on $20.00)".
+const TAX = /umsatzsteuer|mehrwertsteuer|mwst|\bust\b(?!-?id)|\bvat\b(?!\s*(?:id|no|reg))|\(\d{1,2}(?:[.,]\d+)?\s*%\s+(?:auf|von|on)\s/i
 const GROSS_LABELS = [/gesamtbetrag|rechnungsbetrag|endbetrag|zahlbetrag|zu\s+zahlen|gesamtsumme|total\s+amount|amount\s+due/i, /brutto|gesamt|summe|total/i]
 
 /** The fields that the text of an invoice yields; see the rules above. */
@@ -154,10 +159,10 @@ export function extractFields(text: string, suppliers: KnownSupplier[], own: Own
   }
 
   // Gross: the first strong label; else "Summe"/"Gesamt" lines that are not net or tax lines.
-  let gross = amountsAfter(lines, GROSS_LABELS, new RegExp(`${NET.source}|${TAX.source}`, 'i'))[0] ?? null
-  let net = amountsAfter(lines, [NET], TAX)[0] ?? null
+  let gross = amountsAfter(lines, GROSS_LABELS, new RegExp(`${NET.source}|${NET_TOTAL.source}|${TAX.source}`, 'i'))[0] ?? null
+  let net = amountsAfter(lines, [NET_TOTAL])[0] ?? amountsAfter(lines, [NET], TAX)[0] ?? null
   // Several rates give several tax lines; a "Summe" line repeats their total.
-  const taxLines = amountsAfter(lines, [TAX])
+  const taxLines = amountsAfter(lines, [TAX], NET_TOTAL)
   let tax = taxLines[0] ?? null
   const noVat = /§\s?19\s?UStG|kleinunternehmer|steuerfrei|reverse\s+charge|steuerschuldnerschaft\s+des\s+leistungsempfängers/i.test(flat)
   if (gross !== null && net !== null && taxLines.length > 1) {

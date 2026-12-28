@@ -233,7 +233,7 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
       :actions="[{ label: 'Zu den Einstellungen', to: '/erp/settings?tab=firma#firma-steuern', color: 'neutral', variant: 'outline' }]" />
     <UAlert
       v-if="data.vat.review.length > 0" color="warning" variant="subtle" icon="i-lucide-list-checks"
-      :title="`${data.vat.review.length === 1 ? 'Eine Auslandsrechnung' : `${data.vat.review.length} Auslandsrechnungen`} ohne Umsatzsteuer: bitte unten einmal den Steuerfall bestätigen.`" />
+      :title="`${data.vat.review.length === 1 ? 'Eine Auslandsrechnung' : `${data.vat.review.length} Auslandsrechnungen`}: bitte unten einmal den Steuerfall bestätigen.`" />
 
     <UCard v-if="data.vat.months.length === 0">
       <p class="text-sm text-muted">
@@ -448,7 +448,7 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
       <template v-if="isOpen('cases')" #default>
       <p class="mb-3 text-sm text-muted">
         Das ERP schlägt den Fall nach dem Land des Lieferanten und der Umsatzsteuer auf der Rechnung vor. Ware aus dem Ausland zählt nicht (dafür gibt es die Einfuhrumsatzsteuer beim Zoll).
-        Hat eine ausländische Firma dir deutsche Umsatzsteuer berechnet, gilt § 13b nicht. Im Zweifel frag deine Steuerberatung.
+        Hat eine ausländische Firma dir deutsche Umsatzsteuer berechnet, kann § 13b trotzdem gelten: Dann schuldest du die Steuer selbst, und die Firma sollte die Rechnung ohne Steuer neu ausstellen. Im Zweifel frag deine Steuerberatung.
       </p>
       <ul class="divide-y divide-default text-sm">
         <li v-for="f in data.vat.foreign" :key="f.invoice.id" class="grid gap-2 py-2 sm:grid-cols-2 sm:items-center">

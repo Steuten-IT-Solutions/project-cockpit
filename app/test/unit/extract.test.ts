@@ -116,4 +116,25 @@ Amount due                                          $118.00 USD`
     expect(extractFields('Date of service: 01 Oct 2026\nIssue date: 02 Oct 2026\n$5.00 due Oct 16, 2026', [], OWN))
       .toMatchObject({ issueDate: '2026-10-02', dueDate: '2026-10-16' })
   })
+
+  it('does not take the total before tax for the gross amount', () => {
+    // The sums block of a German Stripe invoice (Vercel) as pdftotext prints it.
+    const german = `Pro                    1      20,00 $      19 %      20,00 $
+Zwischensumme                                 20,00 $
+Gesamtbetrag ohne Steuer                      20,00 $
+Standard - GERMANY (19 % auf 20,00 $)          3,80 $
+Gesamtbetrag                                  23,80 $
+Fälliger Betrag                               23,80 $`
+    expect(extractFields(german, [], OWN)).toMatchObject({ netCents: 2000, taxCents: 380, grossCents: 2380, currency: 'USD' })
+    // In English, with a discount between the subtotal and the net total.
+    const english = `Subtotal $30.00
+Discount -$10.00
+Total excluding tax $20.00
+Standard - GERMANY (19% on $20.00) $3.80
+Total $23.80
+Amount due $23.80`
+    expect(extractFields(english, [], OWN)).toMatchObject({ netCents: 2000, taxCents: 380, grossCents: 2380 })
+    expect(extractFields('Gesamtbetrag ohne MwSt. 100,00 €\nMwSt. 19 % 19,00 €\nGesamtbetrag inkl. MwSt. 119,00 €', [], OWN))
+      .toMatchObject({ netCents: 10000, taxCents: 1900, grossCents: 11900 })
+  })
 })
