@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { APP_PRICES, APP_TERMS_VERSION, appOrderFromFields, maintenanceText, proposeArticles, proposeCustomer } from '../../shared/lib/appOrders'
+import { APP_PRICES, APP_TERMS_VERSION, APP_WEBSITE_LATER, appOrderFromFields, maintenanceText, proposeArticles, proposeCustomer } from '../../shared/lib/appOrders'
 import { logoType, MAX_LOGO, orderMail, orderReceiptMail, orderRejectedMail, orderResultPath, parseOrderForm, readOrderBody } from '../../server/lib/website/order'
 
 const fields = {
@@ -158,6 +158,10 @@ describe('texts on the website', () => {
   })
   it.each(['en/club-app', 'en/club-app/order', 'en/club-app/terms'])('shows our prices on /%s/', (path) => {
     for (const cents of amounts) expect(page(path)).toContain(en(cents))
+  })
+  it('shows the price for adding the website later', () => {
+    expect(page('vereins-app')).toContain(`später für einmalig ${de(APP_WEBSITE_LATER)}`)
+    expect(page('en/club-app')).toContain(`later for ${en(APP_WEBSITE_LATER)} one-off`)
   })
   it('names the version of the terms', () => {
     const [y, m, d] = APP_TERMS_VERSION.split('-')

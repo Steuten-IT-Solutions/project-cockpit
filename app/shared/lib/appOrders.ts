@@ -14,6 +14,12 @@ export const APP_PRICES = {
   both: { setup: 100_000, yearly: 20_000, monthly: 2_000 },
 }
 
+/**
+ * Adding the website to an app a club already has, once, in cents. Not in the order form: the club
+ * writes to us, because the website needs the stand-alone version of the app.
+ */
+export const APP_WEBSITE_LATER = 40_000
+
 /** What a club can order: the app, the website, or both as a bundle. */
 export const APP_OFFERS = { app: 'Nur die App', website: 'Nur die Webseite', both: 'Kombipaket aus App und Webseite' } as const
 export type AppOffer = keyof typeof APP_OFFERS
