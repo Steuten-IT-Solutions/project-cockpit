@@ -10,14 +10,11 @@ import { periodLabel } from '#shared/lib/vat'
 const props = defineProps<{ period: string, state: ElsterState, corrected: boolean }>()
 const emit = defineEmits<{ sent: [] }>()
 const { busy, run } = useAction()
-const { time } = useFormat()
-const { open } = useOpenFile()
 
 const test = ref(true)
 const pin = ref('')
 const missing = computed(() => (test.value ? props.state.missingTest : props.state.missing))
 const hasCertificate = computed(() => props.state.settings.certificateName !== null)
-const transmissions = computed(() => props.state.transmissions.filter(t => t.period === props.period))
 
 const check = ref<{ ok: boolean, errors: string[], hints: string[], pdf: string | null } | null>(null)
 watch(test, () => { check.value = null })
@@ -101,15 +98,6 @@ async function send() {
       </p>
     </template>
 
-    <ul v-if="transmissions.length > 0" class="space-y-1 border-t border-default pt-2 text-xs">
-      <li v-for="t in transmissions" :key="t.id" class="flex flex-wrap items-center gap-2">
-        <UBadge :color="t.ok ? 'success' : 'error'" variant="subtle" :label="t.ok ? 'übermittelt' : 'fehlgeschlagen'" />
-        <span>{{ t.test ? 'Test' : 'Echt' }} · {{ time(t.createdAt) }}<template v-if="t.ticket"> · Ticket {{ t.ticket }}</template></span>
-        <UButton v-if="t.hasProtocol" size="xs" color="neutral" variant="link" @click="open(`/api/erp/vat/elster/transmissions/${t.id}`)">
-          Protokoll
-        </UButton>
-        <span v-if="!t.ok && t.messages.length > 0" class="basis-full text-error">{{ t.messages.join(' ') }}</span>
-      </li>
-    </ul>
+    <VatTransmissions :period="period" :state="state" />
   </div>
 </template>

@@ -71,4 +71,16 @@ describe('ELSTER', () => {
     expect((await send('POST', '/api/erp/vat/elster/send', { period: '2026-11', pin: '123456', test: true })).json.statusMessage).toBe('ERiC ist auf dem Server nicht eingerichtet (cockpit-setup eric).')
     expect((await sql('SELECT COUNT(*) AS n FROM vat_transmissions') as { n: number }[])[0]!.n).toBe(0)
   })
+
+  it('hands out the data sent in a transmission as XML', async () => {
+    const result = await sql(`INSERT INTO vat_transmissions (period, test, ok, ticket, fields_json, xml, protocol, messages, vat_return_id, created_by, created_at)
+      VALUES ('2026-11', 1, 1, 't1', '{}', '<Elster>gesendet</Elster>', NULL, NULL, NULL, NULL, NOW())`) as { insertId: number }
+    const response = await client.request(`/api/erp/vat/elster/transmissions/${result.insertId}/xml`)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-disposition')).toContain('ustva-2026-11-test.xml')
+    expect(await response.text()).toBe('<Elster>gesendet</Elster>')
+    expect((await client.request('/api/erp/vat/elster/transmissions/999999/xml')).status).toBe(404)
+    // Without a protocol, only the XML is offered; the protocol route answers 404.
+    expect((await client.request(`/api/erp/vat/elster/transmissions/${result.insertId}`)).status).toBe(404)
+  })
 })
