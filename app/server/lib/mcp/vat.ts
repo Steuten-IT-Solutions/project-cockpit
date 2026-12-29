@@ -1,5 +1,5 @@
 import { currencyText } from '#shared/lib/erp'
-import { periodLabel, VAT_CASE_LABELS, VAT_PAYMENT_ACCOUNTS, type VatFields } from '#shared/lib/vat'
+import { periodLabel, rateExpectedOn, rateNotDueYet, VAT_CASE_LABELS, VAT_PAYMENT_ACCOUNTS, type VatFields } from '#shared/lib/vat'
 import { VatError, VatRepository, vatPaymentFromInput } from '../erp/vat'
 import type { ErpWriter } from './drafts'
 import { withEuro } from './shape'
@@ -7,7 +7,8 @@ import { objectSchema, type ToolDef, ToolInputError } from './tools'
 
 // The VAT return (page "Umsatzsteuer", shared/lib/vat.ts) for Claude, like the page for the role
 // Super: reading, and noting a payment to the tax office (with the draft permission). Unlike the page it does not fetch missing ECB rates: a read tool
-// should not write to the database. Months with a missing rate say so in missingRates.
+// should not write to the database. Months with a missing rate say so in missingRates; a rate that
+// cannot be out yet (month not over, or before the 5th of the next month) is in pendingRates instead.
 
 type VatTool = ToolDef<ErpWriter>
 
@@ -24,7 +25,7 @@ const getVatReturn: VatTool = {
   title: 'Umsatzsteuer-Voranmeldung anzeigen',
   description: 'Die Umsatzsteuer-Voranmeldungen eines Jahres (Kleinunternehmer mit § 13b-Steuer): je Monat mit § 13b-Rechnungen die Kennzahlen '
     + '(kz46Euro/kz84Euro = Bemessungsgrundlage in ganzen Euro, kz47Cents/kz85Cents = Steuer, kz83Cents = Summe), Fälligkeit, die zugehörigen Eingangsrechnungen, '
-    + 'fehlende amtliche Umrechnungskurse, bereits abgegebene Meldungen und ob sich die Werte seitdem geändert haben (dann ist eine berichtigte Meldung nötig). '
+    + 'fehlende amtliche Umrechnungskurse (missingRates; pendingRates = kann noch nicht erschienen sein, kommt ab expectedOn), bereits abgegebene Meldungen und ob sich die Werte seitdem geändert haben (dann ist eine berichtigte Meldung nötig). '
     + 'Je Monat außerdem die vermerkten Zahlungen ans Finanzamt (payments) mit dueCents (zu zahlen: Kz 83 der letzten Abgabe), paidCents und openCents (noch offen). '
     + 'Dazu ausländische Rechnungen, die noch jemand prüfen muss, und die verwendeten Kurse (BMF-Monatsdurchschnitt). Abgeben geht nur im Cockpit.',
   area: 'super',
@@ -32,6 +33,7 @@ const getVatReturn: VatTool = {
   run: async (args, { services }) => {
     const year = args.int('year', { min: 2000, max: 2100 }) ?? Number(services.today().slice(0, 4))
     const data = await new VatRepository(services.pool).year(year)
+    const today = services.today()
     return withEuro({
       year,
       page: `/erp/vat?year=${year}`,
@@ -40,7 +42,8 @@ const getVatReturn: VatTool = {
         label: periodLabel(m.period),
         dueDate: m.dueDate,
         ...kennzahlen(m.fields),
-        missingRates: m.missingRates,
+        missingRates: rateNotDueYet(m.period, today) ? [] : m.missingRates,
+        pendingRates: rateNotDueYet(m.period, today) ? m.missingRates.map(currency => ({ currency, expectedOn: rateExpectedOn(m.period) })) : [],
         invoices: m.lines.map(l => ({
           id: l.invoice.id, supplierName: l.invoice.supplierName, number: l.invoice.number, issueDate: l.invoice.issueDate,
           currency: l.invoice.currency, originalNet: l.invoice.originalNetCents === null ? null : currencyText(l.invoice.originalNetCents, l.invoice.currency), vatCase: l.vatCase, vatCaseLabel: VAT_CASE_LABELS[l.vatCase],
@@ -57,7 +60,7 @@ const getVatReturn: VatTool = {
         id: r.invoice.id, supplierName: r.invoice.supplierName, number: r.invoice.number, issueDate: r.invoice.issueDate,
         suggestion: VAT_CASE_LABELS[r.suggestion.vatCase], reason: r.suggestion.reason,
       })),
-      rates: data.rates,
+      rates: data.rates.map(r => ({ ...r, expectedOn: rateExpectedOn(r.period), pending: r.rate === null && rateNotDueYet(r.period, today) })),
     })
   },
 }
