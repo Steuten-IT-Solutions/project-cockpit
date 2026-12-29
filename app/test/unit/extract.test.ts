@@ -92,6 +92,54 @@ describe('reading incoming invoices without e-invoice data', () => {
     expect(extractFields('Credit note CN-7\nTotal $5.00', [], OWN)).toMatchObject({ kind: 'credit', currency: 'USD' })
   })
 
+  it('takes the number of the credit note, not of the corrected invoice', () => {
+    // A German refund receipt (Vercel): the credit note's number stands in brackets only.
+    const refund = `Rückerstattung
+Rechnungsnummer ABCD1234-0009
+Belegnummer     1111-2222
+Ausstellungsdatum 28. Dezember 2026
+Zwischensumme                                 20,00 $
+Gesamtbetrag ohne Steuer                      20,00 $
+Standard - GERMANY (19 % auf 20,00 $)          3,80 $
+Gesamtbetrag                                  23,80 $
+(ABCD1234-0009-CN-01) Pro            19 %    -20,00 $
+Zwischensumme der Gutschrift                 -20,00 $
+Gutgeschriebener Betrag zzgl. Steuer         -20,00 $
+Standard - GERMANY (19 % auf 20,00 $)         -3,80 $
+Gutgeschriebene Gesamtsumme                  -23,80 $
+Angepasste Gesamtsumme der Rechnung            0,00 $`
+    expect(extractFields(refund, [], OWN)).toMatchObject({ number: 'ABCD1234-0009-CN-01', kind: 'credit', issueDate: '2026-12-28', netCents: 2000, taxCents: 380, grossCents: 2380 })
+    // Two credit notes for one invoice: not guessed.
+    expect(extractFields(`${refund}\n(ABCD1234-0009-CN-02) Pro`, [], OWN).number).toBeNull()
+    // Any other supplier: the credit note's label wins wherever it stands.
+    expect(extractFields('Gutschrift\nRechnungsnummer: R-5\nGutschriftsnummer: G-6', [], OWN).number).toBe('G-6')
+    expect(extractFields('Rückerstattung\nRechnungsnummer: R-5', [], OWN).number).toBe('R-5')
+  })
+
+  it('takes the credited sums of a refund of the tax only, not those of the invoice', () => {
+    const refund = `Refund
+Invoice number  ABCD1234-0009
+Date issued  December 28, 2026
+Subtotal  €90.00
+Total excluding tax  €90.00
+VAT - Germany (19% on €90.00)  €17.10
+Total  €107.10
+(ABCD1234-0009-CN-01) 1 × Plan (at €90.00 / month)  19%  €0.00
+Credited subtotal  €0.00
+VAT - Germany (19% on €90.00)  -€17.10
+Credited total  -€17.10
+Adjusted invoice total  €90.00`
+    expect(extractFields(refund, [], OWN)).toMatchObject({ number: 'ABCD1234-0009-CN-01', netCents: 0, taxCents: 1710, grossCents: 1710, currency: 'EUR' })
+    const note = `Credit Note
+Credit Note  ABCD1234-0009-CN-01
+Invoice  ABCD1234-0009
+Subtotal  €0.00
+VAT - Germany (19% on €90.00)  €17.10
+Adjustment total  €17.10
+Total credit  €17.10`
+    expect(extractFields(note, [], OWN)).toMatchObject({ number: 'ABCD1234-0009-CN-01', kind: 'credit', netCents: 0, taxCents: 1710, grossCents: 1710 })
+  })
+
   it('reads English labels and dates as on a Stripe invoice', () => {
     const stripe = `Invoice
 Invoice number      ABCD1234-0007
