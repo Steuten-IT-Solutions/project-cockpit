@@ -1,6 +1,6 @@
 import type { ProjectPage } from '#shared/types/cockpit'
-import { addMonths } from '#shared/lib/erp'
-import { expenseCents, projectMonthlyCents, recurringCosts, splitSigned } from '#shared/lib/expenses'
+import { addMonths, pendingText } from '#shared/lib/erp'
+import { expenseCents, pendingRows, projectMonthlyCents, recurringCosts, splitSigned } from '#shared/lib/expenses'
 import { expenseRows } from '../../lib/erp/expenses'
 import { NoteRepository, ProjectRepository } from '../../lib/repositories/projects'
 import { AlertRepository, alertsByInstallation, InstallationRepository, reportsByRepository, StatusRepository } from '../../lib/repositories/status'
@@ -50,6 +50,8 @@ export default defineEventHandler(async (event): Promise<ProjectPage> => {
     costs: {
       year: Number(year),
       yearCents: expenses.filter(r => r.issueDate.startsWith(`${year}-`)).reduce((sum, r) => sum + share(r), 0),
+      // Invoices of the year without a euro amount yet are not in yearCents; whole amounts, not the share.
+      pendingEuro: pendingText(pendingRows(expenses.filter(r => r.issueDate.startsWith(`${year}-`)))),
       recurring,
     },
     history,

@@ -1,4 +1,4 @@
-import { addDays, addMonths, splitCents } from './erp'
+import { addDays, addMonths, type PendingEuro, splitCents } from './erp'
 
 // Costs derived from incoming invoices (the "Kosten" page). Nothing here is entered by
 // hand any more: every cost is an incoming invoice, and recurring costs are recognized
@@ -9,6 +9,7 @@ export interface ExpenseRow {
   id: number
   supplierId: number
   supplierName: string
+  number: string
   kind: string // 'invoice' or 'credit'
   status: string // 'open' or 'paid'
   issueDate: string
@@ -16,6 +17,8 @@ export interface ExpenseRow {
   grossCents: number
   /** What was actually debited, if it differed from the invoice (bank fees, exchange). */
   paidCents: number | null
+  /** The gross amount in its own currency while the euro amount is unknown (cents above are 0). */
+  pending?: { currency: string, cents: number } | null
   category: string
   /** Projects with their share in basis points; empty for an invoice without a project. */
   projects: { projectId: number, name: string, shareBp: number }[]
@@ -47,6 +50,15 @@ export interface ExpenseSummary {
   bySupplier: Ranked[]
   /** key '' collects invoices without a project. */
   byProject: Ranked[]
+  /** Invoices missing from all sums, because their euro amount is not known yet. */
+  pending: PendingEuro[]
+}
+
+/** The rows without a euro amount yet; credit notes negative. */
+export function pendingRows(rows: ExpenseRow[]): PendingEuro[] {
+  return rows.flatMap(r => r.pending
+    ? [{ id: r.id, supplierName: r.supplierName, number: r.number, issueDate: r.issueDate, currency: r.pending.currency, cents: (r.kind === 'credit' ? -1 : 1) * r.pending.cents }]
+    : [])
 }
 
 function ranked(map: Map<string, Ranked>): Ranked[] {
@@ -82,7 +94,7 @@ export function expenseSummary(rows: ExpenseRow[], smallBusiness: boolean, categ
       })
     }
   }
-  return { total, months, byCategory: ranked(byCategory), bySupplier: ranked(bySupplier), byProject: ranked(byProject) }
+  return { total, months, byCategory: ranked(byCategory), bySupplier: ranked(bySupplier), byProject: ranked(byProject), pending: pendingRows(rows) }
 }
 
 export const RECURRING_INTERVALS: Record<number, string> = { 1: 'monatlich', 3: 'vierteljährlich', 6: 'halbjährlich', 12: 'jährlich' }
@@ -152,7 +164,9 @@ export function recurringCosts(rows: ExpenseRow[], smallBusiness: boolean, today
     const nextDate = addMonths(last.issueDate, months)
     const grace = GRACE_DAYS[months]!
     if (today > addDays(addMonths(nextDate, months), grace)) continue
-    const amountCents = Math.round(latest.reduce((sum, row) => sum + expenseCents(row, smallBusiness), 0) / latest.length)
+    // An invoice without a euro amount yet counts for the dates, but not for the average.
+    const known = latest.filter(row => !row.pending)
+    const amountCents = known.length === 0 ? 0 : Math.round(known.reduce((sum, row) => sum + expenseCents(row, smallBusiness), 0) / known.length)
     out.push({
       supplierId: last.supplierId,
       supplierName: last.supplierName,

@@ -95,6 +95,7 @@ function day(value: string | null, before = false): string {
         </p>
       </UCard>
     </div>
+    <ErpPendingEuro :list="data.summary.pending" />
     <p class="text-xs text-muted">
       Alle Kosten kommen aus den <NuxtLink to="/erp/incoming" class="text-primary hover:underline">Eingangsrechnungen</NuxtLink>, gezählt nach Rechnungsdatum.
       <template v-if="data.smallBusiness">

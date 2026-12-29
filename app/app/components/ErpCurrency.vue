@@ -4,7 +4,7 @@ import { CURRENCIES, euro, euroParts } from '#shared/lib/erp'
 
 // The currency of an incoming invoice. For another one than euros, net and tax are typed
 // as printed on the invoice, and the amount in euros is entered here, e.g. as debited
-// from the bank account. That euro amount goes into the books; it is split into net and
+// from the bank account. It may stay empty until the debit is on the account. That euro amount goes into the books; it is split into net and
 // tax in the proportion of the invoice's own amounts.
 const currency = defineModel<string>('currency', { required: true })
 const euroGross = defineModel<string>('euroGross', { required: true })
@@ -31,11 +31,14 @@ const preview = computed(() => {
   <div class="space-y-2">
     <USelect v-model="currency" :items="items" class="w-full" :disabled="disabled" aria-label="Währung" />
     <template v-if="foreign">
-      <UFormField label="Betrag in Euro (brutto)" hint="z. B. laut Kontoauszug">
+      <UFormField label="Betrag in Euro (brutto)" hint="laut Kontoauszug">
         <UInput v-model="euroGross" inputmode="decimal" class="w-full" :disabled="disabled" />
       </UFormField>
       <p v-if="preview" class="text-xs text-muted">
         {{ preview }}
+      </p>
+      <p v-else-if="euroGross.trim() === ''" class="text-xs text-muted">
+        Noch nicht abgebucht? Lass das Feld leer. Den Betrag trägst du beim Bezahlen nach, oder er kommt aus dem Kontoauszug. Bis dahin fehlt der Beleg in den Euro-Summen.
       </p>
     </template>
   </div>

@@ -122,4 +122,16 @@ describe('VAT return', () => {
     await expect(sql('UPDATE vat_returns SET filed_on = ?', ['2025-12-11'])).rejects.toThrow()
     await expect(sql('DELETE FROM vat_returns')).rejects.toThrow()
   })
+
+  it('computes the tax of a dollar invoice before the debit, and does not take unknown euros for "no VAT"', async () => {
+    expect((await send('PUT', '/api/erp/vat/rates', { currency: 'USD', period: '2024-12', rate: '1,0000' })).status).toBe(200)
+    const us = (await sql(`INSERT INTO suppliers (name, country, created_at) VALUES ('Early Inc.', 'US', NOW())`) as { insertId: number }).insertId
+    await sql(`UPDATE incoming_invoices SET status = 'open' WHERE id = ?`, [await invoice(us, '2024-12-28', 0, 0, { currency: 'USD', originalNet: 2000 })])
+    const charged = await invoice(us, '2024-12-27', 0, 0, { currency: 'USD', originalNet: 2000 })
+    await sql(`UPDATE incoming_invoices SET status = 'open', original_tax_cents = 380 WHERE id = ?`, [charged])
+    const { vat: year } = await vat(2024)
+    // Only the invoice without VAT counts: 20,00 USD at the official rate.
+    expect(year.months.map(m => [m.period, m.fields.kz84, m.fields.kz85])).toEqual([['2024-12', 20, 380]])
+    expect(year.review.map(r => r.invoice.id)).toContain(charged)
+  })
 })

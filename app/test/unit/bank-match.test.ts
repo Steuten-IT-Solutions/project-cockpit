@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { candidates, isOwnTransfer, type MatchBooking, type MatchInvoice, nameWords, suggest, type SupplierHints } from '../../server/lib/erp/bankMatch'
+import { candidates, isOwnTransfer, type MatchBooking, type MatchInvoice, nameWords, showForPrivate, suggest, type SupplierHints } from '../../server/lib/erp/bankMatch'
 
 const booking = (b: Partial<MatchBooking>): MatchBooking => ({ id: 1, amountCents: -2380, bookingDate: '2026-12-01', counterpartyName: null,
   counterpartyIban: null, creditorId: null, purpose: null, bookingText: null, ...b })
 const invoice = (i: Partial<MatchInvoice>): MatchInvoice => ({ id: 1, supplierId: 1, supplierName: 'Hosting & Mehr GmbH', kind: 'invoice', number: 'RE-2026-4711',
-  issueDate: '2026-11-25', dueDate: '2026-12-09', grossCents: 2380, iban: null, ...i })
+  issueDate: '2026-11-25', dueDate: '2026-12-09', grossCents: 2380, currency: 'EUR', originalNetCents: null, originalTaxCents: null, iban: null, ...i })
 const none = new Map<number, SupplierHints>()
 
 describe('nameWords', () => {
@@ -40,6 +40,19 @@ describe('candidates', () => {
     expect(candidates(booking({ bookingDate: '2027-06-01' }), [invoice({})], none)[0]!.score).toBe(10)
     // Short numbers are not looked for.
     expect(candidates(booking({ purpose: 'Abo 12', amountCents: -100 }), [invoice({ number: '12' })], none)).toEqual([])
+  })
+
+  it('offers a dollar invoice without euros by the supplier, but never by an amount', () => {
+    const usd = invoice({ currency: 'USD', grossCents: 0, originalNetCents: 2000, originalTaxCents: 380 })
+    // 1 € is close to 0 €, but the euro amount is unknown, not 0.
+    expect(candidates(booking({ amountCents: -100 }), [usd], none)).toEqual([])
+    const b = booking({ amountCents: -2040, counterpartyName: 'HOSTING MEHR' })
+    const [c] = candidates(b, [usd], none)
+    expect(c).toMatchObject({ score: 20, reasons: ['Euro-Betrag noch offen', 'Name des Lieferanten'] })
+    expect(showForPrivate(c!)).toBe(true)
+    expect(suggest([b], [usd], none).get(1)!.suggestion).toBeNull()
+    // The name alone is not enough for an invoice in euros.
+    expect(showForPrivate(candidates(booking({ amountCents: -9000, counterpartyName: 'HOSTING MEHR' }), [invoice({})], none)[0]!)).toBe(false)
   })
 })
 

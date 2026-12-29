@@ -46,8 +46,8 @@ const list = computed(() => (data.value?.suppliers ?? []).filter((s) => {
               {{ [[s.postcode, s.city].filter(v => v).join(' '), s.email].filter(v => v).join(' · ') || 'keine Adresse' }}
             </template>
             <template #aside>
-              <template v-if="s.figures.openCents > 0">
-                <strong class="tabular-nums">{{ euro(s.figures.openCents) }}</strong>
+              <template v-if="s.figures.openCents > 0 || s.figures.pendingEuro">
+                <strong class="tabular-nums">{{ [s.figures.openCents > 0 ? euro(s.figures.openCents) : null, s.figures.pendingEuro].filter(v => v).join(' + ') }}</strong>
                 <UBadge :color="s.figures.overdueCents > 0 ? 'error' : 'info'" variant="subtle" size="sm" :label="s.figures.overdueCents > 0 ? 'überfällig' : 'zu zahlen'" />
               </template>
               <span v-else class="text-right text-xs text-muted">

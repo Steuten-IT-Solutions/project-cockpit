@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { euro, INCOMING_CATEGORIES } from '#shared/lib/erp'
+import { euro, INCOMING_CATEGORIES, type PendingEuro } from '#shared/lib/erp'
 
 // Evaluation of a year and the export for the tax adviser.
 useHead({ title: 'Auswertung · Cockpit' })
@@ -9,6 +9,7 @@ interface Report {
   customers: { name: string, net: number }[]
   projects: { name: string, revenue: number, expenses: number }[]
   expensesGross: boolean
+  pending: PendingEuro[]
   categories: { category: string, gross: number }[]
   totals: { invoicedNet: number, invoicedTax: number, skontoNet: number, skontoTax: number, received: number, expensesPaid: number, expensesInvoiced: number, paymentDifferences: number, privateDeposits: number, openReceivables: number, openPayables: number }
   smallBusiness: { previousYearReceived: number, currentYearReceived: number, limits: { previousYear: number, currentYear: number } }
@@ -90,6 +91,7 @@ const sb = computed(() => data.value?.report.smallBusiness)
         </p>
       </UCard>
     </div>
+    <ErpPendingEuro :list="data.report.pending" />
     <p class="text-xs text-muted">
       Zufluss und Abfluss zählen nach dem Tag der Zahlung, wie bei der Einnahmenüberschussrechnung. Erfasst sind nur Zahlungen zu Rechnungen im Cockpit und als bezahlt markierte Eingangsrechnungen; Abschreibungen, Privatanteile und Belege außerhalb des Cockpits fehlen. Es ersetzt keine Buchhaltung.
     </p>
