@@ -103,6 +103,12 @@ export class ElsterRepository {
     }))
   }
 
+  /** The XML the ERP handed to ERiC for a transmission, as it was sent. */
+  async xml(id: number): Promise<{ period: string, test: boolean, xml: string } | null> {
+    const row = await one<{ period: string, test: number, xml: string | null }>(this.pool, 'SELECT period, test, xml FROM vat_transmissions WHERE id = ?', [id])
+    return row?.xml ? { period: row.period, test: Boolean(row.test), xml: String(row.xml) } : null
+  }
+
   async protocol(id: number): Promise<{ period: string, test: boolean, pdf: Buffer } | null> {
     const row = await one<{ period: string, test: number, protocol: Buffer | null }>(this.pool, 'SELECT period, test, protocol FROM vat_transmissions WHERE id = ?', [id])
     return row?.protocol ? { period: row.period, test: Boolean(row.test), pdf: row.protocol } : null

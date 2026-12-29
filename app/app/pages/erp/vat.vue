@@ -300,6 +300,7 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
         <VatElsterMonth
           v-if="elster && m.period < data.today.slice(0, 7) && m.missingRates.length === 0 && (m.filed.length === 0 || m.changedSinceFiling)"
           :period="m.period" :state="elster" :corrected="m.filed.length > 0" @sent="afterSend" />
+        <VatTransmissions v-else-if="elster" :period="m.period" :state="elster" />
 
         <div v-if="m.filed.length > 0" class="text-xs text-muted">
           <p v-for="f in m.filed" :key="f.id">
