@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { day, euro, ibanText } from '#shared/lib/erp'
+import { day, euro, ibanText, incomingAmount } from '#shared/lib/erp'
 import type { BankCandidate, BankFile, BankTransaction } from '#shared/types/erp'
 
 // Kontoauszüge: CAMT files from the bank, to see which debit paid which incoming invoice.
@@ -10,7 +10,7 @@ import type { BankCandidate, BankFile, BankTransaction } from '#shared/types/erp
 useHead({ title: 'Kontoauszüge · Cockpit' })
 
 type Row = BankTransaction & { suggestion: BankCandidate | null, candidates: BankCandidate[] }
-interface InvoiceInfo { id: number, supplierName: string, number: string, kind: string, issueDate: string, grossCents: number, status: string, matchable: boolean }
+interface InvoiceInfo { id: number, supplierName: string, number: string, kind: string, issueDate: string, grossCents: number, currency: string, originalNetCents: number | null, originalTaxCents: number | null, status: string, matchable: boolean }
 interface Page { transactions: Row[], files: BankFile[], invoices: InvoiceInfo[], businessIban: string | null, today: string }
 /** A booking of a private account offered for assignment; nothing of it is stored yet. */
 interface PreviewBooking {
@@ -33,7 +33,7 @@ const invoiceById = computed(() => new Map((data.value?.invoices ?? []).map(i =>
 function invoiceLabel(id: number | null): string {
   const i = id === null ? undefined : invoiceById.value.get(id)
   if (i === undefined) return 'Eingangsrechnung'
-  return `${i.supplierName} · ${i.number} · ${euro(i.grossCents)} vom ${day(i.issueDate)}${i.status === 'paid' ? ' (schon als bezahlt markiert)' : ''}`
+  return `${i.supplierName} · ${i.number} · ${incomingAmount(i)} vom ${day(i.issueDate)}${i.status === 'paid' ? ' (schon als bezahlt markiert)' : ''}`
 }
 /** Who and what, in one line: the name and the Verwendungszweck. */
 const bookingTitle = (b: { counterpartyName: string | null, bookingText: string | null }) => b.counterpartyName ?? b.bookingText ?? 'ohne Namen'
@@ -226,7 +226,7 @@ ref="fileInput" type="file" accept=".xml,.zip,.csv,.xlsx,application/xml,text/xm
           oder {{ preview.skipped === 1 ? 'ist' : 'sind' }} schon gespeichert und {{ preview.skipped === 1 ? 'wird' : 'werden' }} nicht übernommen.
         </p>
         <p v-if="preview.bookings.length === 0" class="text-sm">
-          Keine Abbuchung passt zu einer offenen Eingangsrechnung (gleicher Betrag oder Rechnungsnummer im Verwendungszweck).
+          Keine Abbuchung passt zu einer offenen Eingangsrechnung (gleicher Betrag, Rechnungsnummer im Verwendungszweck oder, bei Rechnungen in Fremdwährung ohne Euro-Betrag, der Name des Lieferanten).
         </p>
         <ul v-else class="divide-y divide-default">
           <li v-for="b in preview.bookings" :key="b.key" class="space-y-2 py-3">

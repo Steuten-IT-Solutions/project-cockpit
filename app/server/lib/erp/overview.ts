@@ -1,6 +1,6 @@
 import type { Pool } from 'mysql2/promise'
 import { canAccess, type Role, SEARCH_KIND_AREA } from '#shared/lib/access'
-import { addDays, openAmount } from '#shared/lib/erp'
+import { addDays, openAmount, pendingEuros, pendingText } from '#shared/lib/erp'
 import { limitByGroup, search, type SearchHit } from '#shared/lib/search'
 import { IncomingRepository } from './incoming'
 import { InvoiceRepository } from './invoices'
@@ -44,7 +44,9 @@ export async function erpOverview(erp: ErpReader, roles: Role[]) {
     drafts: invoices.filter(i => i.state === 'draft').length,
     unpaid: { count: unpaid.length, cents: unpaid.reduce((s, i) => s + openAmount(i), 0) },
     overdue: { count: overdue.length, cents: overdue.reduce((s, i) => s + openAmount(i), 0) },
-    incoming: { count: openIncoming.length, cents: openIncoming.reduce((s, i) => s + i.grossCents, 0), dueSoon: openIncoming.filter(i => i.dueDate !== null && i.dueDate <= addDays(today, 7)).length },
+    incoming: { count: openIncoming.length, cents: openIncoming.reduce((s, i) => s + i.grossCents, 0),
+      /** Not in cents: invoices in another currency not debited yet, e.g. "20,00 USD"; empty for none. */
+      pendingEuro: pendingText(pendingEuros(openIncoming)), dueSoon: openIncoming.filter(i => i.dueDate !== null && i.dueDate <= addDays(today, 7)).length },
     subscriptions: subscriptions.filter(s => s.active).map(s => ({ id: s.id, name: s.name, customerName: s.customerName, nextDate: s.nextDate })).slice(0, 5),
     time: { count: openTime.length, hoursMilli: openTime.filter(t => t.unit === 'HUR').reduce((s, t) => s + t.quantityMilli, 0) },
     overdueList: overdue.slice(0, 10).map(i => ({ id: i.id, number: i.number, customerName: i.customerName, dueDate: i.dueDate, openCents: openAmount(i), reminderLevel: i.reminderLevel })),

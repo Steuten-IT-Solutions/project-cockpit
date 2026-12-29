@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { day, euro, ibanText, INCOMING_CATEGORIES, priceText, type ShareForm, shareForms, sharesBody, splitCents, UNITS } from '#shared/lib/erp'
+import { day, euro, euroPending, ibanText, incomingAmount, INCOMING_CATEGORIES, originalGross, pendingText, priceText, type ShareForm, shareForms, sharesBody, splitCents, UNITS } from '#shared/lib/erp'
 import type { BankTransaction, Choice, IncomingInvoice, Supplier } from '#shared/types/erp'
 
 // One incoming invoice: what the e-invoice says, the stored file, payment and corrections.
@@ -29,7 +29,7 @@ function fill() {
   Object.assign(form, {
     // An invoice in another currency is edited in its own amounts (converted on saving).
     number: i.number, issueDate: i.issueDate, dueDate: i.dueDate ?? '', net: priceText(i.originalNetCents ?? i.netCents), tax: priceText(i.originalTaxCents ?? i.taxCents),
-    category: i.category, iban: i.iban ?? '', note: i.note ?? '', currency: i.currency, euroGross: i.currency === 'EUR' ? '' : priceText(i.grossCents),
+    category: i.category, iban: i.iban ?? '', note: i.note ?? '', currency: i.currency, euroGross: i.currency === 'EUR' || euroPending(i) ? '' : priceText(i.grossCents),
     kind: i.kind, relatedId: i.relatedId !== null ? String(i.relatedId) : 'none',
   })
   shares.value = shareForms(i.projects)
@@ -46,15 +46,25 @@ const isCredit = computed(() => data.value?.invoice.kind === 'credit')
 const kindItems = [{ value: 'invoice', label: 'Rechnung' }, { value: 'credit', label: 'Gutschrift / Erstattung' }]
 const relatedItems = computed(() => [{ value: 'none', label: '– keine –' }, ...(data.value?.siblings ?? [])
   .filter(i => i.kind === 'invoice' && i.status !== 'discarded')
-  .map(i => ({ value: String(i.id), label: `${i.number} · ${day(i.issueDate)} · ${euro(i.grossCents)}` }))])
+  .map(i => ({ value: String(i.id), label: `${i.number} · ${day(i.issueDate)} · ${incomingAmount(i)}` }))])
 const related = computed(() => data.value?.siblings.find(i => i.id === data.value?.invoice.relatedId) ?? null)
 const credits = computed(() => (data.value?.siblings ?? []).filter(i => i.relatedId === data.value?.invoice.id && i.status !== 'discarded'))
+// While a euro amount is unknown, the balance with the credit notes can only be given if all are
+// in the same currency; otherwise it is left out.
+const pending = computed(() => data.value !== undefined && data.value !== null && euroPending(data.value.invoice))
+const creditBalance = computed(() => {
+  const i = data.value?.invoice
+  if (!i) return null
+  if (!pending.value && !credits.value.some(euroPending)) return euro(i.grossCents - creditSum.value)
+  if (credits.value.some(c => c.currency !== i.currency)) return null
+  return pendingText([{ currency: i.currency, cents: originalGross(i) - credits.value.reduce((s, c) => s + originalGross(c), 0) }])
+})
 const creditSum = computed(() => credits.value.reduce((s, c) => s + c.grossCents, 0))
 const categoryItems = Object.entries(INCOMING_CATEGORIES).map(([value, label]) => ({ value, label }))
 // The stored split in euros, as the evaluation counts it.
 const projectParts = computed(() => {
   const i = data.value?.invoice
-  if (!i || i.projects.length < 2) return []
+  if (!i || i.projects.length < 2 || euroPending(i)) return []
   const cents = splitCents(i.netCents, i.projects.map(p => p.shareBp))
   return i.projects.map((p, k) => ({ name: data.value!.projects.find(c => c.id === p.projectId)?.name ?? `Projekt ${p.projectId}`, cents: cents[k]! }))
 })
@@ -86,9 +96,13 @@ const paidDifference = computed(() => {
   return i?.paidCents != null ? i.paidCents - i.grossCents : 0
 })
 async function setPaid(date: string) {
+  // Save what was just typed first: the payment may fill in the euro amount, and the form then takes it over.
+  if (!await auto.flush()) return
   if (await run('paid', () => cockpitPost(`/api/erp/incoming/${id.value}/paid`, { paidOn: date, paidAmount: date === '' ? '' : paidAmount.value, paidFrom: paidFrom.value })) !== null) {
     paidAmount.value = ''
     await refresh()
+    fill()
+    auto.reset()
   }
 }
 const discardReason = ref('')
@@ -199,7 +213,7 @@ v-if="ibanChanged" color="error" variant="subtle" icon="i-lucide-shield-alert"
           </div>
           <p v-if="isCredit && related" class="text-sm">
             Gutschrift zur Rechnung <NuxtLink :to="`/erp/incoming-invoice?id=${related.id}`" class="text-primary hover:underline">{{ related.number }}</NuxtLink>
-            vom {{ day(related.issueDate) }} über {{ euro(related.grossCents) }}.
+            vom {{ day(related.issueDate) }} über {{ incomingAmount(related) }}.
           </p>
           <UFormField v-if="data.invoice.format === 'other' || data.invoice.currency !== 'EUR'" label="Währung">
             <ErpCurrency v-model:currency="form.currency" v-model:euro-gross="form.euroGross" :net="form.net" :tax="form.tax" :disabled="data.invoice.status === 'discarded'" />
@@ -214,8 +228,9 @@ v-if="ibanChanged" color="error" variant="subtle" icon="i-lucide-shield-alert"
             <UInput v-model="form.note" :maxlength="500" class="w-full" :disabled="data.invoice.status === 'discarded'" />
           </UFormField>
           <p class="text-sm">
-            Brutto <strong>{{ euro(data.invoice.grossCents) }}</strong>
-            <span v-if="data.invoice.currency !== 'EUR'" class="text-muted">
+            Brutto <strong>{{ incomingAmount(data.invoice) }}</strong>
+            <span v-if="pending" class="text-warning"> · Betrag in Euro fehlt noch, der Beleg zählt deshalb in keiner Euro-Summe mit.</span>
+            <span v-else-if="data.invoice.currency !== 'EUR'" class="text-muted">
               ({{ isCredit ? 'Gutschrift' : 'Rechnung' }} über {{ priceText((data.invoice.originalNetCents ?? 0) + (data.invoice.originalTaxCents ?? 0)) }} {{ data.invoice.currency }})
             </span>
           </p>
@@ -236,12 +251,12 @@ v-if="ibanChanged" color="error" variant="subtle" icon="i-lucide-shield-alert"
             <NuxtLink :to="`/erp/incoming-invoice?id=${c.id}`" class="text-primary hover:underline">{{ c.number }}</NuxtLink>
             <span class="text-muted"> vom {{ day(c.issueDate) }} · {{ c.status === 'paid' ? `erstattet am ${day(c.paidOn)}` : 'noch nicht erstattet' }}</span>
           </span>
-          <span>{{ euro(-c.grossCents) }}</span>
+          <span>{{ incomingAmount(c, -1) }}</span>
         </li>
       </ul>
-      <p class="mt-2 flex justify-between text-sm">
-        <span>Rechnung {{ euro(data.invoice.grossCents) }} abzüglich Gutschriften</span>
-        <strong>{{ euro(data.invoice.grossCents - creditSum) }}</strong>
+      <p v-if="creditBalance !== null" class="mt-2 flex justify-between text-sm">
+        <span>Rechnung {{ incomingAmount(data.invoice) }} abzüglich Gutschriften</span>
+        <strong>{{ creditBalance }}</strong>
       </p>
     </UCard>
 
@@ -251,8 +266,8 @@ v-if="ibanChanged" color="error" variant="subtle" icon="i-lucide-shield-alert"
           <UFormField :label="isCredit ? 'Erstattet am' : 'Bezahlt am'">
             <UInput v-model="paidOn" type="date" />
           </UFormField>
-          <UFormField :label="isCredit ? 'Gutgeschrieben (€)' : 'Abgebucht (€)'" hint="nur wenn abweichend">
-            <UInput v-model="paidAmount" inputmode="decimal" :placeholder="priceText(data.invoice.grossCents)" class="w-36" />
+          <UFormField :label="isCredit ? 'Gutgeschrieben (€)' : 'Abgebucht (€)'" :hint="pending ? 'laut Kontoauszug' : 'nur wenn abweichend'">
+            <UInput v-model="paidAmount" inputmode="decimal" :placeholder="pending ? '' : priceText(data.invoice.grossCents)" class="w-36" />
           </UFormField>
           <UFormField label="Bezahlt von">
             <USelect v-model="paidFrom" :items="paidFromItems" class="w-48" />

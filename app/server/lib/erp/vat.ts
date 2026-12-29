@@ -1,7 +1,7 @@
 import type { Pool } from 'mysql2/promise'
 import { isVatPaymentAccount, needsReview, periodLabel, periodOf, rateKey, sameFields, suggestVatCase, VAT_CASES, vatMonths, vatPaymentStatus, type RateTable, type VatCase, type VatFields, type VatInvoice, type VatMonth, type VatPayment, type VatPaymentAccount, type VatPaymentStatus, vatDueDate, vatFields } from '#shared/lib/vat'
 import { parseAmount } from '#shared/lib/costs'
-import { euro } from '#shared/lib/erp'
+import { euro, euroPending } from '#shared/lib/erp'
 import { fetchEcbMonthlyRates } from './ecbRates'
 import { amountCents, dateIso } from './extract'
 import { exec, num, one, rows } from './sql'
@@ -44,19 +44,29 @@ export interface VatYear {
 
 const day = (v: unknown) => (v instanceof Date ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}` : String(v).slice(0, 10))
 
+/**
+ * The VAT on the invoice. While the euro amount is unknown (not debited yet) the euro tax is 0, so
+ * the tax in the invoice's own currency is used: only whether there is any matters for the case.
+ */
+function vatShown(r: Record<string, unknown>): number {
+  const amounts = { currency: String(r.currency), grossCents: num(r.grossCents), originalNetCents: num(r.originalNetCents), originalTaxCents: num(r.originalTaxCents) }
+  return euroPending(amounts) ? amounts.originalTaxCents : num(r.taxCents)
+}
+
 export class VatRepository {
   constructor(private readonly pool: Pool) {}
 
   /** The incoming invoices of a year (not discarded), as the return needs them. */
   async invoices(year: number): Promise<VatInvoice[]> {
     const list = await rows<Record<string, unknown>>(this.pool, `SELECT i.id, s.name AS supplierName, i.number, i.kind, i.issue_date AS issueDate,
-      i.net_cents AS netCents, i.tax_cents AS taxCents, i.currency, i.original_net_cents AS originalNetCents, i.category,
+      i.net_cents AS netCents, i.tax_cents AS taxCents, i.currency, i.original_net_cents AS originalNetCents,
+      i.original_tax_cents AS originalTaxCents, i.gross_cents AS grossCents, i.category,
       s.country AS supplierCountry, i.vat_case AS vatCase
       FROM incoming_invoices i JOIN suppliers s ON s.id = i.supplier_id
       WHERE i.status <> 'discarded' AND i.issue_date BETWEEN ? AND ? ORDER BY i.issue_date, i.id`, [`${year}-01-01`, `${year}-12-31`])
     return list.map(r => ({
       id: num(r.id), supplierName: String(r.supplierName), number: String(r.number), kind: String(r.kind), issueDate: day(r.issueDate),
-      netCents: num(r.netCents), taxCents: num(r.taxCents), currency: String(r.currency),
+      netCents: num(r.netCents), taxCents: vatShown(r), currency: String(r.currency),
       originalNetCents: r.originalNetCents === null ? null : num(r.originalNetCents), category: String(r.category),
       supplierCountry: r.supplierCountry === null ? null : String(r.supplierCountry),
       vatCase: VAT_CASES.includes(r.vatCase as VatCase) ? r.vatCase as VatCase : null,

@@ -15,7 +15,7 @@ interface Overview {
   drafts: number
   unpaid: { count: number, cents: number }
   overdue: { count: number, cents: number }
-  incoming: { count: number, cents: number, dueSoon: number }
+  incoming: { count: number, cents: number, pendingEuro: string, dueSoon: number }
   subscriptions: { id: number, name: string, customerName: string, nextDate: string }[]
   time: { count: number, hoursMilli: number }
   overdueList: { id: number, number: string | null, customerName: string, dueDate: string | null, openCents: number, reminderLevel: number }[]
@@ -131,6 +131,7 @@ const opsTiles = computed(() => {
       <NuxtLink v-if="access.can('purchasing')" to="/erp/incoming" class="rounded-xl border border-default p-3.5 transition hover:border-primary/50">
         <span class="flex items-center gap-1.5 text-xs text-muted"><UIcon name="i-lucide-inbox" class="size-4" />Eingang offen</span>
         <span class="mt-1 block text-xl font-semibold tabular-nums text-highlighted sm:text-2xl">{{ euro(erp.incoming.cents) }}</span>
+        <span v-if="erp.incoming.pendingEuro !== ''" class="block text-xs text-muted">dazu {{ erp.incoming.pendingEuro }}</span>
         <span class="text-xs text-muted">{{ erp.incoming.count }} offen<span v-if="erp.incoming.dueSoon > 0">, {{ erp.incoming.dueSoon }} bald fällig</span></span>
       </NuxtLink>
       <NuxtLink v-if="access.can('sales')" to="/erp/time" class="rounded-xl border border-default p-3.5 transition hover:border-primary/50">

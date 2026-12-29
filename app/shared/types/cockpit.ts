@@ -189,6 +189,8 @@ export interface ProjectPage {
   costs: {
     year: number
     yearCents: number
+    /** Invoices not in yearCents, because their euro amount is unknown, e.g. "20,00 USD"; empty for none. */
+    pendingEuro: string
     recurring: { supplierName: string, intervalMonths: number, monthlyCents: number, missing: boolean }[]
   }
   history: ProjectNote[]

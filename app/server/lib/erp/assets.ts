@@ -72,11 +72,12 @@ export class AssetRepository {
    */
   async invoiceProblem(input: AssetInput, exceptAssetId: number | null): Promise<string | null> {
     if (input.incomingInvoiceId === null) return null
-    const invoice = await one<{ kind: string, status: string, gross: unknown }>(this.pool,
-      'SELECT kind, status, gross_cents AS gross FROM incoming_invoices WHERE id = ?', [input.incomingInvoiceId])
+    const invoice = await one<{ kind: string, status: string, gross: unknown, currency: string }>(this.pool,
+      'SELECT kind, status, gross_cents AS gross, currency FROM incoming_invoices WHERE id = ?', [input.incomingInvoiceId])
     if (invoice === null) return 'Diese Eingangsrechnung gibt es nicht.'
     if (invoice.kind !== 'invoice') return 'Eine Gutschrift kann kein Anlagegut sein.'
     if (invoice.status === 'discarded') return 'Diese Eingangsrechnung ist verworfen.'
+    if (invoice.currency !== 'EUR' && num(invoice.gross) === 0) return 'Bei dieser Eingangsrechnung fehlt noch der Betrag in Euro.'
     const other = await one<{ s: unknown }>(this.pool, 'SELECT SUM(cost_cents) AS s FROM fixed_assets WHERE incoming_invoice_id = ? AND id <> ?',
       [input.incomingInvoiceId, exceptAssetId ?? 0])
     if (num(other?.s) + input.costCents > num(invoice.gross)) return 'Die Anlagegüter aus dieser Rechnung kosten zusammen mehr als die Rechnung (brutto).'

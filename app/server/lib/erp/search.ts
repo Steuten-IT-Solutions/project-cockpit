@@ -1,5 +1,5 @@
 import type { Pool } from 'mysql2/promise'
-import { CUSTOMER_KINDS, euro, INCOMING_CATEGORIES, INVOICE_STATES, ORDER_STATES, QUOTE_STATES, quantity, SUBSCRIPTION_INTERVALS, UNITS } from '#shared/lib/erp'
+import { CUSTOMER_KINDS, euro, euroPending, INCOMING_CATEGORIES, incomingAmount, INVOICE_STATES, ORDER_STATES, originalGross, quantity, QUOTE_STATES, SUBSCRIPTION_INTERVALS, UNITS } from '#shared/lib/erp'
 import { amountText, dateText, type SearchEntry } from '#shared/lib/search'
 import type { CatalogItem, Choice, Customer, IncomingInvoice, InvoiceSummary, SalesDocument, Subscription, Supplier, TimeEntry } from '#shared/types/erp'
 import { rows } from './sql'
@@ -79,9 +79,9 @@ export function searchEntries(d: SearchData): SearchEntry[] {
     const state = i.status === 'paid' ? (i.kind === 'credit' ? 'erstattet' : 'bezahlt') : i.status === 'discarded' ? 'verworfen' : 'offen'
     entries.push({
       kind: 'incoming', title: join(i.supplierName, i.number), to: `/erp/incoming-invoice?id=${i.id}`,
-      detail: join(type, dateText(i.issueDate).split(' ')[1], euro(i.grossCents), state),
+      detail: join(type, dateText(i.issueDate).split(' ')[1], incomingAmount(i), state),
       text: words(type, 'beleg', state, INCOMING_CATEGORIES[i.category], dateText(i.issueDate), dateText(i.dueDate), amountText(i.grossCents),
-        amountText(i.netCents), i.paidCents !== null ? amountText(i.paidCents) : null, i.currency, i.note, i.fileName, i.iban,
+        amountText(i.netCents), euroPending(i) ? `${amountText(originalGross(i))} euro-betrag fehlt` : null, i.paidCents !== null ? amountText(i.paidCents) : null, i.currency, i.note, i.fileName, i.iban,
         ...i.projects.map(p => projectName(p.projectId))),
     })
   }

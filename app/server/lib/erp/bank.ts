@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'mysql2/promise'
 import type { BankFile, BankTransaction } from '#shared/types/erp'
-import { type Candidate, type MatchInvoice, noInvoiceReason, type OwnAccounts, suggest, type SupplierHints } from './bankMatch'
+import { type Candidate, type MatchInvoice, noInvoiceReason, type OwnAccounts, showForPrivate, suggest, type SupplierHints } from './bankMatch'
 import { type CamtBooking, CamtError, readCamt, type CamtStatement } from './camt'
+import { settleEuro } from './incoming'
 import { InvoiceError } from './invoices'
 import { exec, num, one, rows, type Sql, transaction } from './sql'
 import { isRevolutCsv, readRevolutCsv } from './revolutCsv'
@@ -94,6 +95,9 @@ async function assign(db: Sql, id: number, invoiceId: number, now: string): Prom
   if (t.status !== 'open') throw new InvoiceError('Die Buchung ist schon zugeordnet oder beiseitegelegt.')
   if (t.currency !== 'EUR') throw new InvoiceError('Nur Buchungen in Euro können zugeordnet werden.')
   const amount = num(t.amountCents)
+  const paid = Math.abs(amount)
+  // An invoice in another currency entered before the debit gets its euro amount from the booking.
+  await settleEuro(db, invoiceId, paid)
   const invoice = await one<{ status: string, kind: string, grossCents: unknown }>(db,
     'SELECT status, kind, gross_cents AS grossCents FROM incoming_invoices WHERE id = ? FOR UPDATE', [invoiceId])
   if (invoice === null || invoice.status === 'discarded') throw new InvoiceError('Die Eingangsrechnung gibt es nicht oder sie ist verworfen.')
@@ -101,7 +105,6 @@ async function assign(db: Sql, id: number, invoiceId: number, now: string): Prom
   if (amount > 0 && invoice.kind !== 'credit') throw new InvoiceError('Ein Geldeingang gehört zu einer Gutschrift oder Erstattung, nicht zu einer Rechnung.')
   const taken = await one(db, `SELECT id FROM bank_transactions WHERE incoming_invoice_id = ? AND status = 'matched' LIMIT 1`, [invoiceId])
   if (taken !== null) throw new InvoiceError('Diese Eingangsrechnung ist schon einer anderen Buchung zugeordnet.')
-  const paid = Math.abs(amount)
   await exec(db, `UPDATE bank_transactions SET status = 'matched', incoming_invoice_id = ?, ignored_reason = NULL, updated_at = ? WHERE id = ?`, [invoiceId, now, id])
   await exec(db, `UPDATE incoming_invoices SET status = 'paid', paid_on = ?, paid_cents = ?, paid_from = ?, updated_at = ? WHERE id = ?`,
     [t.bookingDate, paid === num(invoice.grossCents) ? null : paid, t.accountKind, now, invoiceId])
@@ -196,8 +199,8 @@ export class BankRepository {
     const matches = suggest(fresh.map((b, i) => ({ ...b, id: i })), await this.matchableInvoices(), await this.supplierHints())
     const out = fresh.map((b, i) => {
       const m = matches.get(i)!
-      // Only firm candidates: the exact amount or the invoice number. Everything else is private.
-      const candidates = m.candidates.filter(c => c.reasons.includes('gleicher Betrag') || c.reasons.includes('Rechnungsnummer im Verwendungszweck'))
+      // Only firm candidates (see showForPrivate). Everything else is private.
+      const candidates = m.candidates.filter(showForPrivate)
       return { ...b, candidates, suggestion: m.suggestion }
     }).filter(b => b.candidates.length > 0)
     return { bookings: out, skipped: all.length - out.length }
@@ -257,11 +260,12 @@ export class BankRepository {
    */
   async matchableInvoices(): Promise<MatchInvoice[]> {
     const list = await rows<MatchInvoice>(this.pool, `SELECT i.id, i.supplier_id AS supplierId, s.name AS supplierName, i.kind, i.number,
-      i.issue_date AS issueDate, i.due_date AS dueDate, i.gross_cents AS grossCents, i.iban
+      i.issue_date AS issueDate, i.due_date AS dueDate, i.gross_cents AS grossCents, i.currency,
+      i.original_net_cents AS originalNetCents, i.original_tax_cents AS originalTaxCents, i.iban
       FROM incoming_invoices i JOIN suppliers s ON s.id = i.supplier_id
       WHERE i.status = 'open' OR (i.status = 'paid' AND NOT EXISTS (SELECT 1 FROM bank_transactions t WHERE t.incoming_invoice_id = i.id AND t.status = 'matched'))
       ORDER BY i.issue_date DESC, i.id DESC`)
-    return list.map(i => ({ ...i, grossCents: num(i.grossCents) }))
+    return list.map(i => ({ ...i, grossCents: num(i.grossCents), originalNetCents: num(i.originalNetCents), originalTaxCents: num(i.originalTaxCents) }))
   }
 
   /** Accounts and creditor ids per supplier: its master data, its invoices and earlier assignments. */
@@ -301,6 +305,10 @@ export class BankRepository {
       if (t === null || t.status !== 'matched' || t.invoiceId === null) throw new InvoiceError('Die Buchung ist keiner Rechnung zugeordnet.')
       if (t.accountKind === 'private') await exec(db, 'DELETE FROM bank_transactions WHERE id = ?', [id])
       else await exec(db, `UPDATE bank_transactions SET status = 'open', incoming_invoice_id = NULL, updated_at = ? WHERE id = ?`, [now, id])
+      // Euros that equal the booking came from it (or from the same debit): without the booking they
+      // are unknown again, so the right booking can fill them in.
+      await exec(db, `UPDATE incoming_invoices SET net_cents = 0, tax_cents = 0, gross_cents = 0, exchange_rate = NULL
+        WHERE id = ? AND status = 'paid' AND currency <> 'EUR' AND original_net_cents IS NOT NULL AND paid_cents IS NULL`, [t.invoiceId])
       await exec(db, `UPDATE incoming_invoices SET status = 'open', paid_on = NULL, paid_cents = NULL, paid_from = NULL, updated_at = ? WHERE id = ? AND status = 'paid'`, [now, t.invoiceId])
     })
   }

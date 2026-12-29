@@ -1,5 +1,5 @@
 import type { Pool } from 'mysql2/promise'
-import { csvAmount, csvRow, day, INCOMING_CATEGORIES, percentText } from '#shared/lib/erp'
+import { type CurrencyAmounts, csvAmount, csvRow, day, euroPending, INCOMING_CATEGORIES, type PendingEuro, pendingEuros, percentText } from '#shared/lib/erp'
 import { ASSET_KINDS, ASSET_METHODS, ASSET_ORIGINS, DISPOSAL_KINDS } from '#shared/lib/assets'
 import { expenseCents, splitSigned } from '#shared/lib/expenses'
 import { yearDepreciation } from './assets'
@@ -73,6 +73,7 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
     const bp = num(r.bp)
     projectNames.set(r.id, [...(projectNames.get(r.id) ?? []), bp === 10000 ? r.name : `${r.name} (${percentText(bp)} %)`])
   }
+  const unknownEuro = (i: typeof incoming[number]) => euroPending({ currency: i.currency, grossCents: num(i.gross), originalNetCents: num(i.originalNet), originalTaxCents: num(i.originalTax) })
   const incomingNames = new Map<number, string>()
   for (const inv of incoming) {
     const file = await rows<{ content: Buffer }>(pool, 'SELECT content FROM incoming_invoice_files WHERE incoming_invoice_id = ?', [inv.id])
@@ -86,9 +87,10 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
     // Credits of suppliers with negative amounts, so that the columns add up.
     content: csv(['Nr.', 'Art', 'Bezieht sich auf', 'Lieferant', 'USt-IdNr.', 'Rechnungsnummer', 'Rechnungsdatum', 'Fällig', 'Netto', 'USt', 'Brutto', 'Währung der Rechnung', 'Brutto in Währung', 'Kurs (Währung je 1 EUR)', 'Kategorie', 'Projekt', 'Status', 'Bezahlt/erstattet am', 'Tatsächlich bezahlt/erstattet', 'Differenz zur Rechnung', 'Bezahlt von', 'Verworfen weil', 'E-Rechnung', 'Datei', 'SHA-256'],
       incoming.map(i => [i.id, i.kind === 'credit' ? 'Gutschrift' : 'Rechnung', i.related, i.supplier, i.vatId, i.number, day(i.issueDate), i.dueDate ? day(i.dueDate) : null,
-        ...[i.net, i.tax, i.gross].map(v => csvAmount((i.kind === 'credit' ? -1 : 1) * num(v))), i.currency,
+        // Not debited yet, so no euro amount: empty instead of 0,00.
+        ...[i.net, i.tax, i.gross].map(v => unknownEuro(i) ? null : csvAmount((i.kind === 'credit' ? -1 : 1) * num(v))), i.currency,
         i.currency === 'EUR' ? null : csvAmount((i.kind === 'credit' ? -1 : 1) * (num(i.originalNet) + num(i.originalTax))), i.rate === null ? null : String(Number(i.rate)).replace('.', ','),
-        INCOMING_CATEGORIES[i.category] ?? i.category, projectNames.get(i.id)?.join(', ') ?? null, { open: 'offen', paid: i.kind === 'credit' ? 'erstattet' : 'bezahlt', discarded: 'verworfen' }[i.status] ?? i.status, i.paidOn ? day(i.paidOn) : null,
+        INCOMING_CATEGORIES[i.category] ?? i.category, projectNames.get(i.id)?.join(', ') ?? null, { open: unknownEuro(i) ? 'offen, Euro-Betrag fehlt noch' : 'offen', paid: i.kind === 'credit' ? 'erstattet' : 'bezahlt', discarded: 'verworfen' }[i.status] ?? i.status, i.paidOn ? day(i.paidOn) : null,
         i.paidCents === null ? null : csvAmount((i.kind === 'credit' ? -1 : 1) * num(i.paidCents)),
         i.paidCents === null ? null : csvAmount((i.kind === 'credit' ? -1 : 1) * (num(i.paidCents) - num(i.gross))),
         i.status !== 'paid' ? null : PAID_FROM_EXPORT[i.paidFrom ?? ''] ?? null,
@@ -141,6 +143,8 @@ export interface YearReport {
   /** Revenue net; expenses as on the costs page (gross for a small business). */
   projects: { name: string, revenue: number, expenses: number }[]
   expensesGross: boolean
+  /** Open invoices up to the end of the year without a euro amount yet: missing from the expenses and openPayables. */
+  pending: PendingEuro[]
   categories: { category: string, gross: number }[]
   /** skontoNet/skontoTax: Skonto deducted in the year (by payment date), the reduction of taxable amount and output VAT (§ 17 UStG). */
   totals: { invoicedNet: number, invoicedTax: number, skontoNet: number, skontoTax: number, received: number, expensesPaid: number, expensesInvoiced: number, paymentDifferences: number, privateDeposits: number, openReceivables: number, openPayables: number }
@@ -206,6 +210,12 @@ export async function yearReport(pool: Pool, year: number, smallBusiness: boolea
   const categories = (await rows<{ category: string, gross: unknown }>(pool, `SELECT category, SUM(${credit} * gross_cents) AS gross FROM incoming_invoices
     WHERE status <> 'discarded' AND issue_date BETWEEN ? AND ? GROUP BY category ORDER BY gross DESC`, [from, to])).map(r => ({ category: r.category, gross: num(r.gross) }))
 
+  const pending = pendingEuros((await rows<CurrencyAmounts & { id: number, supplierName: string, number: string, issueDate: string, kind: string }>(pool,
+    `SELECT i.id, s.name AS supplierName, i.number, i.issue_date AS issueDate, i.kind, i.currency, i.gross_cents AS grossCents, i.original_net_cents AS originalNetCents,
+      i.original_tax_cents AS originalTaxCents FROM incoming_invoices i JOIN suppliers s ON s.id = i.supplier_id
+      WHERE i.status = 'open' AND i.currency <> 'EUR' AND i.gross_cents = 0 AND i.issue_date <= ? ORDER BY i.issue_date, i.id`, [to]))
+    .map(i => ({ ...i, grossCents: num(i.grossCents), originalNetCents: num(i.originalNetCents), originalTaxCents: num(i.originalTaxCents) })))
+
   const [sums] = await rows<{ net: unknown, tax: unknown }>(pool, `SELECT SUM(${signed} * i.net_cents) AS net, SUM(${signed} * i.tax_cents) AS tax FROM invoices i
     WHERE i.status = 'final' AND i.issue_date BETWEEN ? AND ?`, [from, to])
   // Open at the end of the year (or today, for the current year): finalized, not cancelled,
@@ -226,6 +236,7 @@ export async function yearReport(pool: Pool, year: number, smallBusiness: boolea
   return {
     year, months, customers, projects, expensesGross: smallBusiness,
     categories,
+    pending,
     totals: {
       invoicedNet: num(sums?.net), invoicedTax: num(sums?.tax), skontoNet: num(skonto?.net), skontoTax: num(skonto?.tax), received: months.reduce((s, m) => s + m.received, 0),
       expensesPaid: months.reduce((s, m) => s + m.expensesPaid, 0), expensesInvoiced: months.reduce((s, m) => s + m.expensesInvoiced, 0),

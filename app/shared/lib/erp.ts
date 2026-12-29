@@ -151,6 +151,45 @@ export function euroParts(euroGrossCents: number, originalNetCents: number, orig
   return { netCents, taxCents: euroGrossCents - netCents }
 }
 
+/** The amounts of an incoming invoice that tell whether its euro amount is known. */
+export interface CurrencyAmounts { currency: string, grossCents: number, originalNetCents: number | null, originalTaxCents: number | null }
+
+/**
+ * An invoice in another currency can be entered before the bank has debited it. Until then its
+ * euro amount is unknown: the euro fields are 0 and only the original amounts are filled. Every
+ * place that adds up euros has to name these invoices instead of counting them as 0 €.
+ */
+export function euroPending(i: CurrencyAmounts): boolean {
+  return i.currency !== 'EUR' && i.grossCents === 0 && originalGross(i) !== 0
+}
+
+/** The gross amount in the invoice's own currency. */
+export const originalGross = (i: Pick<CurrencyAmounts, 'originalNetCents' | 'originalTaxCents'>) => (i.originalNetCents ?? 0) + (i.originalTaxCents ?? 0)
+
+/** "23,80 USD" */
+export const currencyText = (cents: number, currency: string) => `${decimal(cents / 100)}\u00a0${currency}`
+
+/** The gross amount to show: in euros, or in the invoice's currency while the euros are unknown. */
+export function incomingAmount(i: CurrencyAmounts, sign: 1 | -1 = 1): string {
+  return euroPending(i) ? currencyText(sign * originalGross(i), i.currency) : euro(sign * i.grossCents)
+}
+
+/** An incoming invoice whose euro amount is unknown; cents in its currency, negative for a credit note. */
+export interface PendingEuro { id: number, supplierName: string, number: string, issueDate: string, currency: string, cents: number }
+
+/** The invoices whose euro amount is unknown, for the hint next to a sum in euros. */
+export function pendingEuros(list: (CurrencyAmounts & { id: number, supplierName: string, number: string, issueDate: string, kind: string })[]): PendingEuro[] {
+  return list.filter(euroPending).map(i => ({ id: i.id, supplierName: i.supplierName, number: i.number, issueDate: i.issueDate.slice(0, 10), currency: i.currency,
+    cents: (i.kind === 'credit' ? -1 : 1) * originalGross(i) }))
+}
+
+/** Their sum per currency, e.g. "20,00 USD + 5,00 GBP"; empty for none. */
+export function pendingText(list: Pick<PendingEuro, 'currency' | 'cents'>[]): string {
+  const sums = new Map<string, number>()
+  for (const p of list) sums.set(p.currency, (sums.get(p.currency) ?? 0) + p.cents)
+  return [...sums].map(([currency, cents]) => currencyText(cents, currency)).join(' + ')
+}
+
 /** One row of the project split in a form: a project id (or "none") and a share in percent. */
 export interface ShareForm { projectId: string, share: string }
 

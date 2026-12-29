@@ -282,7 +282,7 @@ export interface IncomingInvoice {
   netCents: number
   taxCents: number
   grossCents: number
-  /** The invoice's currency; for another one than EUR the amounts above are in euros, converted at exchangeRate. */
+  /** The invoice's currency; for another one than EUR the amounts above are in euros, converted at exchangeRate, or 0 while the euros are unknown (euroPending). */
   currency: string
   originalNetCents: number | null
   originalTaxCents: number | null

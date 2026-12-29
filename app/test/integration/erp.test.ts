@@ -506,6 +506,47 @@ describe('ERP', () => {
     expect((await client.json<{ invoice: Record<string, unknown> }>(`/api/erp/incoming/${id}`)).invoice).toMatchObject({ netCents: 8100, currency: 'EUR', exchangeRate: null })
   })
 
+  it('records an invoice in US dollars before the debit and takes the euros from the payment', async () => {
+    const year = new Date().getFullYear()
+    const enter = async (number: string, kind: string) => {
+      const form = new FormData()
+      form.append('file', new Blob([Buffer.from(`%PDF-1.4\n% early ${number}${kind}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n`)], { type: 'application/pdf' }), 'early.pdf')
+      for (const [k, v] of Object.entries({ category: 'software', supplierName: 'Early Inc.', number, kind, issueDate: `${year}-01-05`, net: '20,00', tax: '3,80', currency: 'USD', euroGross: '' })) form.append(k, v)
+      const created = await upload('/api/erp/incoming', form)
+      expect(created.status).toBe(200)
+      return created.json.id as number
+    }
+    const find = async (id: number) => (await client.json<{ invoice: Record<string, unknown> }>(`/api/erp/incoming/${id}`)).invoice
+    type Missing = { id: number, currency: string, cents: number }[]
+    const missing = async () => ({
+      costs: (await client.json<{ summary: { pending: Missing } }>(`/api/costs?year=${year}`)).summary.pending.map(p => [p.id, p.cents]),
+      report: (await client.json<{ report: { pending: Missing } }>(`/api/erp/report?year=${year}`)).report.pending.map(p => [p.id, p.cents]),
+    })
+    const id = await enter('E-1', 'invoice')
+    const credit = await enter('E-1', 'credit')
+    expect(await find(id)).toMatchObject({ grossCents: 0, originalNetCents: 2000, originalTaxCents: 380, exchangeRate: null, status: 'open' })
+    // Named next to the sums instead of silently counting as 0 €.
+    expect(await missing()).toEqual({ costs: [[id, 2380], [credit, -2380]], report: [[id, 2380], [credit, -2380]] })
+    const { incoming } = await client.json<{ incoming: { pendingEuro: string } }>('/api/erp/overview')
+    expect(incoming.pendingEuro).toBe('0,00\u00a0USD')
+
+    // Paid: needs the euro amount, which then becomes the invoice's own.
+    expect((await send('POST', `/api/erp/incoming/${id}/paid`, { paidOn: `${year}-01-09` })).json.statusMessage).toContain('Betrag in Euro')
+    expect((await find(id)).status).toBe('open')
+    expect((await send('POST', `/api/erp/incoming/${id}/paid`, { paidOn: `${year}-01-09`, paidAmount: '20,40' })).status).toBe(200)
+    expect(await find(id)).toMatchObject({ status: 'paid', netCents: 1714, taxCents: 326, grossCents: 2040, paidCents: null, exchangeRate: 1.166667 })
+    // It cannot lose the euro amount again while it is paid.
+    const base = { number: 'E-1', issueDate: `${year}-01-05`, net: '20,00', tax: '3,80', category: 'software', currency: 'USD', euroGross: '' }
+    expect((await send('PUT', `/api/erp/incoming/${id}`, base)).json.statusMessage).toContain('Betrag in Euro')
+    expect(await missing()).toEqual({ costs: [[credit, -2380]], report: [[credit, -2380]] })
+    // A discarded one is no longer missing and cannot be paid.
+    expect((await send('POST', `/api/erp/incoming/${credit}/discard`, { reason: 'Test' })).status).toBe(200)
+    expect((await send('POST', `/api/erp/incoming/${credit}/paid`, { paidOn: `${year}-01-09`, paidAmount: '20,40' })).status).toBe(422)
+    expect((await find(credit)).grossCents).toBe(0)
+    expect((await send('POST', `/api/erp/incoming/${id}/discard`, { reason: 'Test' })).status).toBe(200)
+    expect(await missing()).toEqual({ costs: [], report: [] })
+  })
+
   it('records a credit note of a supplier that lowers the expenses', async () => {
     const year = new Date().getFullYear()
     const { invoices } = await client.json<{ invoices: { id: number, number: string, supplierName: string }[] }>('/api/erp/incoming')

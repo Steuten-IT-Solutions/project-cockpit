@@ -12,6 +12,7 @@ defineProps<{ figures: PartnerFigures, openLabel: string }>()
     <div class="min-w-0 rounded-xl border border-default p-3">
       <span class="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted"><UIcon name="i-lucide-hourglass" class="hidden size-4 shrink-0 sm:block" />{{ openLabel }}</span>
       <span class="mt-1 block truncate text-base font-semibold tabular-nums text-highlighted sm:text-xl">{{ euro(figures.openCents) }}</span>
+      <span v-if="figures.pendingEuro" class="text-xs text-muted">dazu {{ figures.pendingEuro }}</span>
     </div>
     <div class="min-w-0 rounded-xl border border-default p-3">
       <span class="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted"><UIcon name="i-lucide-alarm-clock" class="hidden size-4 shrink-0 sm:block" :class="figures.overdueCents > 0 ? 'text-error' : ''" />Überfällig</span>

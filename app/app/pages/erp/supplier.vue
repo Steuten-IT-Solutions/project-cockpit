@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { day, euro, ibanText, INCOMING_CATEGORIES } from '#shared/lib/erp'
+import { day, ibanText, incomingAmount, INCOMING_CATEGORIES } from '#shared/lib/erp'
 import type { PartnerFigures } from '#shared/lib/masterData'
 import type { IncomingInvoice, Supplier } from '#shared/types/erp'
 
@@ -164,7 +164,7 @@ const overdue = (i: IncomingInvoice) => i.status === 'open' && i.dueDate !== nul
                 {{ day(i.issueDate) }} · {{ INCOMING_CATEGORIES[i.category] }}<span v-if="i.dueDate && i.status === 'open'" :class="overdue(i) ? 'text-error' : ''"> · fällig {{ day(i.dueDate) }}</span>
               </template>
               <template #aside>
-                <strong class="tabular-nums">{{ euro(i.kind === 'credit' ? -i.grossCents : i.grossCents) }}</strong>
+                <strong class="tabular-nums">{{ incomingAmount(i, i.kind === 'credit' ? -1 : 1) }}</strong>
                 <UBadge :color="STATUS[i.status]!.color" variant="subtle" size="sm" :label="i.kind === 'credit' ? (i.status === 'paid' ? 'Erstattet' : 'Gutschrift') : STATUS[i.status]!.label" />
               </template>
             </RecordRow>

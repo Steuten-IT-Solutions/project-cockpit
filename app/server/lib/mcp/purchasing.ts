@@ -1,4 +1,4 @@
-import { addMonths, INCOMING_CATEGORIES } from '#shared/lib/erp'
+import { addMonths, currencyText, euroPending, INCOMING_CATEGORIES, originalGross, pendingEuros, type PendingEuro } from '#shared/lib/erp'
 import { expenseSummary, recurringCosts } from '#shared/lib/expenses'
 import { emptyFilter, matchesIncoming } from '#shared/lib/incomingFilter'
 import { groupBy, supplierFigures } from '#shared/lib/masterData'
@@ -17,9 +17,28 @@ type ErpTool = ToolDef<ErpReader>
 
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
 
-function incomingOut(i: IncomingInvoice, projects: Map<number, string>) {
+/** Amounts for Claude: null instead of 0 while the euros are unknown, and the original amount as text. */
+function euroAmounts(i: IncomingInvoice) {
+  const pending = euroPending(i)
   return {
-    ...i,
+    netCents: pending ? null : i.netCents, taxCents: pending ? null : i.taxCents, grossCents: pending ? null : i.grossCents,
+    euroAmountMissing: pending, originalGross: i.currency === 'EUR' ? null : currencyText(originalGross(i), i.currency),
+  }
+}
+
+/** The original amounts are in the invoice's currency: named so that withEuro adds no "€" to them. */
+const pendingOut = (list: PendingEuro[]) => list.map(({ cents, currency, ...p }) => ({ ...p, amount: currencyText(cents, currency) }))
+
+const PENDING_NOTE = ' Rechnungen in Fremdwährung, die noch nicht abgebucht sind, haben keinen Euro-Betrag und fehlen in den Summen; sie stehen unter missingEuroAmount.'
+
+function incomingOut(i: IncomingInvoice, projects: Map<number, string>) {
+  // The amounts in the invoice's currency as text: as "…Cents" withEuro would call them euros.
+  const { originalNetCents, originalTaxCents, ...rest } = i
+  return {
+    ...rest,
+    ...euroAmounts(i),
+    originalNet: originalNetCents === null ? null : currencyText(originalNetCents, i.currency),
+    originalTax: originalTaxCents === null ? null : currencyText(originalTaxCents, i.currency),
     categoryLabel: INCOMING_CATEGORIES[i.category] ?? i.category,
     projects: i.projects.map(p => ({ ...p, name: projects.get(p.projectId) ?? null, sharePercent: p.shareBp / 100 })),
   }
@@ -40,7 +59,7 @@ function yearArg(year: number | null, today: string): number {
 export const listIncoming: ErpTool = {
   name: 'list_incoming_invoices',
   title: 'Eingangsrechnungen auflisten',
-  description: 'Eingangsrechnungen und Gutschriften von Lieferanten mit Beträgen, Kategorie, Projekten und Zahlstatus, neueste zuerst. Filter wie auf der Seite: Status, Art, Lieferant, Kategorie, Projekt, Rechnungsdatum, Text (Lieferant, Nummer, Notiz, Dateiname, Betrag). Liefert die Summen der Treffer.',
+  description: 'Eingangsrechnungen und Gutschriften von Lieferanten mit Beträgen, Kategorie, Projekten und Zahlstatus, neueste zuerst. Filter wie auf der Seite: Status, Art, Lieferant, Kategorie, Projekt, Rechnungsdatum, Text (Lieferant, Nummer, Notiz, Dateiname, Betrag). Liefert die Summen der Treffer.' + PENDING_NOTE,
   area: 'purchasing',
   inputSchema: objectSchema({
     status: { type: 'string', enum: ['all', 'open', 'paid', 'discarded'], description: 'Standard all. open = noch zu zahlen, paid = bezahlt, discarded = verworfen.' },
@@ -73,6 +92,7 @@ export const listIncoming: ErpTool = {
     return withEuro({
       ...paging,
       sums: { netCents: found.reduce((s, i) => s + signed(i, i.netCents), 0), grossCents: found.reduce((s, i) => s + signed(i, i.grossCents), 0) },
+      missingEuroAmount: pendingOut(pendingEuros(found)),
       invoices: items.map(i => incomingOut(i, projects)),
     })
   },
@@ -125,7 +145,7 @@ export const getSupplier: ErpTool = {
     return withEuro({
       ...supplier,
       figures: supplierFigures(own, services.today()),
-      invoices: own.map(i => ({ id: i.id, kind: i.kind, number: i.number, status: i.status, issueDate: i.issueDate, dueDate: i.dueDate, grossCents: i.grossCents, category: i.category })),
+      invoices: own.map(i => ({ id: i.id, kind: i.kind, number: i.number, status: i.status, issueDate: i.issueDate, dueDate: i.dueDate, ...euroAmounts(i), category: i.category })),
     })
   },
 }
@@ -133,7 +153,7 @@ export const getSupplier: ErpTool = {
 export const getCosts: ErpTool = {
   name: 'get_costs',
   title: 'Kosten eines Jahres',
-  description: 'Die Kosten eines Jahres aus den Eingangsrechnungen wie auf der Seite „Kosten“: Summe, je Monat, je Kategorie, Lieferant und Projekt, dazu die erkannten laufenden Kosten (Abos) mit nächstem Termin. Kleinunternehmer rechnen brutto.',
+  description: 'Die Kosten eines Jahres aus den Eingangsrechnungen wie auf der Seite „Kosten“: Summe, je Monat, je Kategorie, Lieferant und Projekt, dazu die erkannten laufenden Kosten (Abos) mit nächstem Termin. Kleinunternehmer rechnen brutto.' + PENDING_NOTE,
   area: 'purchasing',
   inputSchema: objectSchema({ year: { type: 'integer', description: 'Jahr, Standard: das aktuelle.' } }),
   run: async (args, { services }) => {
@@ -149,6 +169,7 @@ export const getCosts: ErpTool = {
       year,
       grossAmounts: smallBusiness,
       totalCents: summary.total,
+      missingEuroAmount: pendingOut(summary.pending),
       months: summary.months.map((cents, i) => ({ month: MONTHS[i], cents })),
       byCategory: summary.byCategory,
       bySupplier: summary.bySupplier,
@@ -164,14 +185,14 @@ const REPORT_CENTS = new Set(['invoiced', 'received', 'expensesPaid', 'expensesI
 export const getReport: ErpTool = {
   name: 'get_report',
   title: 'Jahresauswertung',
-  description: 'Die Auswertung eines Jahres wie auf der Seite „Auswertung“: Umsatz (Rechnungsdatum) und Zahlungseingänge (Zuflussprinzip) je Monat, Ausgaben, Umsatz je Kunde und Projekt, Ausgaben je Kategorie, offene Forderungen und Verbindlichkeiten, Grenzen der Kleinunternehmerregelung (§ 19 UStG).',
+  description: 'Die Auswertung eines Jahres wie auf der Seite „Auswertung“: Umsatz (Rechnungsdatum) und Zahlungseingänge (Zuflussprinzip) je Monat, Ausgaben, Umsatz je Kunde und Projekt, Ausgaben je Kategorie, offene Forderungen und Verbindlichkeiten, Grenzen der Kleinunternehmerregelung (§ 19 UStG).' + PENDING_NOTE,
   area: 'super',
   inputSchema: objectSchema({ year: { type: 'integer', description: 'Jahr, Standard: das aktuelle.' } }),
   run: async (args, { services }) => {
     const year = yearArg(args.int('year'), services.today())
     const smallBusiness = (await services.master.settings())?.smallBusiness ?? true
-    const report = await yearReport(services.pool, year, smallBusiness)
-    return withEuro(centsNamed({ ...report, months: report.months.map(m => ({ ...m, monthName: MONTHS[m.month - 1] })) }, REPORT_CENTS))
+    const { pending, ...report } = await yearReport(services.pool, year, smallBusiness)
+    return withEuro(centsNamed({ ...report, missingEuroAmount: pendingOut(pending), months: report.months.map(m => ({ ...m, monthName: MONTHS[m.month - 1] })) }, REPORT_CENTS))
   },
 }
 

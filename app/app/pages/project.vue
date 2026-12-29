@@ -180,12 +180,15 @@ async function toggleHidden() {
               </p>
             </dd>
           </div>
-          <div v-if="data.costs.yearCents !== 0 || data.costs.recurring.length > 0">
+          <div v-if="data.costs.yearCents !== 0 || data.costs.pendingEuro !== '' || data.costs.recurring.length > 0">
             <dt class="text-muted">
               Kosten
             </dt>
             <dd>
               <p>{{ euro(data.costs.yearCents) }} im Jahr {{ data.costs.year }} (aus Eingangsrechnungen)</p>
+              <p v-if="data.costs.pendingEuro !== ''" class="text-xs text-warning">
+                Dazu Belege über {{ data.costs.pendingEuro }}, deren Betrag in Euro noch fehlt.
+              </p>
               <p v-for="c in data.costs.recurring" :key="c.supplierName" class="text-xs text-muted">
                 {{ c.supplierName }}: ca. {{ euro(c.monthlyCents) }} pro Monat, {{ RECURRING_INTERVALS[c.intervalMonths] }}<span v-if="c.missing" class="text-error"> · Rechnung fehlt</span>
               </p>

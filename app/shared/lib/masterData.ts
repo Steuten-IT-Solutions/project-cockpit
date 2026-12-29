@@ -1,5 +1,5 @@
 import type { IncomingInvoice, InvoiceSummary } from '../types/erp'
-import { openAmount } from './erp'
+import { openAmount, pendingEuros, pendingText } from './erp'
 
 // Key figures of a customer or supplier for its list row and its detail page. Pure, so they
 // are unit tested; the server computes them from the lists it loads anyway.
@@ -11,6 +11,8 @@ export interface PartnerFigures {
   openCents: number
   /** The part of openCents whose due date has passed. */
   overdueCents: number
+  /** Suppliers only: open invoices in another currency whose euros are unknown, not in openCents, e.g. "20,00 USD". */
+  pendingEuro?: string
   /** Date of the newest invoice, null if none. */
   lastDate: string | null
 }
@@ -46,7 +48,8 @@ export function supplierFigures(invoices: IncomingInvoice[], today: string): Par
       if (i.dueDate !== null && i.dueDate < today) f.overdueCents += i.grossCents
     }
   }
-  return f
+  const pending = pendingText(pendingEuros(invoices.filter(i => i.status === 'open' && i.kind === 'invoice')))
+  return pending === '' ? f : { ...f, pendingEuro: pending }
 }
 
 /** Groups records by an id, e.g. invoices by customerId; ids without records are missing. */

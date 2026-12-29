@@ -6,6 +6,7 @@ import { INCOMING_CATEGORIES } from '#shared/lib/erp'
 // Upload of an incoming invoice as multipart form: the file ("file") and, for files
 // without e-invoice data, the fields typed in by hand. "mailFileId" names the attachment
 // from the mailbox the file was taken from; it is then marked as entered.
+// An invoice in another currency may come without its euro amount (not debited yet).
 export default defineEventHandler(async (event) => {
   await requireUser(event)
   const erp = useErp(event)

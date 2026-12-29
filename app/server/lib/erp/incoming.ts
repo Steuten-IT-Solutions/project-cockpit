@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'mysql2/promise'
+import { euroParts, euroPending, originalGross } from '#shared/lib/erp'
 import type { IncomingInvoice, ProjectShare, Supplier } from '#shared/types/erp'
 import { EngineInputError, type IncomingFields, type InvoiceEngine } from './engine'
 import { incomingType } from './files'
@@ -37,6 +38,22 @@ async function writeShares(db: Sql, id: number, projects: ProjectShare[]): Promi
   for (const p of projects) {
     await exec(db, 'INSERT INTO incoming_invoice_projects (incoming_invoice_id, project_id, share_bp) VALUES (?, ?, ?)', [id, p.projectId, p.shareBp])
   }
+}
+
+/**
+ * Fills in the euro amounts of an invoice in another currency that was entered before the debit:
+ * the debited (or refunded) amount is its euro amount. Does nothing for any other invoice.
+ */
+export async function settleEuro(db: Sql, id: number, paidCents: number | null): Promise<void> {
+  const row = await one<{ currency: string, grossCents: unknown, originalNetCents: unknown, originalTaxCents: unknown }>(db, `SELECT currency, gross_cents AS grossCents,
+    original_net_cents AS originalNetCents, original_tax_cents AS originalTaxCents FROM incoming_invoices WHERE id = ? AND status <> 'discarded' FOR UPDATE`, [id])
+  if (row === null) return
+  const invoice = { currency: row.currency, grossCents: num(row.grossCents), originalNetCents: num(row.originalNetCents), originalTaxCents: num(row.originalTaxCents) }
+  if (!euroPending(invoice)) return
+  if (paidCents === null) throw new InvoiceError('Bitte den Betrag in Euro eintragen, wie er auf dem Konto gebucht wurde.')
+  const parts = euroParts(paidCents, invoice.originalNetCents, invoice.originalTaxCents)
+  await exec(db, 'UPDATE incoming_invoices SET net_cents = ?, tax_cents = ?, gross_cents = ?, exchange_rate = ? WHERE id = ?',
+    [parts.netCents, parts.taxCents, paidCents, (originalGross(invoice) / paidCents).toFixed(6), id])
 }
 
 export class IncomingRepository {
@@ -202,6 +219,7 @@ export class IncomingRepository {
     const current = await this.find(id)
     if (current === null) return false
     await this.checkRelated(v, id, current.supplierId)
+    if (current.status === 'paid' && euroPending(v)) throw new InvoiceError('Die Rechnung ist als bezahlt markiert, deshalb braucht sie den Betrag in Euro.')
     // An invoice that credit notes refer to cannot become a credit note itself.
     if (v.kind === 'credit' && current.kind === 'invoice'
       && await one(this.pool, 'SELECT id FROM incoming_invoices WHERE related_incoming_id = ? LIMIT 1', [id]) !== null) {
@@ -221,17 +239,20 @@ export class IncomingRepository {
 
   /**
    * Paid on a date (null: open again); paidCents only when the debit differed from the gross
-   * amount; paidFrom 'private' when it was paid from a private account (a Privateinlage).
+   * amount, or when that is not known yet (settleEuro); paidFrom 'private' when it was paid from a private account (a Privateinlage).
    * An invoice assigned to a bank booking is changed only by undoing the assignment.
    */
   async setPaid(id: number, paidOn: string | null, now: string, paidCents: number | null = null, paidFrom: 'business' | 'private' | null = null): Promise<boolean> {
     if (await one(this.pool, `SELECT id FROM bank_transactions WHERE incoming_invoice_id = ? AND status = 'matched' LIMIT 1`, [id]) !== null) {
       throw new InvoiceError('Diese Rechnung ist einer Buchung vom Kontoauszug zugeordnet. Löse die Zuordnung unter Kontoauszüge, um sie zu ändern.')
     }
-    const result = await exec(this.pool, `UPDATE incoming_invoices SET status = ?, paid_on = ?, paid_cents = IF(? IS NULL OR ? = gross_cents, NULL, ?), paid_from = ?, updated_at = ?
-      WHERE id = ? AND status <> 'discarded'`,
-    [paidOn === null ? 'open' : 'paid', paidOn, ...Array(3).fill(paidOn === null ? null : paidCents), paidOn === null ? null : paidFrom, now, id])
-    return result.affectedRows > 0
+    return transaction(this.pool, async (db) => {
+      if (paidOn !== null) await settleEuro(db, id, paidCents)
+      const result = await exec(db, `UPDATE incoming_invoices SET status = ?, paid_on = ?, paid_cents = IF(? IS NULL OR ? = gross_cents, NULL, ?), paid_from = ?, updated_at = ?
+        WHERE id = ? AND status <> 'discarded'`,
+      [paidOn === null ? 'open' : 'paid', paidOn, ...Array(3).fill(paidOn === null ? null : paidCents), paidOn === null ? null : paidFrom, now, id])
+      return result.affectedRows > 0
+    })
   }
 
   /** The account of the invoice marked as paid last, as the default for the next one. */

@@ -18,7 +18,7 @@ export default defineEventHandler(async (event) => {
     files,
     // Short form of every incoming invoice, for names of assigned ones and the manual choice.
     invoices: all.filter(i => i.status !== 'discarded').map(i => ({ id: i.id, supplierName: i.supplierName, number: i.number, kind: i.kind,
-      issueDate: i.issueDate, grossCents: i.grossCents, status: i.status, matchable: matchableIds.has(i.id) })),
+      issueDate: i.issueDate, grossCents: i.grossCents, currency: i.currency, originalNetCents: i.originalNetCents, originalTaxCents: i.originalTaxCents, status: i.status, matchable: matchableIds.has(i.id) })),
     businessIban: settings?.iban ?? null,
     today: erp.today(),
   }

@@ -118,6 +118,18 @@ describe('Kontoauszüge', () => {
     await expect(sql('UPDATE bank_transactions SET amount_cents = 1 WHERE id = ?', [debit.id])).rejects.toThrow('cannot be changed')
   })
 
+  it('takes the euros of a dollar invoice from the booking, and gives them back when undone', async () => {
+    await sql(`INSERT INTO incoming_invoices (id, supplier_id, status, number, issue_date, net_cents, tax_cents, gross_cents, currency, original_net_cents, original_tax_cents,
+      category, format, file_name, file_type, file_sha256, created_at, updated_at)
+      VALUES (30, 2, 'open', 'USD-1', '2026-11-28', 0, 0, 0, 'USD', 1000, 190, 'hosting', 'other', 'r.pdf', 'application/pdf', SHA2('USD-1', 256), NOW(), NOW())`)
+    const ten = (await page()).transactions.find(t => t.amountCents === -1000)!
+    expect((await send('POST', `/api/erp/bank/${ten.id}/match`, { invoiceId: 30 })).status).toBe(200)
+    expect(await invoice(30)).toMatchObject({ status: 'paid', netCents: 840, taxCents: 160, grossCents: 1000, paidCents: null, exchangeRate: 1.19 })
+    expect((await send('POST', `/api/erp/bank/${ten.id}/unmatch`, {})).status).toBe(200)
+    expect(await invoice(30)).toMatchObject({ status: 'open', grossCents: 0, originalNetCents: 1000, exchangeRate: null })
+    await send('POST', '/api/erp/incoming/30/discard', { reason: 'Test' })
+  })
+
   it('sets transfers to the tax pocket aside at once', async () => {
     const pocket = `<?xml version="1.0"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt><Stmt><Acct><Id><IBAN>${BUSINESS_IBAN}</IBAN></Id></Acct>
       <Ntry><Amt Ccy="EUR">190.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><BookgDt><Dt>2026-12-04</Dt></BookgDt>

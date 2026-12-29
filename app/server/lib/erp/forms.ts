@@ -251,7 +251,7 @@ export interface IncomingInput {
   category: string, projects: ProjectShare[], iban: string | null, note: string | null
   /** 'credit' for a credit note or refund of the supplier, optionally for the incoming invoice relatedId. */
   kind: 'invoice' | 'credit', relatedId: number | null
-  /** The invoice's currency; for another one than EUR the amounts above are the euros entered for it. */
+  /** The invoice's currency; for another one than EUR the amounts above are the euros entered for it, or 0 while they are unknown. */
   currency: string, originalNetCents: number | null, originalTaxCents: number | null, exchangeRate: number | null
 }
 
@@ -312,11 +312,14 @@ export function incomingFromBody(body: Body, projectIds: number[]): IncomingInpu
   let amounts = { netCents, taxCents }
   let exchangeRate: number | null = null
   if (currency !== 'EUR') {
-    const euroGross = parseAmount(String(field(body, 'euroGross') ?? ''))
-    if (euroGross === null || euroGross === 0) return `Bitte den Betrag in Euro eintragen, z. B. wie er vom Konto abgebucht wurde.`
-    amounts = euroParts(euroGross, netCents, taxCents)
+    const euroText = String(field(body, 'euroGross') ?? '').trim()
+    // Left empty: not debited yet, so the euros are unknown (euroPending in shared/lib/erp.ts).
+    // They are filled in when the invoice is marked as paid or assigned to a bank booking.
+    const euroGross = euroText === '' ? null : parseAmount(euroText)
+    if (euroText !== '' && (euroGross === null || euroGross === 0)) return 'Der Betrag in Euro muss ein Betrag wie 20,37 sein. Ist er noch nicht bekannt, lass das Feld leer.'
+    amounts = euroGross === null ? { netCents: 0, taxCents: 0 } : euroParts(euroGross, netCents, taxCents)
     // The rate this means, units of the currency per euro (as banks and the ECB quote it); for reference only.
-    exchangeRate = Number(((netCents + taxCents) / euroGross).toFixed(6))
+    exchangeRate = euroGross === null ? null : Number(((netCents + taxCents) / euroGross).toFixed(6))
   }
   const category = String(field(body, 'category') ?? '')
   if (!(category in INCOMING_CATEGORIES)) return 'Bitte eine Kategorie wählen.'
@@ -329,7 +332,7 @@ export function incomingFromBody(body: Body, projectIds: number[]): IncomingInpu
   return {
     number, issueDate, dueDate, netCents: amounts.netCents, taxCents: amounts.taxCents, grossCents: amounts.netCents + amounts.taxCents, category, projects, iban,
     note: cleanText(field(body, 'note'), 500, true), currency, exchangeRate, kind, relatedId: kind === 'credit' ? related : null,
-    originalNetCents: exchangeRate === null ? null : netCents, originalTaxCents: exchangeRate === null ? null : taxCents,
+    originalNetCents: currency === 'EUR' ? null : netCents, originalTaxCents: currency === 'EUR' ? null : taxCents,
   }
 }
 

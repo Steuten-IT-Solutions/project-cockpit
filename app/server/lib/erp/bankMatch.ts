@@ -1,4 +1,4 @@
-import { addDays } from '#shared/lib/erp'
+import { addDays, type CurrencyAmounts, euroPending } from '#shared/lib/erp'
 
 // Which incoming invoice a booking on the bank statement paid. Pure, so it is unit tested.
 // Nothing is assigned here: the page shows the best candidate as a suggestion and the user
@@ -25,7 +25,7 @@ export interface MatchBooking {
   bookingText: string | null
 }
 
-export interface MatchInvoice {
+export interface MatchInvoice extends CurrencyAmounts {
   id: number
   supplierId: number
   supplierName: string
@@ -34,7 +34,6 @@ export interface MatchInvoice {
   number: string
   issueDate: string
   dueDate: string | null
-  grossCents: number
   iban: string | null
 }
 
@@ -42,6 +41,9 @@ export interface MatchInvoice {
 export interface SupplierHints { ibans: string[], creditorIds: string[] }
 
 export interface Candidate { invoiceId: number, score: number, reasons: string[] }
+
+/** Reason given for an invoice in another currency whose euro amount is unknown; scores nothing. */
+const UNKNOWN_EURO = 'Euro-Betrag noch offen'
 
 export const MIN_SCORE = 60
 /** How far ahead of the second candidate the best must be to be suggested. */
@@ -87,7 +89,9 @@ export function candidates(booking: MatchBooking, invoices: MatchInvoice[], hint
       score += 50
       reasons.push('Rechnungsnummer im Verwendungszweck')
     }
-    if (amount === invoice.grossCents) {
+    // Without a known euro amount (another currency, not debited yet) the amount says nothing.
+    if (euroPending(invoice)) reasons.push(UNKNOWN_EURO)
+    else if (amount === invoice.grossCents) {
       score += 40
       reasons.push('gleicher Betrag')
     }
@@ -113,6 +117,17 @@ export function candidates(booking: MatchBooking, invoices: MatchInvoice[], hint
     if (score > 0) out.push({ invoiceId: invoice.id, score, reasons })
   }
   return out.sort((a, b) => b.score - a.score || a.invoiceId - b.invoiceId)
+}
+
+/**
+ * Whether a private booking may be shown for this candidate; everything else is the user's private
+ * business. Normally only the exact amount or the invoice number counts. An invoice in another
+ * currency without its euro amount has no amount to compare, so there the supplier's name or
+ * account near the invoice date is enough to offer it (never as a suggestion).
+ */
+export function showForPrivate(c: Candidate): boolean {
+  if (c.reasons.includes('gleicher Betrag') || c.reasons.includes('Rechnungsnummer im Verwendungszweck')) return true
+  return c.score >= 20 && c.reasons.some(r => r.startsWith(UNKNOWN_EURO))
 }
 
 /** Whether a candidate is safe enough to be offered as "Passt zu". */

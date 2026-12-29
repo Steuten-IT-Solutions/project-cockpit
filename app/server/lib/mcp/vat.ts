@@ -1,3 +1,4 @@
+import { currencyText } from '#shared/lib/erp'
 import { periodLabel, VAT_CASE_LABELS, VAT_PAYMENT_ACCOUNTS, type VatFields } from '#shared/lib/vat'
 import { VatError, VatRepository, vatPaymentFromInput } from '../erp/vat'
 import type { ErpWriter } from './drafts'
@@ -42,7 +43,7 @@ const getVatReturn: VatTool = {
         missingRates: m.missingRates,
         invoices: m.lines.map(l => ({
           id: l.invoice.id, supplierName: l.invoice.supplierName, number: l.invoice.number, issueDate: l.invoice.issueDate,
-          currency: l.invoice.currency, originalNetCents: l.invoice.originalNetCents, vatCase: l.vatCase, vatCaseLabel: VAT_CASE_LABELS[l.vatCase],
+          currency: l.invoice.currency, originalNet: l.invoice.originalNetCents === null ? null : currencyText(l.invoice.originalNetCents, l.invoice.currency), vatCase: l.vatCase, vatCaseLabel: VAT_CASE_LABELS[l.vatCase],
           baseCents: l.baseCents,
         })),
         filed: m.filed.map(f => ({ filedOn: f.filedOn, method: f.method, corrected: f.corrected, ticket: f.ticket, ...kennzahlen(f.fields) })),

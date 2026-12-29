@@ -1,5 +1,5 @@
 import type { IncomingInvoice } from '../types/erp'
-import { priceText } from './erp'
+import { euroPending, originalGross, priceText } from './erp'
 
 // Search and filters of the incoming invoices list. Pure, so it is unit tested and the page
 // filters the already loaded list without asking the server again.
@@ -42,7 +42,8 @@ export function matchesIncoming(i: IncomingInvoice, f: IncomingFilter): boolean 
   if (f.to !== '' && i.issueDate > f.to) return false
   const words = fold(f.query).split(/\s+/).filter(w => w !== '')
   if (words.length === 0) return true
-  const haystack = fold([i.supplierName, i.number, i.note ?? '', i.fileName, priceText(i.grossCents), priceText(i.netCents)].join(' '))
+  const haystack = fold([i.supplierName, i.number, i.note ?? '', i.fileName, priceText(i.grossCents), priceText(i.netCents), i.currency,
+    ...(euroPending(i) ? [priceText(originalGross(i))] : [])].join(' '))
   // Every word must occur somewhere, e.g. "anthropic 2026" or "hoster 119".
   return words.every(w => haystack.includes(w))
 }

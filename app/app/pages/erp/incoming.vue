@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { day, euro, INCOMING_CATEGORIES, priceText, type ShareForm, sharesBody } from '#shared/lib/erp'
+import { day, euro, euroPending, incomingAmount, INCOMING_CATEGORIES, pendingEuros, pendingText, priceText, type ShareForm, sharesBody } from '#shared/lib/erp'
 import type { Choice, IncomingInvoice, IncomingMailFile, Supplier } from '#shared/types/erp'
 import { emptyFilter, FILTER_CHOICES, type IncomingFilter, isFiltered, matchesIncoming } from '#shared/lib/incomingFilter'
 
@@ -187,7 +187,7 @@ async function upload() {
 const kindItems = [{ value: 'invoice', label: 'Rechnung' }, { value: 'credit', label: 'Gutschrift / Erstattung' }]
 const relatedItems = computed(() => [{ value: NONE, label: '– keine –' }, ...(data.value?.invoices ?? [])
   .filter(i => i.kind === 'invoice' && i.status !== 'discarded' && (form.supplierId === NEW || String(i.supplierId) === form.supplierId))
-  .map(i => ({ value: String(i.id), label: `${i.supplierName} · ${i.number} · ${day(i.issueDate)} · ${euro(i.grossCents)}` }))])
+  .map(i => ({ value: String(i.id), label: `${i.supplierName} · ${i.number} · ${day(i.issueDate)} · ${incomingAmount(i)}` }))])
 // Gross of the credit notes that refer to each invoice, for the hint in the list.
 const creditsOf = computed(() => {
   const sums = new Map<number, number>()
@@ -224,6 +224,10 @@ const categoryFilter = selectModel('category')
 const projectFilter = selectModel('projectId')
 const listSum = computed(() => list.value.reduce((s, i) => s + signed(i), 0))
 const openSum = computed(() => (data.value?.invoices ?? []).filter(i => i.status === 'open' && i.kind === 'invoice').reduce((s, i) => s + i.grossCents, 0))
+// What the sums in euros leave out: invoices whose euro amount is not known yet.
+const openPending = computed(() => pendingText(pendingEuros((data.value?.invoices ?? []).filter(i => i.status === 'open' && i.kind === 'invoice'))))
+const refundPending = computed(() => pendingText(pendingEuros((data.value?.invoices ?? []).filter(i => i.status === 'open' && i.kind === 'credit')).map(p => ({ ...p, cents: -p.cents }))))
+const listPending = computed(() => pendingText(pendingEuros(list.value)))
 const STATUS: Record<string, { label: string, color: 'info' | 'success' | 'neutral' }> = {
   open: { label: 'Offen', color: 'info' }, paid: { label: 'Bezahlt', color: 'success' }, discarded: { label: 'Verworfen', color: 'neutral' },
 }
@@ -297,8 +301,8 @@ const { open: openFile, busy: fileBusy } = useOpenFile()
       <UCard class="lg:col-span-3">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <p class="text-sm text-muted">
-            Offen zu zahlen <strong class="text-highlighted">{{ euro(openSum) }}</strong>
-            <span v-if="refundSum > 0"> · Erstattungen offen <strong class="text-highlighted">{{ euro(refundSum) }}</strong></span>
+            Offen zu zahlen <strong class="text-highlighted">{{ euro(openSum) }}{{ openPending ? ` + ${openPending}` : '' }}</strong>
+            <span v-if="refundSum > 0 || refundPending"> · Erstattungen offen <strong class="text-highlighted">{{ [refundSum > 0 ? euro(refundSum) : null, refundPending].filter(v => v).join(' + ') }}</strong></span>
           </p>
           <div class="flex flex-col items-start gap-1">
             <div class="flex gap-1">
@@ -335,7 +339,7 @@ v-for="f in [['all', 'Alle Arten'], ['invoice', 'Rechnungen'], ['credit', 'Gutsc
             </div>
           </div>
           <p v-if="isFiltered(search)" class="flex items-center justify-between text-xs text-muted">
-            <span>{{ list.length }} Treffer · Summe {{ euro(listSum) }}</span>
+            <span>{{ list.length }} Treffer · Summe {{ euro(listSum) }}{{ listPending ? `, dazu ${listPending}` : '' }}</span>
             <UButton size="xs" color="neutral" variant="link" @click="resetFilters">
               Filter zurücksetzen
             </UButton>
@@ -355,13 +359,13 @@ v-for="f in [['all', 'Alle Arten'], ['invoice', 'Rechnungen'], ['credit', 'Gutsc
             >
               <strong>{{ i.supplierName }}</strong> <span class="text-muted">{{ i.number }}</span>
               <template #detail>
-                {{ day(i.issueDate) }} · {{ INCOMING_CATEGORIES[i.category] }}<span v-if="i.dueDate && i.status === 'open'" :class="i.dueDate < data.today ? 'text-error' : ''"> · fällig {{ day(i.dueDate) }}</span>
+                <span v-if="euroPending(i) && i.status === 'open'" class="text-warning">Euro-Betrag fehlt · </span>{{ day(i.issueDate) }} · {{ INCOMING_CATEGORIES[i.category] }}<span v-if="i.dueDate && i.status === 'open'" :class="i.dueDate < data.today ? 'text-error' : ''"> · fällig {{ day(i.dueDate) }}</span>
                 <span v-if="i.format !== 'other'"> · E-Rechnung</span>
                 <span v-if="creditsOf.get(i.id)"> · Gutschriften {{ euro(-creditsOf.get(i.id)!) }}</span>
                 <span v-if="i.kind === 'credit' && i.relatedId !== null"> · zu {{ data.invoices.find(r => r.id === i.relatedId)?.number ?? 'Rechnung' }}</span>
               </template>
               <template #aside>
-                <strong class="tabular-nums">{{ euro(signed(i)) }}</strong>
+                <strong class="tabular-nums">{{ incomingAmount(i, i.kind === 'credit' ? -1 : 1) }}</strong>
                 <span class="flex gap-1">
                   <UBadge v-if="i.kind === 'credit'" color="neutral" variant="outline" size="sm" label="Gutschrift" />
                   <UBadge :color="STATUS[i.status]!.color" variant="subtle" size="sm" :label="i.kind === 'credit' && i.status === 'paid' ? 'Erstattet' : STATUS[i.status]!.label" />
@@ -372,7 +376,7 @@ v-for="f in [['all', 'Alle Arten'], ['invoice', 'Rechnungen'], ['credit', 'Gutsc
         </ul>
         <p v-if="list.length > 1 && search.kind === 'credit' && !isFiltered(search)" class="mt-2 flex justify-between border-t border-default pt-2 text-sm">
           <span>Summe der angezeigten Gutschriften</span>
-          <strong>{{ euro(listSum) }}</strong>
+          <strong>{{ euro(listSum) }}{{ listPending ? `, dazu ${listPending}` : '' }}</strong>
         </p>
       </UCard>
 
