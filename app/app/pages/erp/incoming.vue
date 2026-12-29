@@ -49,10 +49,12 @@ async function suggest(selected: File, senderName: string | null) {
     method: 'POST', body, headers: { 'X-CSRF-Token': useCockpitSession().value?.csrf ?? '' },
   }))
   // The user may have picked another file meanwhile.
-  if (result === null || file.value !== selected) return
+  if (file.value !== selected) return
   suggestion.value = result
-  if (result.einvoice) return
-  showManual.value = true
+  // An e-invoice fills itself, so nothing is typed in. Any other file needs the fields, also
+  // when it could not be read (result null).
+  showManual.value = result?.einvoice !== true
+  if (result === null) return
   const f = result.fields
   if (f === null) return
   Object.assign(form, {
@@ -92,7 +94,7 @@ async function enterMailFile(item: IncomingMailFile) {
   file.value = loaded
   if (fileInput.value) fileInput.value.value = ''
   mailFile.value = item
-  showManual.value = true
+  showManual.value = false // suggest() opens the fields unless the file is an e-invoice
   error.value = item.problem
   warnings.value = []
   document.getElementById('erfassen')?.scrollIntoView({ behavior: 'smooth' })
@@ -411,7 +413,7 @@ v-for="f in [['all', 'Alle Arten'], ['invoice', 'Rechnungen'], ['credit', 'Gutsc
             Datei wird gelesen …
           </p>
           <UAlert v-else-if="suggestionNote" :color="suggestion?.fields && !suggestion.problem ? 'info' : 'neutral'" variant="subtle" :title="suggestionNote" />
-          <USwitch v-model="showManual" label="Angaben von Hand eintragen (keine E-Rechnung)" />
+          <USwitch v-if="!suggestion?.einvoice" v-model="showManual" label="Angaben von Hand eintragen (keine E-Rechnung)" />
           <template v-if="showManual">
             <UFormField label="Art">
               <USelect v-model="form.kind" :items="kindItems" class="w-full" />
