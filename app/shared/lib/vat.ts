@@ -178,6 +178,21 @@ export function vatMonths(invoices: VatInvoice[], rates: RateTable): VatMonth[] 
   }))
 }
 
+/**
+ * The day from which the ERP fetches a month's official rate: the 5th of the next month. Before
+ * that the ECB's monthly average may not hold the month's last reference rates yet (the BMF list
+ * comes out at the start of the next month too). Until then a missing rate is not overdue.
+ */
+export function rateExpectedOn(period: string): string {
+  const [y, m] = period.split('-').map(Number) as [number, number]
+  return m === 12 ? `${y + 1}-01-05` : `${y}-${String(m + 1).padStart(2, '0')}-05`
+}
+
+/** A rate that is not known yet but cannot be known yet either (month not long enough over). */
+export function rateNotDueYet(period: string, today: string): boolean {
+  return today < rateExpectedOn(period)
+}
+
 /** Invoices whose case is only a guess: the ones a person should check once. */
 export function needsReview(invoice: VatInvoice): boolean {
   return invoice.vatCase === null && !suggestVatCase(invoice, invoice.supplierCountry).sure

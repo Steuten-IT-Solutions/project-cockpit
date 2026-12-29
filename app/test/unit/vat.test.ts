@@ -1,11 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { baseCents, easterSunday, holidaysNrw, needsReview, parseRate, rateKey, suggestVatCase, vatDueDate, vatFields, vatMonths, vatPaymentStatus, epcQrText, vatTransferFields, vatTransferReference, type VatInvoice } from '../../shared/lib/vat'
+import { baseCents, easterSunday, rateExpectedOn, rateNotDueYet, holidaysNrw, needsReview, parseRate, rateKey, suggestVatCase, vatDueDate, vatFields, vatMonths, vatPaymentStatus, epcQrText, vatTransferFields, vatTransferReference, type VatInvoice } from '../../shared/lib/vat'
 import { readReceipt, vatPaymentFromInput } from '../../server/lib/erp/vat'
 import { bmfRounding, fetchEcbMonthlyRates, parseEcbCsv } from '../../server/lib/erp/ecbRates'
 
 const invoice = (over: Partial<VatInvoice> = {}): VatInvoice => ({
   id: 1, supplierName: 'Vercel Inc.', number: 'A-1', kind: 'invoice', issueDate: '2026-11-27', netCents: 1847, taxCents: 0,
   currency: 'EUR', originalNetCents: null, category: 'hosting', supplierCountry: 'US', vatCase: null, ...over,
+})
+
+describe('rateExpectedOn', () => {
+  it('expects a month\'s official rate from the 5th of the next month on', () => {
+    expect(rateExpectedOn('2026-12')).toBe('2027-01-05')
+    expect(rateExpectedOn('2026-09')).toBe('2026-10-05')
+    // December 2026: still running, then not out yet on 4 January, due on 5 January.
+    expect(rateNotDueYet('2026-12', '2026-12-29')).toBe(true)
+    expect(rateNotDueYet('2026-12', '2027-01-04')).toBe(true)
+    expect(rateNotDueYet('2026-12', '2027-01-05')).toBe(false)
+    expect(rateNotDueYet('2026-11', '2026-12-29')).toBe(false)
+  })
 })
 
 describe('suggestVatCase', () => {

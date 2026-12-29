@@ -1,5 +1,5 @@
 import type { Pool } from 'mysql2/promise'
-import { isVatPaymentAccount, needsReview, periodLabel, periodOf, rateKey, sameFields, suggestVatCase, VAT_CASES, vatMonths, vatPaymentStatus, type RateTable, type VatCase, type VatFields, type VatInvoice, type VatMonth, type VatPayment, type VatPaymentAccount, type VatPaymentStatus, vatDueDate, vatFields } from '#shared/lib/vat'
+import { isVatPaymentAccount, needsReview, periodLabel, periodOf, rateKey, rateNotDueYet, sameFields, suggestVatCase, VAT_CASES, vatMonths, vatPaymentStatus, type RateTable, type VatCase, type VatFields, type VatInvoice, type VatMonth, type VatPayment, type VatPaymentAccount, type VatPaymentStatus, vatDueDate, vatFields } from '#shared/lib/vat'
 import { parseAmount } from '#shared/lib/costs'
 import { euro, euroPending } from '#shared/lib/erp'
 import { fetchEcbMonthlyRates } from './ecbRates'
@@ -118,12 +118,10 @@ export class VatRepository {
    * average may not include the month's last reference rates yet. Returns how many were stored.
    */
   async fillRates(year: number, today: string, now: string, fetchImpl: typeof fetch = fetch): Promise<number> {
-    const currentPeriod = periodOf(today)
-    const previous = previousPeriod(currentPeriod)
     const [invoices, known] = await Promise.all([this.invoices(year), this.rates()])
     const missing = new Map<string, string[]>()
     for (const m of vatMonths(invoices, known)) {
-      if (m.period >= currentPeriod || (m.period === previous && Number(today.slice(8, 10)) < 5)) continue
+      if (rateNotDueYet(m.period, today)) continue
       for (const currency of m.missingRates) missing.set(currency, [...(missing.get(currency) ?? []), m.period])
     }
     let stored = 0

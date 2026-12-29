@@ -2,7 +2,7 @@
 import QRCode from 'qrcode'
 import { day, euro } from '#shared/lib/erp'
 import type { ElsterState } from '#shared/lib/elster'
-import { periodLabel, VAT_CASE_LABELS, VAT_CASES, VAT_PAYMENT_ACCOUNTS, epcQrText, vatTransferFields, vatTransferReference, type VatCase, type VatFields, type VatInvoice, type VatPayment, type VatPaymentAccount, type VatPaymentStatus, type VatSuggestion } from '#shared/lib/vat'
+import { periodLabel, rateExpectedOn, rateNotDueYet, VAT_CASE_LABELS, VAT_CASES, VAT_PAYMENT_ACCOUNTS, epcQrText, vatTransferFields, vatTransferReference, type VatCase, type VatFields, type VatInvoice, type VatPayment, type VatPaymentAccount, type VatPaymentStatus, type VatSuggestion } from '#shared/lib/vat'
 
 // The VAT return (Umsatzsteuer-Voranmeldung). As a small business the company only owes the
 // VAT on services from companies abroad (§ 13b UStG); this page shows for which months a return
@@ -47,7 +47,11 @@ const selectedYear = computed({
 // Months and the cards below start folded: only the title and the badges show; a click on the
 // header opens one. Keys: the month ("2026-08"), "rates" and "cases".
 const opened = ref<string[]>([])
-const missingRateCount = computed(() => data.value?.vat.rates.filter(r => r.rate === null).length ?? 0)
+// A rate of a month that is still running (or ended less than five days ago) cannot be out yet:
+// that is no task, only a note when it comes (rateExpectedOn). Sending stays blocked until it is there.
+const notDue = (period: string) => data.value !== undefined && data.value !== null && rateNotDueYet(period, data.value.today)
+const missingRateCount = computed(() => data.value?.vat.rates.filter(r => r.rate === null && !notDue(r.period)).length ?? 0)
+const pendingRateCount = computed(() => data.value?.vat.rates.filter(r => r.rate === null && notDue(r.period)).length ?? 0)
 const isOpen = (period: string) => opened.value.includes(period)
 function toggle(period: string) {
   opened.value = isOpen(period) ? opened.value.filter(p => p !== period) : [...opened.value, period]
@@ -251,8 +255,11 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
       <template v-if="isOpen(m.period)" #default>
       <div class="space-y-3">
         <UAlert
-          v-if="m.missingRates.length > 0" color="error" variant="subtle" icon="i-lucide-circle-alert"
-          :title="`Der amtliche Kurs für ${m.missingRates.join(', ')} fehlt noch; die Summen sind unvollständig. Er kommt nach Monatsende automatisch, sonst unten eintragen.`" />
+          v-if="m.missingRates.length > 0 && notDue(m.period)" color="neutral" variant="subtle" icon="i-lucide-clock"
+          :title="`Der amtliche Kurs für ${m.missingRates.join(', ')} kommt ab ${day(rateExpectedOn(m.period))} automatisch. Bis dahin sind die Summen vorläufig.`" />
+        <UAlert
+          v-else-if="m.missingRates.length > 0" color="error" variant="subtle" icon="i-lucide-circle-alert"
+          :title="`Der amtliche Kurs für ${m.missingRates.join(', ')} fehlt noch; die Summen sind unvollständig. Trag ihn unten unter „Amtliche Umrechnungskurse“ ein.`" />
         <table class="w-full text-sm">
           <tbody>
             <tr v-for="r in fieldRows(m.fields)" :key="r.kz" class="border-t border-default first:border-t-0">
@@ -290,7 +297,7 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
                 <template v-if="l.invoice.currency !== 'EUR' && l.invoice.originalNetCents !== null">
                   {{ (l.invoice.originalNetCents / 100).toLocaleString('de-DE', { minimumFractionDigits: 2 }) }} {{ l.invoice.currency }} →
                 </template>
-                {{ l.baseCents === null ? 'Kurs fehlt' : euro(l.baseCents) }}
+                {{ l.baseCents === null ? (notDue(m.period) ? 'Kurs folgt' : 'Kurs fehlt') : euro(l.baseCents) }}
                 · Kz {{ l.vatCase === 'eu' ? '46' : '84' }}
               </span>
             </li>
@@ -412,6 +419,7 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
       <template #header>
         <FoldHeader title="Amtliche Umrechnungskurse" :open="isOpen('rates')" @toggle="toggle('rates')">
           <UBadge v-if="missingRateCount > 0" color="error" variant="subtle" :label="`${missingRateCount} fehlt`" />
+          <UBadge v-if="pendingRateCount > 0" color="neutral" variant="subtle" :label="`${pendingRateCount} folgt`" />
         </FoldHeader>
       </template>
       <template v-if="isOpen('rates')" #default>
@@ -423,7 +431,7 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
       <ul class="divide-y divide-default text-sm">
         <li v-for="r in data.vat.rates" :key="rateKeyOf(r)" class="flex flex-wrap items-center justify-between gap-2 py-2">
           <span>{{ periodLabel(r.period) }} · 1 € = … {{ r.currency }}
-            <span class="text-xs text-muted">({{ r.source === 'ecb' ? 'EZB-Monatsdurchschnitt' : r.source === 'manual' ? 'von Hand' : 'fehlt' }})</span>
+            <span class="text-xs text-muted">({{ r.source === 'ecb' ? 'EZB-Monatsdurchschnitt' : r.source === 'manual' ? 'von Hand' : notDue(r.period) ? `kommt ab ${day(rateExpectedOn(r.period))}` : 'fehlt' }})</span>
           </span>
           <span class="flex gap-2">
             <UInput
