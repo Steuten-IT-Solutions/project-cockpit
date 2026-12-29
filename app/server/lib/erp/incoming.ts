@@ -9,7 +9,7 @@ import { InvoiceError } from './invoices'
 import { exec, num, one, rows, type Sql, transaction } from './sql'
 
 // Incoming invoices (module 3). The received file is stored once and never changed. For
-// an e-invoice (ZUGFeRD PDF or CII XML) the fields are read from its XML, which is what
+// an e-invoice (ZUGFeRD PDF, CII or UBL XML) the fields are read from its XML, which is what
 // counts legally; for anything else (a plain PDF, a photo) they are typed in by hand.
 // Two checks protect against paying twice or paying a fraudster: the same file or the
 // same supplier invoice number cannot be entered twice, and an IBAN that differs from
@@ -132,7 +132,7 @@ export class IncomingRepository {
       }
       catch (e) {
         if (!(e instanceof EngineInputError)) throw e
-        if (type === 'application/xml') throw new InvoiceError('Die XML-Datei ist keine lesbare E-Rechnung im CII-Format (UBL wird nicht unterstützt).')
+        if (type === 'application/xml') throw new InvoiceError('Die XML-Datei ist keine lesbare E-Rechnung (XRechnung oder ZUGFeRD, Format CII oder UBL).')
       }
     }
     const warnings: string[] = []

@@ -29,7 +29,7 @@ export const dropFileTool: InboxTool = {
   name: 'drop_file',
   title: 'Datei in die Ablage legen',
   description: 'Legt eine Datei in die Ablage des ERP, wie auf der Seite „Ablage“: Das ERP erkennt sie am Inhalt und verarbeitet sie. '
-    + 'E-Rechnung (ZUGFeRD/XRechnung CII) → sofort als Eingangsrechnung erfasst; andere Rechnung/Beleg (PDF, Foto) → wartet unter Eingangsrechnungen auf das Erfassen; '
+    + 'E-Rechnung (ZUGFeRD oder XRechnung, CII und UBL) → sofort als Eingangsrechnung erfasst; andere Rechnung/Beleg (PDF, Foto) → wartet unter Eingangsrechnungen auf das Erfassen; '
     + 'Kontoauszug des Geschäftskontos (CAMT, Revolut CSV/Excel) → eingelesen (Rolle Super); Überweisungsbestätigung ans Finanzamt („… Umsatzsteuer MM/JJJJ“) → als Zahlung vermerkt (Rolle Super). '
     + 'Antwortet mit next = vat-account, wenn das Konto unklar ist: dann den Benutzer fragen und mit paidFrom erneut aufrufen. Auszüge eines Privatkontos werden nicht gespeichert, die Zuordnung geht nur im Cockpit. '
     + 'Vorher dem Benutzer sagen, welche Datei du ablegst.',

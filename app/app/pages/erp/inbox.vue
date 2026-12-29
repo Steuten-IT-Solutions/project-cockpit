@@ -206,7 +206,7 @@ const hasDone = computed(() => items.value.some(i => i.state === 'done'))
         </h2>
       </template>
       <ul class="space-y-2 text-sm text-muted">
-        <li><strong class="text-highlighted">E-Rechnungen</strong> (ZUGFeRD-PDF, XRechnung im CII-Format) werden sofort als Eingangsrechnung erfasst.</li>
+        <li><strong class="text-highlighted">E-Rechnungen</strong> (ZUGFeRD-PDF, XRechnung als XML) werden sofort als Eingangsrechnung erfasst.</li>
         <li><strong class="text-highlighted">Andere Rechnungen und Belege</strong> (PDF, Foto) warten unter Eingangsrechnungen; beim Erfassen schlägt das ERP die Angaben aus dem Text vor.</li>
         <li><strong class="text-highlighted">Kontoauszüge</strong> (CAMT als XML oder ZIP, Revolut als CSV oder Excel): Das Geschäftskonto wird sofort eingelesen, beim Privatkonto ordnest du die Abbuchungen zu.</li>
         <li><strong class="text-highlighted">Überweisungen ans Finanzamt</strong> mit dem Verwendungszweck „… Umsatzsteuer MM/JJJJ“ werden als Zahlung der Umsatzsteuer vermerkt.</li>
