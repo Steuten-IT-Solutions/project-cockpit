@@ -43,14 +43,28 @@ export interface VatSuggestion { vatCase: VatCase, sure: boolean, reason: string
  * the tax even when the seller wrongly charged it (UStAE 13b.14 Abs. 1), e.g. because the seller
  * does not know the buyer's VAT id. The proposal stays "none", so no return changes by itself.
  */
-export function suggestVatCase(invoice: { taxCents: number, category: string }, supplierCountry: string | null): VatSuggestion {
+export function suggestVatCase(invoice: { taxCents: number, category: string, rememberedCase?: VatCase | null, rememberedMixed?: boolean }, supplierCountry: string | null): VatSuggestion {
+  // A choice made by hand for this supplier (or for the invoice a credit note belongs to) beats the
+  // guess from country and VAT: the owner decided it once, e.g. "Google: § 13b Abs. 1" although
+  // Google charges VAT. It stays a proposal; choosing another case on the invoice overrides it.
+  if (invoice.rememberedCase) {
+    return invoice.rememberedMixed === true
+      ? { vatCase: invoice.rememberedCase, sure: false, reason: `Für diesen Lieferanten hast du schon verschiedene Fälle gewählt, zuletzt: ${VAT_CASE_LABELS[invoice.rememberedCase]}. Prüf, von welcher Firma die Rechnung kommt.` }
+      : { vatCase: invoice.rememberedCase, sure: true, reason: `Übernommen aus deiner früheren Wahl (Lieferant oder zugehörige Rechnung): ${VAT_CASE_LABELS[invoice.rememberedCase]}.` }
+  }
+  const noCountry = supplierCountry === null || supplierCountry === ''
   if (invoice.taxCents !== 0) {
-    const foreignService = supplierCountry !== null && supplierCountry !== '' && supplierCountry !== 'DE' && !GOODS_CATEGORIES.includes(invoice.category)
+    // Without a country the ERP cannot tell a German supplier from a foreign one. Hiding such an
+    // invoice as "VAT on the invoice, all fine" let foreign services go unnoticed, so ask instead.
+    if (noCountry) {
+      return { vatCase: 'none', sure: false, reason: 'Beim Lieferanten ist kein Land eingetragen. Trag es dort nach: Bei einer Firma im Ausland kann § 13b trotz Umsatzsteuer auf der Rechnung gelten.' }
+    }
+    const foreignService = supplierCountry !== 'DE' && !GOODS_CATEGORIES.includes(invoice.category)
     return foreignService
       ? { vatCase: 'none', sure: false, reason: 'Lieferant im Ausland, aber Umsatzsteuer auf der Rechnung. Bei einer Dienstleistung kann § 13b trotzdem gelten.' }
       : { vatCase: 'none', sure: true, reason: 'Auf der Rechnung steht Umsatzsteuer.' }
   }
-  if (supplierCountry === null || supplierCountry === '') return { vatCase: 'none', sure: false, reason: 'Beim Lieferanten ist kein Land eingetragen.' }
+  if (noCountry) return { vatCase: 'none', sure: false, reason: 'Beim Lieferanten ist kein Land eingetragen. Trag es dort nach, dann schlägt das ERP den Fall vor.' }
   if (supplierCountry === 'DE') return { vatCase: 'none', sure: true, reason: 'Lieferant in Deutschland.' }
   if (GOODS_CATEGORIES.includes(invoice.category)) {
     return { vatCase: 'none', sure: false, reason: 'Ware aus dem Ausland: dafür gilt die Einfuhrumsatzsteuer, nicht § 13b. Bei einer Dienstleistung bitte ändern.' }
@@ -74,6 +88,13 @@ export interface VatInvoice {
   supplierCountry: string | null
   /** Set by hand; null means the suggestion counts. */
   vatCase: VatCase | null
+  /**
+   * The case chosen by hand before: for a credit note the one of its invoice, otherwise the one of
+   * the supplier's latest invoice with a chosen case. The ERP proposes it again (see suggestVatCase).
+   */
+  rememberedCase?: VatCase | null
+  /** The supplier's invoices have different cases chosen, so the remembered one is only a guess. */
+  rememberedMixed?: boolean
 }
 
 /** The official monthly rate (units of the currency per euro) per "USD 2026-11". */

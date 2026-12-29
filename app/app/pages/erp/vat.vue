@@ -447,8 +447,8 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
       </template>
       <template v-if="isOpen('cases')" #default>
       <p class="mb-3 text-sm text-muted">
-        Das ERP schlägt den Fall nach dem Land des Lieferanten und der Umsatzsteuer auf der Rechnung vor. Ware aus dem Ausland zählt nicht (dafür gibt es die Einfuhrumsatzsteuer beim Zoll).
-        Hat eine ausländische Firma dir deutsche Umsatzsteuer berechnet, kann § 13b trotzdem gelten: Dann schuldest du die Steuer selbst, und die Firma sollte die Rechnung ohne Steuer neu ausstellen. Im Zweifel frag deine Steuerberatung.
+        Das ERP schlägt den Fall nach dem Land des Lieferanten und der Umsatzsteuer auf der Rechnung vor. Fehlt beim Lieferanten das Land, steht die Rechnung hier mit „prüfen“. Ware aus dem Ausland zählt nicht (dafür gibt es die Einfuhrumsatzsteuer beim Zoll).
+        Hat eine ausländische Firma dir deutsche Umsatzsteuer berechnet, kann § 13b trotzdem gelten: Dann schuldest du die Steuer selbst, und die Firma sollte die Rechnung ohne Steuer neu ausstellen. Im Zweifel frag dein Finanzamt.
       </p>
       <ul class="divide-y divide-default text-sm">
         <li v-for="f in data.vat.foreign" :key="f.invoice.id" class="grid gap-2 py-2 sm:grid-cols-2 sm:items-center">

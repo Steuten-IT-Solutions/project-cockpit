@@ -27,8 +27,18 @@ describe('suggestVatCase', () => {
   it('leaves goods from abroad out (import VAT), but asks to check', () => {
     expect(suggestVatCase({ taxCents: 0, category: 'hardware' }, 'CN')).toMatchObject({ vatCase: 'none', sure: false })
   })
+  it('proposes the case chosen before for the supplier, even with VAT on the invoice', () => {
+    expect(suggestVatCase({ taxCents: 1710, category: 'software', rememberedCase: 'eu' }, 'IE')).toMatchObject({ vatCase: 'eu', sure: true })
+    expect(suggestVatCase({ taxCents: 0, category: 'hosting', rememberedCase: 'none' }, 'US')).toMatchObject({ vatCase: 'none', sure: true })
+    expect(suggestVatCase({ taxCents: 1710, category: 'software', rememberedCase: null }, 'IE')).toMatchObject({ vatCase: 'none', sure: false })
+    // Different cases chosen for one supplier before (Anthropic from the US and from Ireland): only a guess.
+    expect(suggestVatCase({ taxCents: 1710, category: 'software', rememberedCase: 'eu', rememberedMixed: true }, 'US')).toMatchObject({ vatCase: 'eu', sure: false })
+  })
   it('asks to check when the supplier has no country', () => {
     expect(suggestVatCase({ taxCents: 0, category: 'hosting' }, null)).toMatchObject({ vatCase: 'none', sure: false })
+    // Also with VAT on the invoice: the supplier may be abroad (Google Commerce Limited had no country).
+    expect(suggestVatCase({ taxCents: 1710, category: 'software' }, null)).toMatchObject({ vatCase: 'none', sure: false })
+    expect(suggestVatCase({ taxCents: 1710, category: 'software' }, '')).toMatchObject({ vatCase: 'none', sure: false })
   })
 })
 
