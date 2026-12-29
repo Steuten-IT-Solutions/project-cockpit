@@ -127,6 +127,15 @@ function amountsAfter(lines: string[], labels: RegExp[], skip: RegExp | null = n
 }
 
 const NUMBER_LABELS = [/(?:rechnungs-?\s?(?:nummer|nr\.?)|(?:rechnung|gutschrift)\s+(?:nr\.?|nummer)|(?:beleg|gutschrifts)-?\s?(?:nummer|nr\.?)|(?:invoice|credit\s+note)\s+(?:no\.?|number|#))\s*[:#.]?\s*/i]
+// The number of a credit note itself. Its document often names the corrected invoice first, so
+// on a credit note these labels are tried before the ones above.
+const CREDIT_NUMBER_LABELS = [/(?:gutschrifts?-?\s?(?:nummer|nr\.?)|gutschrift\s+(?:nr\.?|nummer)|credit\s+note\s+(?:no\.?|number|#))\s*[:#.]?\s*/i]
+// Stripe numbers a credit note after its invoice, e.g. "ABCD1234-0009-CN-01", and prints that on
+// its refund receipts without any label.
+const STRIPE_CREDIT = /\b[A-Z0-9][A-Z0-9-]*-CN-\d+\b/gi
+// A Stripe refund receipt repeats the sums of the invoice; what was credited follows in its own block.
+const CREDITED_FROM = /credited\s+subtotal|zwischensumme\s+der\s+gutschrift/i
+const CREDITED_TO = /adjusted\s+invoice\s+total|angepasste\s+gesamtsumme/i
 const DATE_LABELS = [/(?:rechnungsdatum|belegdatum|ausstellungsdatum|invoice\s+date|date\s+of\s+issue|issue\s+date|date\s+issued|issued\s+on)\s*[:.]?\s*/i,
   /(?<![a-zäöü])(?:datum|date)(?!\s+(?:due|of\s+(?:service|supply|delivery)|paid))\s*[:.]?\s*/i]
 const DUE_LABELS = [/(?:fällig(?:\s+am|keit(?:sdatum)?)?|zahlbar\s+(?:bis|am)(?:\s+zum)?|zahlungsziel|due\s+date|date\s+due|payment\s+due|due\s+(?:on|by))\s*[:.]?\s*/i,
@@ -140,17 +149,32 @@ const NET_TOTAL = /(?:gesamt|summe|betrag|total)\S*\s.*(?:\bohne|\bexkl\.?|\bexc
 const TAX = /umsatzsteuer|mehrwertsteuer|mwst|\bust\b(?!-?id)|\bvat\b(?!\s*(?:id|no|reg))|\(\d{1,2}(?:[.,]\d+)?\s*%\s+(?:auf|von|on)\s/i
 const GROSS_LABELS = [/gesamtbetrag|rechnungsbetrag|endbetrag|zahlbetrag|zu\s+zahlen|gesamtsumme|total\s+amount|amount\s+due/i, /brutto|gesamt|summe|total/i]
 
+/** The lines with the credited sums of a refund receipt; all lines if it has no such block. */
+function creditedLines(lines: string[]): string[] {
+  const from = lines.findIndex(l => CREDITED_FROM.test(l))
+  if (from < 0) return lines
+  const length = lines.slice(from).findIndex(l => CREDITED_TO.test(l))
+  return lines.slice(from, length < 0 ? undefined : from + length)
+}
+
 /** The fields that the text of an invoice yields; see the rules above. */
 export function extractFields(text: string, suppliers: KnownSupplier[], own: Own): ExtractedFields {
   const lines = text.split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l !== '')
   const flat = lines.join('\n')
   const compact = flat.replace(/\s+/g, '').toUpperCase()
 
-  const number = after(lines, NUMBER_LABELS, (rest) => {
+  const kind = /\b(?:gutschrift|rückerstattung|erstattung|credit\s+note|refund)\b/i.test(flat) ? 'credit' : 'invoice'
+
+  const labelled = (labels: RegExp[]) => after(lines, labels, (rest) => {
     const m = /^([A-Z0-9][A-Z0-9\-/._]{0,39})/i.exec(rest.trim())
     // A bare date or a word like "vom" is no number; a number has at least one digit.
     return m !== null && /\d/.test(m[1]!) && dateIso(m[1]!) === null ? m[1]!.replace(/[.,]$/, '') : null
   })
+  const stripeCredits = kind === 'credit' ? [...new Set((flat.match(STRIPE_CREDIT) ?? []).map(n => n.toUpperCase()))] : []
+  // Several credit notes in one document: which one it is stays open, so the field stays empty.
+  const number = stripeCredits.length > 0
+    ? (stripeCredits.length === 1 ? stripeCredits[0]! : null)
+    : labelled(kind === 'credit' ? [...CREDIT_NUMBER_LABELS, ...NUMBER_LABELS] : NUMBER_LABELS)
   const issueDate = after(lines, DATE_LABELS, dateIso) ?? lines.map(dateIso).find(d => d !== null) ?? null
   let dueDate = after(lines, DUE_LABELS, dateIso)
   if (dueDate === null && issueDate !== null) {
@@ -159,10 +183,11 @@ export function extractFields(text: string, suppliers: KnownSupplier[], own: Own
   }
 
   // Gross: the first strong label; else "Summe"/"Gesamt" lines that are not net or tax lines.
-  let gross = amountsAfter(lines, GROSS_LABELS, new RegExp(`${NET.source}|${NET_TOTAL.source}|${TAX.source}`, 'i'))[0] ?? null
-  let net = amountsAfter(lines, [NET_TOTAL])[0] ?? amountsAfter(lines, [NET], TAX)[0] ?? null
+  const sums = kind === 'credit' ? creditedLines(lines) : lines
+  let gross = amountsAfter(sums, GROSS_LABELS, new RegExp(`${NET.source}|${NET_TOTAL.source}|${TAX.source}`, 'i'))[0] ?? null
+  let net = amountsAfter(sums, [NET_TOTAL])[0] ?? amountsAfter(sums, [NET], TAX)[0] ?? null
   // Several rates give several tax lines; a "Summe" line repeats their total.
-  const taxLines = amountsAfter(lines, [TAX], NET_TOTAL)
+  const taxLines = amountsAfter(sums, [TAX], NET_TOTAL)
   let tax = taxLines[0] ?? null
   const noVat = /§\s?19\s?UStG|kleinunternehmer|steuerfrei|reverse\s+charge|steuerschuldnerschaft\s+des\s+leistungsempfängers/i.test(flat)
   if (gross !== null && net !== null && taxLines.length > 1) {
@@ -198,6 +223,5 @@ export function extractFields(text: string, suppliers: KnownSupplier[], own: Own
     ?? suppliers.find(s => s.iban !== null && s.iban !== '' && compact.includes(s.iban.replaceAll(' ', '').toUpperCase()))
     ?? suppliers.find(s => name(s.name).length >= 4 && lower.includes(name(s.name)))
 
-  return { number, issueDate, dueDate, netCents: net, taxCents: tax, grossCents: gross, iban, vatId, supplierId: supplier?.id ?? null, currency: currencyOf(flat),
-    kind: /\b(?:gutschrift|rückerstattung|erstattung|credit\s+note|refund)\b/i.test(flat) ? 'credit' : 'invoice' }
+  return { number, issueDate, dueDate, netCents: net, taxCents: tax, grossCents: gross, iban, vatId, supplierId: supplier?.id ?? null, currency: currencyOf(flat), kind }
 }
