@@ -10,6 +10,7 @@ interface VatAnswer {
   vat: {
     months: { period: string, missingRates: string[], fields: Record<string, number>, filed: unknown[], changedSinceFiling: boolean }[]
     review: { invoice: { id: number } }[]
+    foreign: { invoice: { id: number }, suggestion: { vatCase: string, sure: boolean } }[]
     rates: { currency: string, period: string, rate: number | null, source: string | null }[]
   }
 }
@@ -133,5 +134,25 @@ describe('VAT return', () => {
     // Only the invoice without VAT counts: 20,00 USD at the official rate.
     expect(year.months.map(m => [m.period, m.fields.kz84, m.fields.kz85])).toEqual([['2024-12', 20, 380]])
     expect(year.review.map(r => r.invoice.id)).toContain(charged)
+  })
+
+  it('proposes the case chosen before for the supplier and for a credit note\'s invoice', async () => {
+    const google = (await sql(`INSERT INTO suppliers (name, country, created_at) VALUES ('Google Commerce Limited', NULL, NOW())`) as { insertId: number }).insertId
+    const august = await invoice(google, '2023-08-30', 9000, 1710, { category: 'software' })
+    const september = await invoice(google, '2023-09-30', 9000, 1710, { category: 'software' })
+    // Without a country and with VAT on the invoice, the ERP asks instead of hiding it.
+    expect((await vat(2023)).vat.review.map(r => r.invoice.id)).toEqual([august, september])
+    expect((await send('PUT', `/api/erp/vat/invoices/${august}`, { vatCase: 'eu' })).status).toBe(200)
+    // September follows August's choice, without asking again.
+    let year = (await vat(2023)).vat
+    expect(year.months.map(m => [m.period, m.fields.kz46, m.fields.kz47])).toEqual([['2023-08', 90, 1710], ['2023-09', 90, 1710]])
+    expect(year.review).toEqual([])
+    // A credit note follows its own invoice (August, Abs. 1), not the supplier's latest choice (September, none).
+    await send('PUT', `/api/erp/vat/invoices/${september}`, { vatCase: 'none' })
+    const credit = await invoice(google, '2023-10-05', 0, 1710, { kind: 'credit', category: 'software' })
+    await sql('UPDATE incoming_invoices SET related_incoming_id = ? WHERE id = ?', [august, credit])
+    year = (await vat(2023)).vat
+    expect(year.foreign.find(f => f.invoice.id === credit)?.suggestion).toMatchObject({ vatCase: 'eu', sure: true })
+    expect(year.months.map(m => m.period)).toEqual(['2023-08', '2023-10'])
   })
 })

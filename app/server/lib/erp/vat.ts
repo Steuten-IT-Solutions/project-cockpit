@@ -53,6 +53,15 @@ function vatShown(r: Record<string, unknown>): number {
   return euroPending(amounts) ? amounts.originalTaxCents : num(r.taxCents)
 }
 
+const asCase = (v: unknown): VatCase | null => VAT_CASES.includes(v as VatCase) ? v as VatCase : null
+
+/** The case chosen before: a credit note's own invoice wins over the supplier's latest choice. */
+function remembered(r: Record<string, unknown>): { rememberedCase: VatCase | null, rememberedMixed: boolean } {
+  const related = asCase(r.relatedCase)
+  if (related !== null) return { rememberedCase: related, rememberedMixed: false }
+  return { rememberedCase: asCase(r.supplierCase), rememberedMixed: Boolean(Number(r.rememberedMixed)) }
+}
+
 export class VatRepository {
   constructor(private readonly pool: Pool) {}
 
@@ -61,7 +70,17 @@ export class VatRepository {
     const list = await rows<Record<string, unknown>>(this.pool, `SELECT i.id, s.name AS supplierName, i.number, i.kind, i.issue_date AS issueDate,
       i.net_cents AS netCents, i.tax_cents AS taxCents, i.currency, i.original_net_cents AS originalNetCents,
       i.original_tax_cents AS originalTaxCents, i.gross_cents AS grossCents, i.category,
-      s.country AS supplierCountry, i.vat_case AS vatCase
+      s.country AS supplierCountry, i.vat_case AS vatCase,
+      -- The case chosen by hand before, proposed again: a credit note takes the one of its invoice,
+      -- otherwise the supplier's latest invoice with a chosen case counts (any year).
+      (SELECT r.vat_case FROM incoming_invoices r WHERE r.id = i.related_incoming_id) AS relatedCase,
+      (SELECT p.vat_case FROM incoming_invoices p
+        WHERE p.supplier_id = i.supplier_id AND p.id <> i.id AND p.kind = 'invoice' AND p.status <> 'discarded' AND p.vat_case IS NOT NULL
+        ORDER BY p.issue_date DESC, p.id DESC LIMIT 1) AS supplierCase,
+      -- Several different cases chosen for one supplier (Anthropic bills from the US and from Ireland
+      -- under one supplier): then the proposal is only a guess and asks to be checked.
+      (SELECT COUNT(DISTINCT p.vat_case) FROM incoming_invoices p
+        WHERE p.supplier_id = i.supplier_id AND p.id <> i.id AND p.kind = 'invoice' AND p.status <> 'discarded' AND p.vat_case IS NOT NULL) > 1 AS rememberedMixed
       FROM incoming_invoices i JOIN suppliers s ON s.id = i.supplier_id
       WHERE i.status <> 'discarded' AND i.issue_date BETWEEN ? AND ? ORDER BY i.issue_date, i.id`, [`${year}-01-01`, `${year}-12-31`])
     return list.map(r => ({
@@ -70,6 +89,7 @@ export class VatRepository {
       originalNetCents: r.originalNetCents === null ? null : num(r.originalNetCents), category: String(r.category),
       supplierCountry: r.supplierCountry === null ? null : String(r.supplierCountry),
       vatCase: VAT_CASES.includes(r.vatCase as VatCase) ? r.vatCase as VatCase : null,
+      ...remembered(r),
     }))
   }
 
