@@ -16,7 +16,7 @@ import { exec, one, rows } from './sql'
 
 // Incoming invoices by e-mail. The background jobs fetch the mailbox for incoming invoices
 // (e.g. eingangsrechnung@) every 15 minutes. Each usable attachment is kept in
-// incoming_mail_files: an e-invoice (ZUGFeRD PDF, CII XML) becomes an incoming invoice at
+// incoming_mail_files: an e-invoice (ZUGFeRD PDF, CII or UBL XML) becomes an incoming invoice at
 // once, any other PDF or photo waits there until it is entered by hand on the page
 // "Eingangsrechnungen" or ignored. Forwarded mails work too, also when forwarded "as
 // attachment". The message itself is never deleted: it moves to the folder

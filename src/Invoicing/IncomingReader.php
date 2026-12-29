@@ -12,28 +12,32 @@ use Throwable;
 
 /**
  * Reads the structured part of an incoming e-invoice: CII XML (XRechnung in CII syntax,
- * ZUGFeRD, Factur-X) or a ZUGFeRD/Factur-X PDF with the XML embedded. For a hybrid
- * invoice the XML is what counts (BMF 15.10.2024, Rz. 31), so these values are shown,
- * not what the PDF prints. XRechnung in UBL syntax is not supported (see the plan).
+ * ZUGFeRD, Factur-X), UBL XML (XRechnung in UBL syntax, Peppol; see UblReader) or a
+ * ZUGFeRD/Factur-X PDF with the XML embedded. For a hybrid invoice the XML is what counts
+ * (BMF 15.10.2024, Rz. 31), so these values are shown, not what the PDF prints.
+ *
+ * @phpstan-type Fields array{
+ *   format: string, number: string, typeCode: string, issueDate: ?string, dueDate: ?string, deliveryDate: ?string,
+ *   currency: string, supplier: array{name: string, vatId: ?string, taxNumber: ?string, street: ?string, postcode: ?string, city: ?string, country: ?string, email: ?string},
+ *   iban: ?string, netCents: int, taxCents: int, grossCents: int, dueCents: int,
+ *   lines: list<array{name: string, quantity: float, unit: string, netCents: int, vatRate: float}>,
+ *   taxes: list<array{category: string, rate: float, basisCents: int, taxCents: int}>
+ * }
  */
 final class IncomingReader
 {
-    /**
-     * @return array{
-     *   format: string, number: string, typeCode: string, issueDate: ?string, dueDate: ?string, deliveryDate: ?string,
-     *   currency: string, supplier: array{name: string, vatId: ?string, taxNumber: ?string, street: ?string, postcode: ?string, city: ?string, country: ?string, email: ?string},
-     *   iban: ?string, netCents: int, taxCents: int, grossCents: int, dueCents: int,
-     *   lines: list<array{name: string, quantity: float, unit: string, netCents: int, vatRate: float}>,
-     *   taxes: list<array{category: string, rate: float, basisCents: int, taxCents: int}>
-     * }
-     */
+    /** @return Fields */
     public static function read(string $bytes): array
     {
         $isPdf = str_starts_with($bytes, '%PDF');
+        $ubl = $isPdf ? null : UblReader::read($bytes);
+        if ($ubl !== null) {
+            return $ubl;
+        }
         try {
             $reader = $isPdf ? ZugferdDocumentPdfReader::readAndGuessFromContent($bytes) : ZugferdDocumentReader::readAndGuessFromContent($bytes);
         } catch (Throwable $e) {
-            throw new InvalidArgumentException($isPdf ? 'The PDF contains no readable e-invoice XML.' : 'The file is no CII e-invoice (UBL is not supported).', 0, $e);
+            throw new InvalidArgumentException($isPdf ? 'The PDF contains no readable e-invoice XML.' : 'The file is no e-invoice (CII or UBL).', 0, $e);
         }
 
         $reader->getDocumentInformation($number, $typeCode, $issueDate, $currency, $taxCurrency, $name, $language, $period);

@@ -19,7 +19,7 @@ import { isXlsx, xlsxAsCsv } from './xlsx'
 // name alone) and handed to the part of the ERP it belongs to, the same way its own page would:
 // - a bank statement (CAMT XML or ZIP, Revolut CSV or Excel) → Kontoauszüge;
 // - a transfer confirmation to the tax office ("… Umsatzsteuer 08/2026") → Umsatzsteuer;
-// - an e-invoice (ZUGFeRD PDF, XRechnung CII) → entered as incoming invoice at once;
+// - an e-invoice (ZUGFeRD PDF, XRechnung CII or UBL) → entered as incoming invoice at once;
 // - any other PDF or photo → waits under Eingangsrechnungen, to be checked and entered.
 // Anything else is refused with a German reason and nothing is stored. The page (pages/erp/inbox.vue),
 // the phone's "Teilen" menu (public/sw.js) and the MCP tool drop_file all end up here.
@@ -127,7 +127,7 @@ export async function dropFile(erp: DropServices, roles: Role[], userId: number 
       await erp.engine.read(data)
     }
     catch (e) {
-      if (e instanceof EngineInputError) throw new DropError('Die XML-Datei ist weder eine E-Rechnung im CII-Format (UBL wird noch nicht unterstützt) noch ein Kontoauszug (CAMT).')
+      if (e instanceof EngineInputError) throw new DropError('Die XML-Datei ist weder eine E-Rechnung (Format CII oder UBL) noch ein Kontoauszug (CAMT).')
       throw e
     }
   }

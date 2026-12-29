@@ -61,6 +61,17 @@ describe('Ablage', () => {
     expect(((await page.json()) as { mailFiles: { id: number }[] }).mailFiles.map(m => m.id)).toContain(file!.id)
   })
 
+  it('enters an XRechnung in UBL syntax at once', async () => {
+    const result = await drop(readFileSync(join(import.meta.dirname, '../../../tests/fixtures/ubl-invoice.xml')), 'xrechnung.xml')
+    expect(result.status).toBe(200)
+    expect(result.json).toMatchObject({ area: 'incoming', done: true })
+    const [invoice] = await sql(`SELECT i.id, i.number, i.format, i.gross_cents AS gross, s.name FROM incoming_invoices i JOIN suppliers s ON s.id = i.supplier_id
+      WHERE i.file_name = 'xrechnung.xml'`) as { id: number }[]
+    expect(invoice).toMatchObject({ number: 'UBL-2026-17', format: 'ubl-xml', gross: 2380, name: 'Muster Cloud GmbH' })
+    const detail = await (await client.request(`/api/erp/incoming/${invoice!.id}`)).json() as { parsed: { lines: { name: string }[] } }
+    expect(detail.parsed.lines[0]!.name).toBe('Cloud-Lizenz')
+  })
+
   it('refuses files it does not know, and XML that is no e-invoice', async () => {
     const unknown = await drop('Einkaufsliste', 'notiz.txt')
     expect(unknown.status).toBe(422)

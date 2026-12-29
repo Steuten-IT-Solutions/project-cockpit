@@ -56,7 +56,7 @@ export interface RenderDocument {
 
 /** The fields of an incoming e-invoice, see src/Invoicing/IncomingReader.php. */
 export interface IncomingFields {
-  format: 'zugferd-pdf' | 'cii-xml'
+  format: 'zugferd-pdf' | 'cii-xml' | 'ubl-xml'
   number: string
   typeCode: string
   issueDate: string | null
@@ -90,7 +90,7 @@ export class InvoiceEngine {
     return { pdf: Buffer.from(out.pdf, 'base64'), xml: out.xml }
   }
 
-  /** The structured data of an incoming ZUGFeRD PDF or CII XML; EngineInputError if there is none. */
+  /** The structured data of an incoming ZUGFeRD PDF, CII or UBL XML; EngineInputError if there is none. */
   async read(bytes: Buffer): Promise<IncomingFields> {
     return await this.run('read', bytes) as IncomingFields
   }
