@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'mysql2/promise'
-import type { BankFile, BankTransaction } from '#shared/types/erp'
-import { type Candidate, type MatchInvoice, noInvoiceReason, type OwnAccounts, showForPrivate, suggest, type SupplierHints } from './bankMatch'
+import { openAmount } from '#shared/lib/erp'
+import { skontoCents } from '#shared/lib/paymentTerms'
+import type { BankCandidate, BankFile, BankIncomeCandidate, BankTransaction } from '#shared/types/erp'
+import { type Candidate, deductedSkonto, handPayment, type MatchInvoice, type MatchOutgoing, noInvoiceReason, type OwnAccounts, showForPrivate, suggest, suggestIncome, type SupplierHints } from './bankMatch'
 import { type CamtBooking, CamtError, readCamt, type CamtStatement } from './camt'
 import { settleEuro } from './incoming'
-import { InvoiceError } from './invoices'
+import { InvoiceError, InvoiceRepository } from './invoices'
 import { exec, num, one, rows, type Sql, transaction } from './sql'
 import { isRevolutCsv, readRevolutCsv } from './revolutCsv'
 import { isZip, unzip, ZipError } from './unzip'
@@ -19,10 +21,13 @@ import { isXlsx, xlsxAsCsv } from './xlsx'
 //   two steps. First the bookings that may have paid an incoming invoice are shown; then only
 //   the ones the user assigned are stored. The file and all private bookings are dropped.
 // Assigning a booking marks the invoice as paid on the booking day with the amount debited.
+// Money coming in on the business account is assigned to the outgoing invoice a customer paid
+// (it becomes a payment of that invoice) or to a supplier's credit note.
 
 const COLUMNS = `id, bank_file_id AS fileId, account_kind AS accountKind, account_iban AS accountIban, booking_date AS bookingDate, value_date AS valueDate, amount_cents AS amountCents,
   currency, counterparty_name AS counterpartyName, counterparty_iban AS counterpartyIban, creditor_id AS creditorId, mandate_id AS mandateId,
-  booking_text AS bookingText, purpose, status, incoming_invoice_id AS incomingInvoiceId, ignored_reason AS ignoredReason`
+  booking_text AS bookingText, purpose, status, incoming_invoice_id AS incomingInvoiceId,
+  (SELECT p.invoice_id FROM invoice_payments p WHERE p.id = bank_transactions.invoice_payment_id) AS invoiceId, ignored_reason AS ignoredReason`
 
 export interface ImportResult {
   fileId: number
@@ -33,6 +38,14 @@ export interface ImportResult {
   /** Of the added ones, transfers between own accounts and tax payments, set aside at once. */
   transfers: number
   accounts: string[]
+}
+
+/** A booking with what it may belong to (see withSuggestions). */
+export type BankRow = BankTransaction & {
+  suggestion: BankCandidate | null
+  candidates: BankCandidate[]
+  incomeSuggestion: BankIncomeCandidate | null
+  incomeCandidates: BankIncomeCandidate[]
 }
 
 /** The XML files of an upload: the file itself, or the XML files inside a ZIP. */
@@ -102,12 +115,44 @@ async function assign(db: Sql, id: number, invoiceId: number, now: string): Prom
     'SELECT status, kind, gross_cents AS grossCents FROM incoming_invoices WHERE id = ? FOR UPDATE', [invoiceId])
   if (invoice === null || invoice.status === 'discarded') throw new InvoiceError('Die Eingangsrechnung gibt es nicht oder sie ist verworfen.')
   if (amount < 0 && invoice.kind !== 'invoice') throw new InvoiceError('Eine Abbuchung gehört zu einer Rechnung, nicht zu einer Gutschrift.')
-  if (amount > 0 && invoice.kind !== 'credit') throw new InvoiceError('Ein Geldeingang gehört zu einer Gutschrift oder Erstattung, nicht zu einer Rechnung.')
+  if (amount > 0 && invoice.kind !== 'credit') throw new InvoiceError('Ein Geldeingang gehört zu einer eigenen Rechnung oder zur Gutschrift eines Lieferanten, nicht zu einer Eingangsrechnung.')
   const taken = await one(db, `SELECT id FROM bank_transactions WHERE incoming_invoice_id = ? AND status = 'matched' LIMIT 1`, [invoiceId])
   if (taken !== null) throw new InvoiceError('Diese Eingangsrechnung ist schon einer anderen Buchung zugeordnet.')
   await exec(db, `UPDATE bank_transactions SET status = 'matched', incoming_invoice_id = ?, ignored_reason = NULL, updated_at = ? WHERE id = ?`, [invoiceId, now, id])
   await exec(db, `UPDATE incoming_invoices SET status = 'paid', paid_on = ?, paid_cents = ?, paid_from = ?, updated_at = ? WHERE id = ?`,
     [t.bookingDate, paid === num(invoice.grossCents) ? null : paid, t.accountKind, now, invoiceId])
+}
+
+/**
+ * The issued invoices money can be assigned to (all, or one that is then locked): neither cancelled
+ * nor settled, or settled with a payment entered by hand that no booking is assigned to yet.
+ */
+async function outgoing(db: Sql, id: number | null = null): Promise<MatchOutgoing[]> {
+  const only = id === null ? '' : ' AND i.id = ?'
+  const params = id === null ? [] : [id]
+  const list = await rows<{ id: number, number: string, customerId: number, customerName: string, issueDate: string, grossCents: unknown, skontoBp: number | null, credited: unknown }>(db,
+    `SELECT i.id, i.number, i.customer_id AS customerId, c.name AS customerName, i.issue_date AS issueDate, i.gross_cents AS grossCents, i.skonto_bp AS skontoBp,
+      (SELECT COALESCE(SUM(s.gross_cents), 0) FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.type = '381' AND s.partial = 1 AND s.status = 'final') AS credited
+      FROM invoices i JOIN customers c ON c.id = i.customer_id
+      WHERE i.type = '380' AND i.status = 'final'${only}
+        AND NOT EXISTS (SELECT 1 FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.type = '381' AND s.partial = 0 AND s.status = 'final')
+      ORDER BY i.issue_date DESC, i.id DESC${id === null ? '' : ' FOR UPDATE'}`, params)
+  const payments = await rows<{ id: number, invoiceId: number, paidOn: string, amountCents: unknown, skontoCents: unknown, booked: unknown }>(db,
+    `SELECT i.id, i.invoice_id AS invoiceId, i.paid_on AS paidOn, i.amount_cents AS amountCents, i.skonto_cents AS skontoCents,
+      EXISTS (SELECT 1 FROM bank_transactions t WHERE t.invoice_payment_id = i.id) AS booked
+      FROM invoice_payments i${id === null ? '' : ' WHERE i.invoice_id = ?'}`, params)
+  return list.map((i) => {
+    const own = payments.filter(p => p.invoiceId === i.id)
+    const sum = (key: 'amountCents' | 'skontoCents') => own.reduce((s, p) => s + num(p[key]), 0)
+    const used = sum('skontoCents')
+    const grossCents = num(i.grossCents)
+    return {
+      id: i.id, number: i.number, customerId: i.customerId, customerName: i.customerName, issueDate: i.issueDate,
+      openCents: openAmount({ grossCents, paidCents: sum('amountCents'), skontoPaidCents: used, creditedCents: num(i.credited) }),
+      skontoCents: used > 0 ? 0 : skontoCents(grossCents, i.skontoBp),
+      handPayments: own.filter(p => num(p.booked) === 0).map(p => ({ id: p.id, paidOn: p.paidOn, amountCents: num(p.amountCents) })),
+    }
+  }).filter(i => i.openCents > 0 || i.handPayments.length > 0)
 }
 
 /** "DE12 3456 …" → "DE123456…", to compare IBANs however they were typed. */
@@ -243,6 +288,75 @@ export class BankRepository {
     return t === null ? null : { ...t, amountCents: num(t.amountCents) }
   }
 
+  /** The outgoing invoices a credit can be assigned to. */
+  matchableOutgoing(): Promise<MatchOutgoing[]> {
+    return outgoing(this.pool)
+  }
+
+  /** The accounts each customer paid from, known from earlier assignments. */
+  private async customerAccounts(): Promise<Map<number, string[]>> {
+    const found = await rows<{ customerId: number, iban: string }>(this.pool, `SELECT DISTINCT i.customer_id AS customerId, t.counterparty_iban AS iban FROM bank_transactions t
+      JOIN invoice_payments p ON p.id = t.invoice_payment_id JOIN invoices i ON i.id = p.invoice_id WHERE t.status = 'matched' AND t.counterparty_iban IS NOT NULL`)
+    const out = new Map<number, string[]>()
+    for (const r of found) out.set(r.customerId, [...(out.get(r.customerId) ?? []), r.iban])
+    return out
+  }
+
+  /**
+   * Every booking, the open ones with the incoming invoices (suggestion, candidates) and, for
+   * money coming in on the business account, the outgoing invoices (income) they may belong to.
+   */
+  async withSuggestions(): Promise<{ transactions: BankRow[], incoming: MatchInvoice[], outgoing: MatchOutgoing[] }> {
+    const [list, incoming, hints, outgoing, accounts] = await Promise.all([this.list(), this.matchableInvoices(), this.supplierHints(), this.matchableOutgoing(), this.customerAccounts()])
+    const open = list.filter(t => t.status === 'open' && t.currency === 'EUR')
+    const matches = suggest(open, incoming, hints)
+    const income = suggestIncome(open.filter(t => t.accountKind === 'business'), outgoing, accounts)
+    const none = { suggestion: null, candidates: [] }
+    const transactions = list.map((t) => {
+      const a = matches.get(t.id) ?? none
+      const b = income.get(t.id) ?? none
+      // One suggestion per booking: the surer one, and none if both are equally sure.
+      const [sa, sb] = [a.suggestion?.score ?? 0, b.suggestion?.score ?? 0]
+      return { ...t, suggestion: sa > sb ? a.suggestion : null, candidates: a.candidates, incomeSuggestion: sb > sa ? b.suggestion : null, incomeCandidates: b.candidates }
+    })
+    return { transactions, incoming, outgoing }
+  }
+
+  /**
+   * Assigns an open credit of the business account to the outgoing invoice the customer paid.
+   * It becomes a payment on the booking day (with the Skonto, if exactly that is missing); a
+   * payment already entered by hand is linked instead, and takes over the day of the booking,
+   * because that day decides in which year the income counts (§ 11 EStG).
+   */
+  async matchOutgoing(id: number, invoiceId: number, now: string): Promise<{ byHand: boolean, skontoCents: number, openCents: number }> {
+    const invoices = new InvoiceRepository(this.pool)
+    return transaction(this.pool, async (db) => {
+      const t = await one<{ status: string, amountCents: unknown, currency: string, bookingDate: string, accountKind: string }>(db,
+        'SELECT status, amount_cents AS amountCents, currency, booking_date AS bookingDate, account_kind AS accountKind FROM bank_transactions WHERE id = ? FOR UPDATE', [id])
+      if (t === null) throw new InvoiceError('Die Buchung gibt es nicht.')
+      if (t.status !== 'open') throw new InvoiceError('Die Buchung ist schon zugeordnet oder beiseitegelegt.')
+      if (t.currency !== 'EUR') throw new InvoiceError('Nur Buchungen in Euro können zugeordnet werden.')
+      const amountCents = num(t.amountCents)
+      if (amountCents <= 0) throw new InvoiceError('Eine Abbuchung gehört zu einer Eingangsrechnung, nicht zu einer eigenen Rechnung.')
+      const [invoice] = await outgoing(db, invoiceId)
+      if (invoice === undefined) throw new InvoiceError('Diese Rechnung gibt es nicht, sie ist storniert oder schon bezahlt.')
+      const existing = handPayment(invoice, { amountCents, bookingDate: t.bookingDate })
+      if (existing === null && invoice.openCents === 0) throw new InvoiceError('Diese Rechnung ist schon bezahlt, mit einem anderen Betrag als dem der Buchung.')
+      const skonto = existing === null ? deductedSkonto(invoice, amountCents) : 0
+      const paymentId = existing ?? await invoices.addPaymentIn(db, invoiceId, { paidOn: t.bookingDate, amountCents, skontoCents: skonto, note: 'laut Kontoauszug' }, now)
+      if (existing !== null) {
+        const before = invoice.handPayments.find(p => p.id === existing)!.paidOn
+        if (before !== t.bookingDate) {
+          await exec(db, 'UPDATE invoice_payments SET paid_on = ? WHERE id = ?', [t.bookingDate, existing])
+          await invoices.event(db, invoiceId, 'payment-date', `${before} → ${t.bookingDate} (Kontoauszug)`, now)
+        }
+      }
+      await exec(db, `UPDATE bank_transactions SET status = 'matched', invoice_payment_id = ?, payment_by_hand = ?, ignored_reason = NULL, updated_at = ? WHERE id = ?`,
+        [paymentId, existing === null ? 0 : 1, now, id])
+      return { byHand: existing !== null, skontoCents: skonto, openCents: existing === null ? Math.max(0, invoice.openCents - amountCents - skonto) : invoice.openCents }
+    })
+  }
+
   async files(): Promise<BankFile[]> {
     const list = await rows<BankFile>(this.pool, `SELECT id, file_name AS fileName, format, accounts, from_date AS fromDate, to_date AS toDate, entries, created_at AS createdAt
       FROM bank_files ORDER BY id DESC`)
@@ -297,11 +411,18 @@ export class BankRepository {
   /**
    * Undoes an assignment: the invoice is open again. A booking of the business account is open
    * again too; one of a private account is deleted, as only assigned private bookings are kept.
+   * The payment of an outgoing invoice goes with it, unless it had been entered by hand.
    */
   async unmatch(id: number, now: string): Promise<void> {
     await transaction(this.pool, async (db) => {
-      const t = await one<{ status: string, invoiceId: number | null, accountKind: string }>(db,
-        'SELECT status, incoming_invoice_id AS invoiceId, account_kind AS accountKind FROM bank_transactions WHERE id = ? FOR UPDATE', [id])
+      const t = await one<{ status: string, invoiceId: number | null, paymentId: number | null, byHand: number, accountKind: string }>(db,
+        'SELECT status, incoming_invoice_id AS invoiceId, invoice_payment_id AS paymentId, payment_by_hand AS byHand, account_kind AS accountKind FROM bank_transactions WHERE id = ? FOR UPDATE', [id])
+      if (t !== null && t.status === 'matched' && t.paymentId !== null) {
+        await exec(db, `UPDATE bank_transactions SET status = 'open', invoice_payment_id = NULL, payment_by_hand = 0, updated_at = ? WHERE id = ?`, [now, id])
+        const payment = await one<{ invoiceId: number }>(db, 'SELECT invoice_id AS invoiceId FROM invoice_payments WHERE id = ?', [t.paymentId])
+        if (payment !== null && num(t.byHand) === 0) await new InvoiceRepository(this.pool).deletePaymentIn(db, payment.invoiceId, t.paymentId, now)
+        return
+      }
       if (t === null || t.status !== 'matched' || t.invoiceId === null) throw new InvoiceError('Die Buchung ist keiner Rechnung zugeordnet.')
       if (t.accountKind === 'private') await exec(db, 'DELETE FROM bank_transactions WHERE id = ?', [id])
       else await exec(db, `UPDATE bank_transactions SET status = 'open', incoming_invoice_id = NULL, updated_at = ? WHERE id = ?`, [now, id])

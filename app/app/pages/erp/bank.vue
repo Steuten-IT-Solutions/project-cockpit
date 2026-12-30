@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { day, euro, ibanText, incomingAmount } from '#shared/lib/erp'
-import type { BankCandidate, BankFile, BankTransaction } from '#shared/types/erp'
+import type { BankCandidate, BankFile, BankIncomeCandidate, BankTransaction } from '#shared/types/erp'
 
-// Kontoauszüge: CAMT files from the bank, to see which debit paid which incoming invoice.
+// Kontoauszüge: CAMT files from the bank, to see which debit paid which incoming invoice and
+// which invoice a customer paid.
 // The business account (the IBAN of the settings) is stored completely, so a debit without an
 // invoice stays visible here until it is assigned or set aside. A private account is only read:
 // the page shows the bookings that may belong to an incoming invoice, and only the ones confirmed
 // here are stored; the file and every other private booking are dropped by the server.
 useHead({ title: 'Kontoauszüge · Cockpit' })
 
-type Row = BankTransaction & { suggestion: BankCandidate | null, candidates: BankCandidate[] }
+type Row = BankTransaction & { suggestion: BankCandidate | null, candidates: BankCandidate[], incomeSuggestion: BankIncomeCandidate | null, incomeCandidates: BankIncomeCandidate[] }
+interface OutgoingInfo { id: number, customerName: string, number: string | null, issueDate: string | null, grossCents: number, openCents: number, matchable: boolean }
 interface InvoiceInfo { id: number, supplierName: string, number: string, kind: string, issueDate: string, grossCents: number, currency: string, originalNetCents: number | null, originalTaxCents: number | null, status: string, matchable: boolean }
-interface Page { transactions: Row[], files: BankFile[], invoices: InvoiceInfo[], businessIban: string | null, today: string }
+interface Page { transactions: Row[], files: BankFile[], invoices: InvoiceInfo[], outgoing: OutgoingInfo[], businessIban: string | null, today: string }
 /** A booking of a private account offered for assignment; nothing of it is stored yet. */
 interface PreviewBooking {
   key: string
@@ -34,6 +36,12 @@ function invoiceLabel(id: number | null): string {
   const i = id === null ? undefined : invoiceById.value.get(id)
   if (i === undefined) return 'Eingangsrechnung'
   return `${i.supplierName} · ${i.number} · ${incomingAmount(i)} vom ${day(i.issueDate)}${i.status === 'paid' ? ' (schon als bezahlt markiert)' : ''}`
+}
+const outgoingById = computed(() => new Map((data.value?.outgoing ?? []).map(i => [i.id, i])))
+function outgoingLabel(id: number | null): string {
+  const i = id === null ? undefined : outgoingById.value.get(id)
+  if (i === undefined) return 'Rechnung'
+  return `${i.customerName} · ${i.number} · ${euro(i.grossCents)} vom ${day(i.issueDate)}${i.openCents > 0 && i.openCents !== i.grossCents ? ` (offen ${euro(i.openCents)})` : ''}`
 }
 /** Who and what, in one line: the name and the Verwendungszweck. */
 const bookingTitle = (b: { counterpartyName: string | null, bookingText: string | null }) => b.counterpartyName ?? b.bookingText ?? 'ohne Namen'
@@ -131,19 +139,29 @@ const filter = ref<Filter>(FILTERS.some(f => f[0] === route.query.filter) ? rout
 const list = computed(() => (data.value?.transactions ?? []).filter(t => filter.value === 'all' || t.status === filter.value))
 const openDebits = computed(() => (data.value?.transactions ?? []).filter(t => t.status === 'open' && t.amountCents < 0).length)
 
-/** The invoices to choose from by hand: of the fitting kind, the candidates first. */
+const openCredits = computed(() => (data.value?.transactions ?? []).filter(t => t.status === 'open' && t.amountCents > 0).length)
+
+/**
+ * The invoices to choose from by hand: of the fitting kind, the candidates first. Money coming
+ * in pays an own invoice ("out-…") or is a supplier's refund ("in-…").
+ */
 function choiceItems(t: Row) {
+  const own = t.amountCents > 0 && t.accountKind === 'business'
+    ? [...new Set([...t.incomeCandidates.map(c => c.invoiceId), ...(data.value?.outgoing ?? []).filter(i => i.matchable).map(i => i.id)])]
+        .map(id => ({ value: `out-${id}`, label: outgoingLabel(id) }))
+    : []
   const kind = t.amountCents < 0 ? 'invoice' : 'credit'
   const first = t.candidates.map(c => c.invoiceId)
   const rest = (data.value?.invoices ?? []).filter(i => i.matchable && i.kind === kind && !first.includes(i.id)).map(i => i.id)
-  return [...first, ...rest].map(id => ({ value: String(id), label: invoiceLabel(id) }))
+  return [...own, ...[...first, ...rest].map(id => ({ value: `in-${id}`, label: `${t.amountCents > 0 ? 'Gutschrift: ' : ''}${invoiceLabel(id)}` }))]
 }
 const manual = ref<Record<number, string>>({})
 const ignoring = ref<number | null>(null)
 const ignoreReason = ref('')
 
-async function match(t: Row, invoiceId: number) {
-  if (await run(`match-${t.id}`, () => cockpitPost(`/api/erp/bank/${t.id}/match`, { invoiceId })) !== null) {
+async function match(t: Row, choice: string) {
+  const id = Number(choice.split('-')[1])
+  if (await run(`match-${t.id}`, () => cockpitPost(`/api/erp/bank/${t.id}/match`, choice.startsWith('out-') ? { outgoingId: id } : { invoiceId: id })) !== null) {
     manual.value = Object.fromEntries(Object.entries(manual.value).filter(([k]) => k !== String(t.id)))
     await refresh()
   }
@@ -175,6 +193,7 @@ const { open: openFile, busy: fileBusy } = useOpenFile()
       oder bei Revolut den Kontoauszug als CSV oder Excel (Revolut Pro bietet kein CAMT).
       Das Cockpit sucht die Eingangsrechnungen, die eine Abbuchung bezahlt hat. Erst wenn du eine Zuordnung bestätigst,
       gilt die Rechnung als bezahlt, am Buchungstag und mit dem abgebuchten Betrag.
+      Geldeingänge auf dem Geschäftskonto ordnest du genauso deinen Rechnungen an Kunden zu.
     </p>
 
     <UCard>
@@ -193,7 +212,7 @@ const { open: openFile, busy: fileBusy } = useOpenFile()
             <template v-else>
               (keine IBAN in den Einstellungen; bei einer Revolut-CSV das Produkt „Pro“):
             </template>
-            Datei und alle Buchungen werden gespeichert. Abbuchungen ohne Rechnung bleiben offen, bis du sie zuordnest oder beiseitelegst.
+            Datei und alle Buchungen werden gespeichert. Buchungen ohne Rechnung bleiben offen, bis du sie zuordnest oder beiseitelegst.
           </li>
           <li>
             <strong class="text-highlighted">Jedes andere Konto gilt als Privatkonto:</strong>
@@ -262,6 +281,7 @@ v-for="f in FILTERS" :key="f[0]" size="xs" :color="filter === f[0] ? 'primary' :
         {{ f[1] }}
       </UButton>
       <span v-if="openDebits > 0" class="text-sm text-muted">{{ openDebits }} {{ openDebits === 1 ? 'Abbuchung' : 'Abbuchungen' }} ohne Rechnung</span>
+      <span v-if="openCredits > 0" class="text-sm text-muted">{{ openCredits }} {{ openCredits === 1 ? 'Geldeingang' : 'Geldeingänge' }} ohne Rechnung</span>
     </div>
 
     <UCard>
@@ -285,7 +305,10 @@ v-for="f in FILTERS" :key="f[0]" size="xs" :color="filter === f[0] ? 'primary' :
           <template v-if="t.status === 'matched'">
             <div class="flex flex-wrap items-center gap-2 text-sm">
               <UIcon name="i-lucide-circle-check" class="text-success" />
-              <NuxtLink :to="`/erp/incoming-invoice?id=${t.incomingInvoiceId}`" class="underline">
+              <NuxtLink v-if="t.invoiceId" :to="`/erp/invoice?id=${t.invoiceId}`" class="underline">
+                {{ outgoingLabel(t.invoiceId) }}
+              </NuxtLink>
+              <NuxtLink v-else :to="`/erp/incoming-invoice?id=${t.incomingInvoiceId}`" class="underline">
                 {{ invoiceLabel(t.incomingInvoiceId) }}
               </NuxtLink>
               <UButton size="xs" color="neutral" variant="ghost" :loading="busy === `unmatch-${t.id}`" @click="unmatch(t)">
@@ -306,17 +329,23 @@ v-for="f in FILTERS" :key="f[0]" size="xs" :color="filter === f[0] ? 'primary' :
           <template v-else>
             <div v-if="t.suggestion" class="flex flex-wrap items-center gap-2 rounded-md bg-primary/10 p-2 text-sm">
               <span>Passt zu <strong>{{ invoiceLabel(t.suggestion.invoiceId) }}</strong> ({{ t.suggestion.reasons.join(', ') }})</span>
-              <UButton size="xs" icon="i-lucide-link" :loading="busy === `match-${t.id}`" @click="match(t, t.suggestion.invoiceId)">
+              <UButton size="xs" icon="i-lucide-link" :loading="busy === `match-${t.id}`" @click="match(t, `in-${t.suggestion.invoiceId}`)">
+                Zuordnen
+              </UButton>
+            </div>
+            <div v-else-if="t.incomeSuggestion" class="flex flex-wrap items-center gap-2 rounded-md bg-primary/10 p-2 text-sm">
+              <span>Passt zu <strong>{{ outgoingLabel(t.incomeSuggestion.invoiceId) }}</strong> ({{ t.incomeSuggestion.reasons.join(', ') }}<template v-if="t.incomeSuggestion.skontoCents > 0">: {{ euro(t.incomeSuggestion.skontoCents) }}</template>)</span>
+              <UButton size="xs" icon="i-lucide-link" :loading="busy === `match-${t.id}`" @click="match(t, `out-${t.incomeSuggestion.invoiceId}`)">
                 Zuordnen
               </UButton>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <USelect
-v-model="manual[t.id]" :items="choiceItems(t)" placeholder="Andere Eingangsrechnung wählen …" class="w-full sm:w-96"
-                :aria-label="`Eingangsrechnung für ${bookingTitle(t)}`" />
+v-model="manual[t.id]" :items="choiceItems(t)" :placeholder="t.amountCents > 0 ? 'Rechnung wählen …' : 'Andere Eingangsrechnung wählen …'" class="w-full sm:w-96"
+                :aria-label="`Rechnung für ${bookingTitle(t)}`" />
               <UButton
 v-if="manual[t.id]" size="xs" color="neutral" variant="outline" :loading="busy === `match-${t.id}`"
-                @click="match(t, Number(manual[t.id]))">
+                @click="match(t, manual[t.id]!)">
                 Zuordnen
               </UButton>
               <UButton v-if="t.amountCents < 0" size="xs" color="neutral" variant="ghost" icon="i-lucide-camera" to="/erp/incoming#erfassen">

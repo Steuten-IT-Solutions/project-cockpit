@@ -363,23 +363,38 @@ export class InvoiceRepository {
    * amount and output VAT in the period of the payment (§ 17 UStG).
    */
   async addPayment(id: number, p: { paidOn: string, amountCents: number, skontoCents?: number, note: string | null }, now: string): Promise<void> {
+    await transaction(this.pool, db => this.addPaymentIn(db, id, p, now))
+  }
+
+  /** addPayment inside a running transaction (bank.ts); returns the id of the payment. */
+  async addPaymentIn(db: Sql, id: number, p: { paidOn: string, amountCents: number, skontoCents?: number, note: string | null }, now: string): Promise<number> {
     const skonto = p.skontoCents ?? 0
-    const shares = skontoShares(await this.lines(id), skonto)
-    await transaction(this.pool, async (db) => {
-      const result = await exec(db, 'INSERT INTO invoice_payments (invoice_id, paid_on, amount_cents, skonto_cents, note, created_at) VALUES (?, ?, ?, ?, ?, ?)', [id, p.paidOn, p.amountCents, skonto, p.note, now])
-      for (const s of shares) {
-        await exec(db, 'INSERT INTO invoice_payment_skonto (payment_id, vat_rate, net_cents, tax_cents) VALUES (?, ?, ?, ?)', [result.insertId, s.vatRate, s.netCents, s.taxCents])
-      }
-      const tax = shares.reduce((sum, s) => sum + s.taxCents, 0)
-      await this.event(db, id, 'payment', `${p.paidOn}: ${p.amountCents} ct${skonto > 0 ? ` + ${skonto} ct Skonto (USt ${tax} ct)` : ''}${p.note ? ` (${p.note})` : ''}`, now)
-    })
+    const shares = skontoShares(await this.lines(id, db), skonto)
+    const result = await exec(db, 'INSERT INTO invoice_payments (invoice_id, paid_on, amount_cents, skonto_cents, note, created_at) VALUES (?, ?, ?, ?, ?, ?)', [id, p.paidOn, p.amountCents, skonto, p.note, now])
+    for (const s of shares) {
+      await exec(db, 'INSERT INTO invoice_payment_skonto (payment_id, vat_rate, net_cents, tax_cents) VALUES (?, ?, ?, ?)', [result.insertId, s.vatRate, s.netCents, s.taxCents])
+    }
+    const tax = shares.reduce((sum, s) => sum + s.taxCents, 0)
+    await this.event(db, id, 'payment', `${p.paidOn}: ${p.amountCents} ct${skonto > 0 ? ` + ${skonto} ct Skonto (USt ${tax} ct)` : ''}${p.note ? ` (${p.note})` : ''}`, now)
+    return result.insertId
   }
 
   async deletePayment(id: number, paymentId: number, now: string): Promise<boolean> {
-    const payment = await one<{ paidOn: string, amountCents: number }>(this.pool, 'SELECT paid_on AS paidOn, amount_cents AS amountCents FROM invoice_payments WHERE id = ? AND invoice_id = ?', [paymentId, id])
+    return transaction(this.pool, async (db) => {
+      // The lock keeps a booking from being assigned to the payment meanwhile.
+      if (await one(db, 'SELECT id FROM invoice_payments WHERE id = ? AND invoice_id = ? FOR UPDATE', [paymentId, id]) === null) return false
+      if (await one(db, 'SELECT id FROM bank_transactions WHERE invoice_payment_id = ? LIMIT 1', [paymentId]) !== null) {
+        throw new InvoiceError('Die Zahlung gehört zu einer Buchung im Kontoauszug. Löse dort zuerst die Zuordnung (Seite Kontoauszüge).')
+      }
+      return this.deletePaymentIn(db, id, paymentId, now)
+    })
+  }
+
+  async deletePaymentIn(db: Sql, id: number, paymentId: number, now: string): Promise<boolean> {
+    const payment = await one<{ paidOn: string, amountCents: number }>(db, 'SELECT paid_on AS paidOn, amount_cents AS amountCents FROM invoice_payments WHERE id = ? AND invoice_id = ?', [paymentId, id])
     if (payment === null) return false
-    await exec(this.pool, 'DELETE FROM invoice_payments WHERE id = ?', [paymentId])
-    await this.event(this.pool, id, 'payment-deleted', `${payment.paidOn}: ${payment.amountCents} ct`, now)
+    await exec(db, 'DELETE FROM invoice_payments WHERE id = ?', [paymentId])
+    await this.event(db, id, 'payment-deleted', `${payment.paidOn}: ${payment.amountCents} ct`, now)
     return true
   }
 

@@ -432,11 +432,16 @@ export interface BankTransaction {
   purpose: string | null
   status: 'open' | 'matched' | 'ignored'
   incomingInvoiceId: number | null
+  /** The outgoing invoice a credit paid. */
+  invoiceId: number | null
   ignoredReason: string | null
 }
 
 /** An invoice the page offers for a booking, with why it fits (server/lib/erp/bankMatch.ts). */
 export interface BankCandidate { invoiceId: number, score: number, reasons: string[] }
+
+/** An outgoing invoice a credit may have paid; skontoCents: the Skonto the customer deducted. */
+export interface BankIncomeCandidate extends BankCandidate { skontoCents: number }
 
 /** An uploaded statement file, kept unchanged. */
 export interface BankFile {
