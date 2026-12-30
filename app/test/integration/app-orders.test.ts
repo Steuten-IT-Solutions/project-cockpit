@@ -105,12 +105,12 @@ describe('orders of the club app', () => {
   it('keeps logo and colors, and creates a contract that ends when no maintenance is wanted', async () => {
     // The largest logo allowed must fit through form, database and download unchanged.
     const logo = Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), randomBytes(5 * 1024 * 1024 - 8)])
-    const change = { club: 'Ohne Wartung e.V.', maintenanceMonths: '0', colors: 'chosen', mainColor: '#2e6b3f', accentColor: '#c9a24a' }
+    const change = { club: 'Ohne Wartung e.V.', offer: 'both', maintenanceMonths: '0', colors: 'chosen', mainColor: '#2e6b3f', accentColor: '#c9a24a' }
     expect(await submit(change, Buffer.from('kein Bild'))).toEqual([303, '/vereins-app/bestellen/fehler/'])
     expect(await submit({ ...change, lang: 'en' }, Buffer.alloc(6 * 1024 * 1024))).toEqual([303, '/vereins-app/bestellen/fehler/'])
     expect(await submit(change, logo)).toEqual([303, '/vereins-app/bestellen/danke/'])
     const order = (await orders()).find(o => o.club === change.club)!
-    expect(order).toMatchObject({ maintenanceMonths: null, maintenanceCents: 0, mainColor: '#2e6b3f', accentColor: '#c9a24a', logoType: 'image/png' })
+    expect(order).toMatchObject({ offer: 'both', setupCents: 100_000, maintenanceMonths: null, maintenanceCents: 0, mainColor: '#2e6b3f', accentColor: '#c9a24a', logoType: 'image/png' })
     expect(order).not.toHaveProperty('logo')
     const path = `/api/erp/app-orders/${order.id}`
     const download = await client.request(`${path}/logo`)
@@ -120,8 +120,8 @@ describe('orders of the club app', () => {
 
     const yearly = (await send('POST', '/api/erp/catalog', { name: 'Wartung Jährlich', unit: 'LS', price: '100,00', vatRate: 0, intervalMonths: 12 })).body.id as number
     expect((await send('POST', `${path}/accept`, { customerId: null, setupArticleId: setup, maintenanceArticleId: yearly })).status).toBe(200)
-    const [contract] = await sql('SELECT interval_months, maintenance, renews, active FROM subscriptions ORDER BY id DESC LIMIT 1') as unknown[]
-    expect(contract).toEqual({ interval_months: 12, maintenance: 1, renews: 0, active: 1 })
+    const [contract] = await sql('SELECT name, interval_months, maintenance, renews, active FROM subscriptions ORDER BY id DESC LIMIT 1') as unknown[]
+    expect(contract).toEqual({ name: 'Wartung App und Webseite Ohne Wartung e.V.', interval_months: 12, maintenance: 1, renews: 0, active: 1 })
   })
 
   it('lets Claude read orders and note one, and rejects and deletes it', async () => {

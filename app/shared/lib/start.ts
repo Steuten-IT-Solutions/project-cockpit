@@ -63,7 +63,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     items.push({
       key: 'app-orders', icon: 'i-lucide-shopping-cart', tone: 'warn',
       title: input.appOrders === 1 ? '1 neue Bestellung' : `${input.appOrders} neue Bestellungen`,
-      detail: 'Vereins-App über die Webseite', value: '', to: '/erp/app-orders',
+      detail: 'Vereins-App oder Vereins-Webseite', value: '', to: '/erp/app-orders',
     })
   }
   if (input.bugReports > 0) {

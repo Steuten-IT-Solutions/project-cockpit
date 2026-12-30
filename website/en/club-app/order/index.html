@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Order the club app · Steuten IT Solutions</title>
-  <meta name="description" content="Order the club app online: introduction €600 including maintenance for the first year, then €100 per year or €10 per month. Payment by invoice.">
+  <title>Order the club app and website · Steuten IT Solutions</title>
+  <meta name="description" content="Club app or club website for €600, both together for €1,000, including maintenance for the first year. Payment by invoice.">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#111618">
   <link rel="alternate" hreflang="de" href="https://www.steuten-it-solutions.de/vereins-app/bestellen/">
@@ -31,18 +31,24 @@
     <div class="wrap contact-row">
       <div class="contact-intro">
         <p class="kicker">Club app</p>
-        <h1>Order the club app</h1>
+        <h1>Order the app and website</h1>
         <p>For clubs based in Germany. You only pay after our invoice, by bank transfer.</p>
         <article class="card price">
-          <h2 class="form-title">Introduction</h2>
-          <p class="price-amount"><strong>€600</strong> once</p>
-          <ul><li>Set-up with your name, logo and colours</li><li>Maintenance for the first year included</li></ul>
+          <h2 class="form-title">App only</h2>
+          <p class="price-amount"><strong>€600</strong> one-off</p>
+          <ul><li>All areas of the app</li><li>Maintenance from the second year, optional: €100 per year or €10 per month</li></ul>
         </article>
         <article class="card price">
-          <h2 class="form-title">Maintenance from the second year, optional</h2>
-          <p class="price-amount"><strong>€100</strong> per year, or €10 per month</p>
-          <ul><li>New versions with improvements and bug fixes</li><li>Renews automatically, can be cancelled at any time to the end of the paid period</li><li>Without maintenance the app keeps running but no longer receives new versions</li></ul>
+          <h2 class="form-title">Website only</h2>
+          <p class="price-amount"><strong>€600</strong> one-off</p>
+          <ul><li>Website with your own pages, news, events and gallery</li><li>Maintenance from the second year, optional: €100 per year or €10 per month</li></ul>
         </article>
+        <article class="card price">
+          <h2 class="form-title">Bundle</h2>
+          <p class="price-amount"><strong>€1,000</strong> one-off</p>
+          <ul><li>App and website together</li><li>Maintenance from the second year, optional: €200 per year or €20 per month</li></ul>
+        </article>
+        <p>Set-up with your name, logo and colours and maintenance for the first year are included. After that, maintenance is optional: it renews automatically and can be cancelled at any time to the end of the paid period. Without maintenance the app and the website keep running but no longer receive new versions.</p>
         <p class="form-note">Final prices. No VAT is charged pursuant to § 19 UStG (German VAT Act). Web space and your own domain are not included.</p>
         <h2 class="form-title">What happens next</h2>
         <ol class="order-steps"><li>You immediately receive an e-mail that your order has arrived.</li><li>We check the order and contact you about web space and open questions.</li><li>The contract is concluded with our acceptance, and you receive the invoice.</li></ol>
@@ -51,6 +57,12 @@
       <form class="contact-form panel" action="/vereins-app/bestellen/senden" method="post" enctype="multipart/form-data">
         <h2 class="form-title">Your order</h2>
         <input type="hidden" name="lang" value="en">
+          <fieldset>
+            <legend>What would you like to order?</legend>
+            <label class="choice"><input type="radio" name="offer" value="app" required> <span>App only, €600</span></label>
+            <label class="choice"><input type="radio" name="offer" value="website"> <span>Website only, €600</span></label>
+            <label class="choice"><input type="radio" name="offer" value="both"> <span>Bundle of app and website, €1,000</span></label>
+          </fieldset>
           <label for="club">Name of the club</label>
           <input id="club" name="club" type="text" autocomplete="organization" maxlength="100" required>
           <div class="form-pair">
@@ -81,18 +93,19 @@
           <input id="city" name="city" type="text" autocomplete="address-level2" maxlength="80" required>
             </div>
           </div>
-          <label for="platform">Where will the app run?</label>
+          <label for="platform">Where will the app or website run?</label>
           <select id="platform" name="platform" required>
             <option value="">Please choose</option>
             <option value="wordpress">On our WordPress website</option>
             <option value="webspace">On our web space with PHP</option>
             <option value="unsure">We do not know yet</option>
           </select>
+          <p class="form-note">The website does not run inside WordPress. It replaces your current website or gets a different address.</p>
 
           <fieldset>
             <legend>Maintenance from the second year</legend>
-            <label class="choice"><input type="radio" name="maintenanceMonths" value="12" required> <span>€100 per year</span></label>
-            <label class="choice"><input type="radio" name="maintenanceMonths" value="1"> <span>€10 per month</span></label>
+            <label class="choice"><input type="radio" name="maintenanceMonths" value="12" required> <span>€100 per year, €200 for the bundle</span></label>
+            <label class="choice"><input type="radio" name="maintenanceMonths" value="1"> <span>€10 per month, €20 for the bundle</span></label>
             <label class="choice"><input type="radio" name="maintenanceMonths" value="0"> <span>No maintenance after the first year</span></label>
           </fieldset>
 
@@ -101,7 +114,7 @@
           <p class="form-note">PNG, JPG, WebP or SVG up to 5 MB, if possible at least 512 pixels in size. You can also send it later.</p>
 
           <fieldset class="order-colors">
-            <legend>Colours of the app</legend>
+            <legend>Colours of the app and website</legend>
             <label class="choice"><input type="radio" name="colors" value="later" checked> <span>We will decide later</span></label>
             <label class="choice"><input type="radio" name="colors" value="chosen"> <span>Choose now</span></label>
             <!-- Shown once "chosen" is selected (site.css). -->
