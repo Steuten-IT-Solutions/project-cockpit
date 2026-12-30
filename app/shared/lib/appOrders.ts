@@ -11,12 +11,16 @@ import type { Language } from './language'
 export const APP_PRICES = { setup: 60_000, yearly: 10_000, monthly: 1_000 }
 
 /** The date of the terms in website/vereins-app/bedingungen/; change both together. */
-export const APP_TERMS_VERSION = '2026-12-26'
+export const APP_TERMS_VERSION = '2026-12-30'
 
 export const APP_ORDER_STATUS = { open: 'Offen', accepted: 'Angenommen', rejected: 'Abgelehnt' } as const
 export type AppOrderStatus = keyof typeof APP_ORDER_STATUS
 
-export const APP_PLATFORMS = { wordpress: 'WordPress-Webseite', webspace: 'Webspace mit PHP', unsure: 'Noch offen' } as const
+/**
+ * What the club already has. The app always runs on its own on web space with PHP; with a WordPress
+ * website next to it, a small plugin can connect the two. The keys are stored in the database.
+ */
+export const APP_PLATFORMS = { wordpress: 'Webspace mit WordPress', webspace: 'Webspace ohne WordPress', unsure: 'Noch offen' } as const
 export type AppPlatform = keyof typeof APP_PLATFORMS
 
 /** The maintenance from the second year on, for people. It is optional: null means none. */
@@ -101,7 +105,7 @@ export function appOrderFromFields(fields: Record<string, unknown>, termsVersion
   if (!EMAIL.test(text.email)) return 'Die E-Mail-Adresse ist ungültig.'
   if (!/^\d{5}$/.test(text.postcode)) return 'Die PLZ muss aus fünf Ziffern bestehen.'
   const platform = line(fields.platform)
-  if (!Object.hasOwn(APP_PLATFORMS, platform)) return 'Bitte wählen, wo die App laufen soll.'
+  if (!Object.hasOwn(APP_PLATFORMS, platform)) return 'Bitte wählen, was der Verein schon hat.'
   const maintenance = String(fields.maintenanceMonths ?? '')
   if (!['12', '1', '0'].includes(maintenance)) return 'Bitte wählen: Wartung jährlich, monatlich oder keine.'
   // Both colors are optional; an empty value means "not decided yet".

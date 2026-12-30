@@ -51,7 +51,7 @@ const createAppOrder: OrderTool = {
     street: text('street', 'Straße und Hausnummer.'),
     postcode: text('postcode', 'PLZ, fünf Ziffern (nur Deutschland).'),
     city: text('city', 'Ort.'),
-    platform: { type: 'string', enum: Object.keys(APP_PLATFORMS), description: 'Wo die App laufen soll: wordpress, webspace oder unsure (noch offen).' },
+    platform: { type: 'string', enum: Object.keys(APP_PLATFORMS), description: 'Was der Verein schon hat; die App läuft immer eigenständig auf Webspace mit PHP. wordpress = Webspace und WordPress-Webseite, webspace = Webspace ohne WordPress, unsure = noch offen.' },
     maintenanceMonths: { type: 'integer', enum: [12, 1, 0], description: 'Wartung ab dem zweiten Jahr: 12 = jährlich, 1 = monatlich, 0 = keine (sie ist freiwillig).' },
     mainColor: { type: 'string', maxLength: 7, description: 'Optional: Hauptfarbe als #rrggbb.' },
     accentColor: { type: 'string', maxLength: 7, description: 'Optional: zweite Farbe als #rrggbb.' },
