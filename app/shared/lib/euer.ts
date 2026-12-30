@@ -8,6 +8,7 @@
 
 import { parseAmount } from './costs'
 import type { DepreciationTotals } from './assets'
+import { kmText, type TripTotals } from './trips'
 
 /** income and expense make up the profit; private lines (Entnahmen, Einlagen) are only reported. */
 export type EuerSection = 'income' | 'expense' | 'private'
@@ -117,6 +118,8 @@ export interface EuerInput {
   /** Assets brought in from private property in the year, and assets withdrawn to it. */
   contributedCents: number
   withdrawnCents: number
+  /** Business trips with the private car in the year (page "Fahrten"). */
+  trips?: TripTotals
   entries: EuerEntry[]
 }
 
@@ -174,6 +177,13 @@ export function computeEuer(input: EuerInput): EuerResult {
   add('deposits', 'Eingelegte Anlagen aus Privatbesitz', input.contributedCents, assets)
   add('withdrawals', 'Entnommene Anlagen', input.withdrawnCents, assets)
   add('withdrawals', 'Private Nutzung von Anlagen', d.privateUseCents, assets)
+  if (input.trips !== undefined && input.trips.count > 0) {
+    // Like an entry by hand below: the use of the private car is brought in (Nutzungseinlage).
+    const label = `${input.trips.count === 1 ? '1 Fahrt' : `${input.trips.count} Fahrten`}, ${kmText(input.trips.metres)}`
+    const to = `/erp/trips?year=${input.year}`
+    add('privateCar', label, input.trips.amountCents, to)
+    add('deposits', `${label} (Nutzungseinlage)`, input.trips.amountCents, to)
+  }
   for (const e of input.entries) {
     add(e.line, e.label, e.amountCents, null, e.id)
     // The form counts trips with the private car as a contribution of its use (Nutzungseinlage).

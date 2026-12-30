@@ -272,6 +272,10 @@ counts for the old year (§ 11 Abs. 2 EStG). `euer_entries` holds amounts added 
 between the accounts, home office). Paid invoices without "Bezahlt von" can be completed in bulk;
 an account chosen before is never overwritten. Line numbers are those of the 2026 form.
 
+**Trips.** The page "Fahrten" (`shared/lib/trips.ts`, table `trips`, migration `0067`) records business
+trips with the private car: 0,30 € per kilometre driven, there and back. The sum goes into the EÜR as an
+expense and, the same amount, as a deposit; the export has the list as `fahrten.csv`.
+
 **Yearly returns over ELSTER.** The same page sends the VAT return (Umsatzsteuererklärung, data type
 USt_2026; owed because of § 13b, § 18 Abs. 4a UStG) and the Anlage EÜR with its asset list (EUER_2026).
 `server/lib/erp/annual.ts` collects the numbers and says what is missing, `annualXml.ts` writes the XML,
@@ -311,7 +315,8 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
   incoming invoice file, as text plus image or embedded PDF), `assets.ts` (`list_assets`, `create_asset`: fixed
   assets, super), `vat.ts` (`get_vat_return`: the VAT return months with their payments, super; unlike the page it fetches no
   ECB rates; `record_vat_payment`: notes a transfer to the tax office, with drafts), `appOrders.ts`
-  (`list_app_orders`, `create_app_order`: orders of the club app; accepting stays in the browser), `bank.ts` (`list_bank_transactions`: bookings of the statements with
+  (`list_app_orders`, `create_app_order`: orders of the club app; accepting stays in the browser), `trips.ts` (`list_trips`, `create_trip`),
+  `bank.ts` (`list_bank_transactions`: bookings of the statements with
   suggestions; assigning stays in the browser), `euer.ts` (`get_annual_returns`: state of the yearly returns; `get_euer`: the profit
   statement of a year by the lines of the official form; `set_paid_from`, `add_euer_entry`: fill in what is missing, with drafts; super) and `registry.ts` (the list). Every new ERP page gets its tools here too (read, and drafts where it fits). Amounts keep their cents
   and get a euro text next to them (`shape.ts`, `withEuro`); lists are paged (50, at most 200).

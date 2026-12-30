@@ -2,6 +2,7 @@ import type { Pool } from 'mysql2/promise'
 import { type CurrencyAmounts, csvAmount, csvRow, day, euroPending, INCOMING_CATEGORIES, type PendingEuro, pendingEuros, percentText } from '#shared/lib/erp'
 import { ASSET_KINDS, ASSET_METHODS, ASSET_ORIGINS, DISPOSAL_KINDS } from '#shared/lib/assets'
 import { expenseCents, splitSigned } from '#shared/lib/expenses'
+import { TripRepository } from './trips'
 import { yearDepreciation } from './assets'
 import type { InvoiceRepository } from './invoices'
 import { num, rows } from './sql'
@@ -115,6 +116,14 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
       csvAmount(y.bookStartCents), csvAmount(y.additionCents), csvAmount(y.depreciationCents), csvAmount(y.disposalBookCents), csvAmount(y.proceedsCents), csvAmount(y.privateUseCents),
       csvAmount(y.bookEndCents), a.disposedOn ? day(a.disposedOn) : null, a.disposalKind ? DISPOSAL_KINDS[a.disposalKind] : null])),
   })
+  // Trips with the private car within the period: the record behind the flat rate per kilometre.
+  const years = Array.from({ length: Number(to.slice(0, 4)) - Number(from.slice(0, 4)) + 1 }, (_, i) => Number(from.slice(0, 4)) + i)
+  const trips = (await Promise.all(years.map(y => new TripRepository(pool).year(y)))).flat().filter(t => t.tripOn >= from && t.tripOn <= to).sort((a, b) => a.tripOn.localeCompare(b.tripOn) || a.id - b.id)
+  entries.push({
+    name: 'fahrten.csv', date,
+    content: csv(['Datum', 'Kunde', 'Ziel', 'Anlass', 'Kilometer', 'Satz je km', 'Betrag'],
+      trips.map(t => [day(t.tripOn), t.customerName, t.destination, t.purpose, csvAmount(t.metres / 10), csvAmount(t.rateCents), csvAmount(t.amountCents)])),
+  })
   const check = await invoices.verify()
   entries.unshift({
     name: 'LIESMICH.txt', date,
@@ -126,6 +135,7 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
       'Angebote_und_Auftraege/  Ausgestellte Angebote und Auftragsbestätigungen.',
       'ausgangsrechnungen.csv, zahlungseingaenge.csv, eingangsrechnungen.csv  Listen zum Öffnen in Excel (Semikolon, UTF-8).',
       `anlagenverzeichnis.csv  Anlagen mit Abschreibung und Buchwerten des Jahres ${assetYearOf} (Spalte Eingangsrechnung = Nr. in eingangsrechnungen.csv).`,
+      'fahrten.csv  Geschäftliche Fahrten mit dem privaten Auto im Zeitraum (Hin- und Rückweg).',
       'skonto.csv  Abgezogenes Skonto je Steuersatz nach Zahlungsdatum: Minderung von Entgelt und Umsatzsteuer (§ 17 UStG) im Zeitraum der Zahlung.',
       '',
       'Unveränderbarkeit: Jede festgeschriebene Rechnung trägt eine SHA-256-Prüfsumme über die vorige Prüfsumme, ihre Nummer und die Prüfsummen von XML und PDF (Spalte Prüfsumme).',

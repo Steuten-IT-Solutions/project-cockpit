@@ -1,8 +1,10 @@
 import type { Pool } from 'mysql2/promise'
 import { computeEuer, type EuerEntry, type EuerEntryInput, type EuerInvoice, type EuerLine, type EuerResult, HOME_OFFICE_LIMIT, isEuerLine, vatExpenseYear } from '#shared/lib/euer'
 import { euro } from '#shared/lib/erp'
+import { tripTotals } from '#shared/lib/trips'
 import { yearDepreciation } from './assets'
 import { exec, num, one, rows, transaction } from './sql'
+import { TripRepository } from './trips'
 
 // Database side of the page "Jahresabschluss": collects what happened in a year and lets
 // shared/lib/euer.ts sort it into the lines of the Anlage EÜR.
@@ -61,7 +63,7 @@ export class EuerRepository {
   async year(year: number, smallBusiness: boolean): Promise<EuerYear> {
     const from = `${year}-01-01`
     const to = `${year}-12-31`
-    const [paid, received, vat, depreciation, entries, pending, boundary, firstDays] = await Promise.all([
+    const [paid, received, vat, depreciation, entries, pending, boundary, firstDays, trips] = await Promise.all([
       rows<Omit<EuerInvoice, 'capitalizedCents'>>(this.pool, `${PAID} AND i.paid_on BETWEEN ? AND ? ORDER BY i.paid_on, i.id`, [from, to]),
       one<{ s: unknown }>(this.pool, 'SELECT SUM(amount_cents) AS s FROM invoice_payments WHERE paid_on BETWEEN ? AND ?', [from, to]),
       // Up to 10 January of the next year: December's tax paid by then still counts (vatExpenseYear).
@@ -72,6 +74,7 @@ export class EuerRepository {
       one<{ n: unknown }>(this.pool, `SELECT COUNT(*) AS n FROM incoming_invoices WHERE status = 'open' AND currency <> 'EUR' AND gross_cents = 0 AND issue_date <= ?`, [to]),
       one<{ n: unknown }>(this.pool, `SELECT COUNT(*) AS n FROM incoming_invoices WHERE status = 'paid' AND paid_on BETWEEN ? AND ? AND issue_date <= ?`, [`${year + 1}-01-01`, `${year + 1}-01-10`, to]),
       one<{ n: unknown }>(this.pool, `SELECT COUNT(*) AS n FROM incoming_invoices WHERE status = 'paid' AND paid_on BETWEEN ? AND ? AND issue_date < ?`, [from, `${year}-01-10`, from]),
+      new TripRepository(this.pool).year(year),
     ])
     const capitalized = new Map(depreciation.capitalized.map(c => [c.incomingInvoiceId, c.cents]))
     const invoices: EuerInvoice[] = paid.map(i => ({ ...i, id: num(i.id), paidOn: day(i.paidOn), paidCents: num(i.paidCents), capitalizedCents: capitalized.get(num(i.id)) ?? 0 }))
@@ -85,7 +88,7 @@ export class EuerRepository {
       return { year, result: null, unknownAccounts, hints }
     }
     const result = computeEuer({
-      year, receivedCents: num(received?.s), invoices, vatPayments, depreciation: depreciation.totals, entries,
+      year, receivedCents: num(received?.s), invoices, vatPayments, depreciation: depreciation.totals, entries, trips: tripTotals(trips),
       contributedCents: depreciation.assets.filter(a => a.asset.origin === 'contribution' && a.asset.acquiredOn.startsWith(`${year}-`)).reduce((s, a) => s + a.asset.costCents, 0),
       withdrawnCents: depreciation.assets.filter(a => a.asset.disposalKind === 'withdrawn').reduce((s, a) => s + a.year.proceedsCents, 0),
     })
@@ -96,6 +99,7 @@ export class EuerRepository {
     // hosting. Whether an invoice is one of those, the ERP cannot tell, so it only points there.
     if (num(boundary?.n) > 0) hints.push(`${num(boundary?.n)} Rechnung(en) aus ${year} hast du erst vom 1. bis 10. Januar ${year + 1} bezahlt. Regelmäßige Ausgaben (z. B. monatliches Hosting), die in diesen Tagen auch fällig waren, gehören noch zu ${year} (§ 11 Abs. 2 EStG). Trag sie hier von Hand ein und zieh sie ${year + 1} wieder ab.`)
     if (num(firstDays?.n) > 0) hints.push(`${num(firstDays?.n)} Rechnung(en) aus dem Vorjahr hast du vom 1. bis 10. Januar ${year} bezahlt. Regelmäßige Ausgaben, die da auch fällig waren, gehören zu ${year - 1}. Zieh sie hier von Hand ab, falls du sie dort eingetragen hast.`)
+    if (trips.length > 0 && entries.some(e => e.line === 'privateCar')) hints.push('Fahrten mit dem privaten Auto stehen auf der Seite „Fahrten“ und zusätzlich von Hand hier. Prüf, dass keine doppelt zählt.')
     const homeOffice = result.rows.find(r => r.key === 'homeOffice')?.cents ?? 0
     if (homeOffice > HOME_OFFICE_LIMIT) hints.push(`Die Tagespauschale ist auf ${euro(HOME_OFFICE_LIMIT)} im Jahr begrenzt; eingetragen sind ${euro(homeOffice)}.`)
     return { year, result, unknownAccounts, hints }
