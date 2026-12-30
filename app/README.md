@@ -138,7 +138,7 @@ Known, accepted differences from the PHP cockpit:
 
 Sales and invoicing without bookkeeping, under `/erp` (pages in `app/pages/erp`, API in
 `server/api/erp`, logic in `server/lib/erp`, rules shared with the pages in
-`shared/lib/erp.ts`). Tables: migrations `0013` to `0018`, bank statements `0059`.
+`shared/lib/erp.ts`). Tables: migrations `0013` to `0018`, bank statements `0059` and `0066`.
 
 | Module | What it does |
 | --- | --- |
@@ -148,7 +148,7 @@ Sales and invoicing without bookkeeping, under `/erp` (pages in `app/pages/erp`,
 | Recurring invoices | On each date the background jobs write a draft for the period (Leistungszeitraum on the invoice); finalizing stays manual. An article can carry a rhythm (e.g. "Wartung jährlich", 12 months) that sets the interval. A recurring invoice marked as **maintenance contract** of a company app (its project = the app's repository) feeds `KOMPANIE_WARTUNG` and the app (see the main README, *Maintenance contracts*). |
 | Quotes and orders | Angebote (A-) and Auftragsbestätigungen (AB-) as PDF; quote → order → invoice draft. |
 | Time and services | Hours or flat services per customer, project and order; selected entries become one invoice draft. |
-| Bank statements | Kontoauszüge as CAMT files (camt.053, camt.052, also zipped; `server/lib/erp/camt.ts`) or Revolut's CSV (`server/lib/erp/revolutCsv.ts`; Revolut Pro offers no CAMT and no API, the CSV names no IBAN, so the product "Pro" marks the business account and pocket rows are left out). The business account (the IBAN of the settings) keeps the file unchanged and every booking; a booking already known from an earlier file is skipped, transfers between own accounts (e.g. a tax pocket) are set aside at once. Any other account counts as private: the upload is only read, the page shows the debits that fit an incoming invoice, and only the confirmed ones are stored (the file and all other bookings are dropped). Suggestions come from invoice number, amount, known account and name (`server/lib/erp/bankMatch.ts`); assigning marks the invoice as paid on the booking day with the amount debited and from which account. Paid from a private account counts as Privateinlage in the report and the export. Only super users. |
+| Bank statements | Kontoauszüge as CAMT files (camt.053, camt.052, also zipped; `server/lib/erp/camt.ts`) or Revolut's CSV (`server/lib/erp/revolutCsv.ts`; Revolut Pro offers no CAMT and no API, the CSV names no IBAN, so the product "Pro" marks the business account and pocket rows are left out). The business account (the IBAN of the settings) keeps the file unchanged and every booking; a booking already known from an earlier file is skipped, transfers between own accounts (e.g. a tax pocket) are set aside at once. Any other account counts as private: the upload is only read, the page shows the debits that fit an incoming invoice, and only the confirmed ones are stored (the file and all other bookings are dropped). Suggestions come from invoice number, amount, known account and name (`server/lib/erp/bankMatch.ts`); assigning marks the invoice as paid on the booking day with the amount debited and from which account. Money coming in on the business account is assigned to the outgoing invoice the customer paid (or a supplier's credit note): it becomes a payment on the booking day, with the Skonto if exactly the offered Skonto is missing; a payment already entered by hand is linked instead of counted twice, and a payment from a booking is removed only by undoing the assignment. Paid from a private account counts as Privateinlage in the report and the export. Only super users. |
 | Export and evaluation | ZIP of a period with every document and file as stored plus CSV lists; yearly sums (by invoice date and by payment date, as the EÜR counts) and the § 19 UStG limits. |
 
 **The e-invoice stays in PHP.** `server/lib/erp/engine.ts` runs `php bin/invoice.php render|read`
@@ -311,7 +311,8 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
   incoming invoice file, as text plus image or embedded PDF), `assets.ts` (`list_assets`, `create_asset`: fixed
   assets, super), `vat.ts` (`get_vat_return`: the VAT return months with their payments, super; unlike the page it fetches no
   ECB rates; `record_vat_payment`: notes a transfer to the tax office, with drafts), `appOrders.ts`
-  (`list_app_orders`, `create_app_order`: orders of the club app; accepting stays in the browser), `euer.ts` (`get_annual_returns`: state of the yearly returns; `get_euer`: the profit
+  (`list_app_orders`, `create_app_order`: orders of the club app; accepting stays in the browser), `bank.ts` (`list_bank_transactions`: bookings of the statements with
+  suggestions; assigning stays in the browser), `euer.ts` (`get_annual_returns`: state of the yearly returns; `get_euer`: the profit
   statement of a year by the lines of the official form; `set_paid_from`, `add_euer_entry`: fill in what is missing, with drafts; super) and `registry.ts` (the list). Every new ERP page gets its tools here too (read, and drafts where it fits). Amounts keep their cents
   and get a euro text next to them (`shape.ts`, `withEuro`); lists are paged (50, at most 200).
   Each tool names its area (`shared/lib/access.ts`); `tools/list` shows only the tools the user's roles

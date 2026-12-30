@@ -230,7 +230,7 @@ async function sendReminder() {
 }
 
 const EVENTS: Record<string, string> = {
-  'created': 'Angelegt', 'finalized': 'Festgeschrieben', 'sent': 'Gesendet an', 'payment': 'Zahlung', 'payment-deleted': 'Zahlung gelöscht',
+  'created': 'Angelegt', 'finalized': 'Festgeschrieben', 'sent': 'Gesendet an', 'payment': 'Zahlung', 'payment-deleted': 'Zahlung gelöscht', 'payment-date': 'Zahlungsdatum angepasst',
   'reminded': 'Gemahnt', 'cancelled': 'Storniert', 'corrected': 'Rechnungskorrektur', 'vat-check': 'USt-IdNr. beim BZSt geprüft',
 }
 const state = computed(() => INVOICE_STATES[invoice.value?.state ?? 'draft']!)

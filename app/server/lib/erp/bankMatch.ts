@@ -1,4 +1,5 @@
-import { addDays, type CurrencyAmounts, euroPending } from '#shared/lib/erp'
+import type { BankIncomeCandidate } from '#shared/types/erp'
+import { addDays, type CurrencyAmounts, daysBetween, euroPending } from '#shared/lib/erp'
 
 // Which incoming invoice a booking on the bank statement paid. Pure, so it is unit tested.
 // Nothing is assigned here: the page shows the best candidate as a suggestion and the user
@@ -132,7 +133,7 @@ export function showForPrivate(c: Candidate): boolean {
 
 /** Whether a candidate is safe enough to be offered as "Passt zu". */
 function convincing(c: Candidate, next: Candidate | undefined): boolean {
-  const firm = c.reasons.includes('gleicher Betrag') || c.reasons.includes('Rechnungsnummer im Verwendungszweck')
+  const firm = ['gleicher Betrag', WITH_SKONTO, 'Rechnungsnummer im Verwendungszweck'].some(r => c.reasons.includes(r))
   return c.score >= MIN_SCORE && firm && (next === undefined || c.score - next.score >= LEAD)
 }
 
@@ -141,8 +142,12 @@ function convincing(c: Candidate, next: Candidate | undefined): boolean {
  * bookings are served in the order of their best score, so the surest pair wins.
  */
 export function suggest(bookings: MatchBooking[], invoices: MatchInvoice[], hints: Map<number, SupplierHints>): Map<number, { suggestion: Candidate | null, candidates: Candidate[] }> {
-  const all = bookings.map(b => ({ booking: b, list: candidates(b, invoices, hints) }))
-  const result = new Map(all.map(a => [a.booking.id, { suggestion: null as Candidate | null, candidates: a.list }]))
+  return pick(bookings.map(b => ({ booking: b, list: candidates(b, invoices, hints) })))
+}
+
+/** The suggestions out of the candidates of each booking, the surest pair first. */
+function pick<T extends Candidate>(all: { booking: MatchBooking, list: T[] }[]): Map<number, { suggestion: T | null, candidates: T[] }> {
+  const result = new Map(all.map(a => [a.booking.id, { suggestion: null as T | null, candidates: a.list }]))
   const taken = new Set<number>()
   const order = [...all].sort((a, b) => (b.list[0]?.score ?? 0) - (a.list[0]?.score ?? 0) || a.booking.id - b.booking.id)
   for (const { booking, list } of order) {
@@ -154,6 +159,88 @@ export function suggest(bookings: MatchBooking[], invoices: MatchInvoice[], hint
     }
   }
   return result
+}
+
+// ---- Money coming in: which outgoing invoice a customer paid -------------------------------
+
+const WITH_SKONTO = 'Betrag abzüglich Skonto'
+
+/** An outgoing invoice that is still (partly) open, or has a payment entered by hand to link. */
+export interface MatchOutgoing {
+  id: number
+  number: string
+  customerId: number
+  customerName: string
+  issueDate: string
+  /** Still to be paid; 0 when a payment entered by hand already covers it. */
+  openCents: number
+  /** Skonto the customer may still deduct; 0 = none offered or already used. */
+  skontoCents: number
+  /** Payments entered by hand that no booking is assigned to yet. */
+  handPayments: { id: number, paidOn: string, amountCents: number }[]
+}
+
+/** How many days a payment entered by hand may lie from the booking to be the same money. */
+const SAME_PAYMENT_DAYS = 10
+
+/**
+ * The payment entered by hand that a credit is, so it is not counted twice as income. On an
+ * invoice that is already settled any payment of that amount counts; on an open one only a
+ * near one, as a customer may pay two equal instalments.
+ */
+export function handPayment(invoice: Pick<MatchOutgoing, 'openCents' | 'handPayments'>, booking: { amountCents: number, bookingDate: string }): number | null {
+  const near = invoice.handPayments
+    .map(p => ({ ...p, days: Math.abs(daysBetween(p.paidOn, booking.bookingDate)) }))
+    .filter(p => p.amountCents === booking.amountCents && (invoice.openCents === 0 || p.days <= SAME_PAYMENT_DAYS))
+    .sort((a, b) => a.days - b.days || a.id - b.id)
+  return near[0]?.id ?? null
+}
+
+/** The Skonto a customer deducted: exactly what the invoice offers and the payment is short of. */
+export function deductedSkonto(invoice: Pick<MatchOutgoing, 'openCents' | 'skontoCents'>, amountCents: number): number {
+  return invoice.skontoCents > 0 && amountCents + invoice.skontoCents === invoice.openCents ? invoice.skontoCents : 0
+}
+
+/** The outgoing invoices one credit may have paid, best first; the same points as for debits. */
+export function incomeCandidates(booking: MatchBooking, invoices: MatchOutgoing[], accounts: Map<number, string[]>): BankIncomeCandidate[] {
+  if (booking.amountCents <= 0) return []
+  const out: BankIncomeCandidate[] = []
+  for (const invoice of invoices) {
+    const byHand = handPayment(invoice, booking) !== null
+    if (invoice.openCents === 0 && !byHand) continue
+    const skontoCents = byHand ? 0 : deductedSkonto(invoice, booking.amountCents)
+    let score = 0
+    const reasons: string[] = []
+    if (mentionsNumber(booking, invoice.number)) {
+      score += 50
+      reasons.push('Rechnungsnummer im Verwendungszweck')
+    }
+    if (byHand || booking.amountCents === invoice.openCents) {
+      score += 40
+      reasons.push('gleicher Betrag')
+    }
+    else if (skontoCents > 0) {
+      score += 40
+      reasons.push(WITH_SKONTO)
+    }
+    if (booking.counterpartyIban !== null && (accounts.get(invoice.customerId) ?? []).includes(booking.counterpartyIban)) {
+      score += 35
+      reasons.push('bekanntes Konto des Kunden')
+    }
+    if (mentionsName(booking, invoice.customerName)) {
+      score += 20
+      reasons.push('Name des Kunden')
+    }
+    // Money for an invoice comes after it, however late.
+    if (booking.bookingDate < invoice.issueDate) score -= 30
+    if (byHand) reasons.push('Zahlung schon von Hand erfasst')
+    if (score > 0) out.push({ invoiceId: invoice.id, score, reasons, skontoCents })
+  }
+  return out.sort((a, b) => b.score - a.score || a.invoiceId - b.invoiceId)
+}
+
+export function suggestIncome(bookings: MatchBooking[], invoices: MatchOutgoing[], accounts: Map<number, string[]>): Map<number, { suggestion: BankIncomeCandidate | null, candidates: BankIncomeCandidate[] }> {
+  return pick(bookings.map(b => ({ booking: b, list: incomeCandidates(b, invoices, accounts) })))
 }
 
 /** Who the company is, to spot transfers between its own accounts. */
