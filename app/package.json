@@ -53,16 +53,16 @@
   },
   "overrides": {
     "@mapbox/node-pre-gyp": {
-      "tar": "^8.0.2"
+      "tar": "^8.2.2"
     },
     "js-beautify": {
       "glob": "^14.0.6"
     },
     "editorconfig": {
-      "minimatch": "^11.0.8"
+      "minimatch": "^11.0.25"
     },
     "readdir-glob": {
-      "minimatch": "^11.0.8"
+      "minimatch": "^11.0.25"
     }
   }
 }
