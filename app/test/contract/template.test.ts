@@ -35,6 +35,7 @@ describe('example heartbeat of the company app', () => {
       expect(report!.version).toBe(input.version)
       expect(report!.variant).toBe(input.variant)
       expect(report!.cronKind).toBe((input.cron as Record<string, unknown>).kind)
+      expect(report!.testSystem).toBe(input.test === true ? 1 : 0)
       if (input.usage !== undefined) {
         const usage = input.usage as { users: number, active: Record<string, number>, areas: Record<string, number> }
         expect(report!.usage).toEqual({ users: usage.users, ...usage.active, areas: usage.areas })

@@ -126,10 +126,10 @@ export class InstallationWriter implements InstallationStore {
     const heartbeat = report.kind === 'heartbeat'
     await run(this.pool, `UPDATE installations SET kompanie = ?, variant = ?, version = ?, php = ?, db_driver = ?, cron_kind = ?, cron_last = ?, checks = ?, errors = ?, details = ?,
       features = ?, update_ok = ?, update_at = ?, update_to = ?, update_check_ok = ?, gallery_ok = ?, gallery_at = ?,
-      maintenance = ?, last_seen = ?${heartbeat ? ', last_heartbeat = ?' : ''} WHERE id = ?`, [
+      maintenance = ?, test_system = ?, last_seen = ?${heartbeat ? ', last_heartbeat = ?' : ''} WHERE id = ?`, [
       report.kompanie, report.variant, report.version, report.php, report.dbDriver, report.cronKind, report.cronLast, checks, errors, details,
       report.features.join(','), report.updateOk, report.updateAt, report.updateTo, report.updateCheckOk, report.galleryOk, report.galleryAt,
-      report.maintenance, now, ...(heartbeat ? [now, report.installation] : [report.installation]),
+      report.maintenance, report.testSystem, now, ...(heartbeat ? [now, report.installation] : [report.installation]),
     ])
     if (heartbeat) {
       await run(this.pool, 'INSERT INTO status_heartbeats (installation_id, received_at, version, checks, errors, details, cron_kind) VALUES (?, ?, ?, ?, ?, ?, ?)',

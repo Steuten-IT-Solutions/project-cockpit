@@ -69,6 +69,7 @@ export interface Format2 extends StatusRow {
   cronLast: string | null
   features: string[]
   maintenance: number
+  testSystem: number
   sent: number
   nonce: string
   key: string | null
@@ -183,6 +184,8 @@ export function fromFormat2(input: unknown, org: string, now: number): Format2 |
     features: featureList(report.features),
     // Maintenance mode: true only, the reason is never sent.
     maintenance: report.maintenance === true ? 1 : 0,
+    // Marked as a test system by its admin (since Kompanie-App 0.19); older apps do not send it.
+    testSystem: report.test === true ? 1 : 0,
     sent,
     nonce,
     key,

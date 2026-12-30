@@ -67,6 +67,7 @@ export function hydrateInstallation(row: typeof installations.$inferSelect): Ins
     galleryOk: row.galleryOk,
     galleryAt: row.galleryAt,
     maintenance: row.maintenance,
+    testSystem: row.testSystem,
     firstSeen: row.firstSeen,
     lastSeen: row.lastSeen,
     lastHeartbeat: row.lastHeartbeat,

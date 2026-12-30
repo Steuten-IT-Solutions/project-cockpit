@@ -83,6 +83,8 @@ export interface Installation {
   galleryOk: boolean | null
   galleryAt: string | null
   maintenance: boolean
+  /** An admin marked this app as a test system (migrations/0062). */
+  testSystem: boolean
   firstSeen: string
   lastSeen: string
   lastHeartbeat: string | null

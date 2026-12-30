@@ -200,6 +200,7 @@ export const installations = mysqlTable('installations', {
   galleryOk: boolean('gallery_ok'),
   galleryAt: dt('gallery_at'),
   maintenance: boolean('maintenance').notNull().default(false),
+  testSystem: boolean('test_system').notNull().default(false),
   usageCounts: text('usage_counts'),
   firstSeen: dt('first_seen').notNull(),
   lastSeen: dt('last_seen').notNull(),

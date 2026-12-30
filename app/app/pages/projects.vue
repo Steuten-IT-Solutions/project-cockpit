@@ -197,6 +197,7 @@ async function runJobs() {
             {{ variantLabel(i.variant) }} · Version {{ i.version }} · PHP {{ i.php }} / {{ i.dbDriver }}
           </p>
           <div class="my-3 flex flex-wrap gap-1.5">
+            <ToneBadge v-if="i.testSystem" label="Test" tone="neutral" />
             <ToneBadge v-if="light(i, (alertsByInstallation[i.id] ?? []).length > 0) === 'ok'" label="in Ordnung" tone="ok" />
             <ToneBadge v-else-if="light(i, (alertsByInstallation[i.id] ?? []).length > 0) === 'warn'" label="Hinweise" tone="warn" />
             <ToneBadge v-else-if="light(i, (alertsByInstallation[i.id] ?? []).length > 0) === 'maintenance'" label="in Wartung" tone="neutral" />

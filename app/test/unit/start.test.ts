@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { attentionItems, firstNameOf, greeting, openTaskCount, type AttentionInput, type OpenTasks } from '../../shared/lib/start'
 
-const empty: AttentionInput = { hasSettings: true, drafts: 0, incomingDueSoon: 0, overdueList: [], mailWaiting: 0, appOrders: 0, bugReports: 0, alerts: [], projects: [] }
+const empty: AttentionInput = { hasSettings: true, drafts: 0, incomingDueSoon: 0, overdueList: [], mailWaiting: 0, appOrders: 0, bugReports: 0, alerts: [], testSystems: [], projects: [] }
 
 describe('attentionItems', () => {
+  it('names test systems in their alerts', () => {
+    const alerts = [{ id: 1, kompanie: 'org/a', alertKey: 'silent', installationId: 'x' }, { id: 2, kompanie: 'org/a', alertKey: 'silent', installationId: 'y' }]
+    expect(attentionItems({ ...empty, alerts, testSystems: ['x'] }).map(i => i.detail)).toEqual(['Testsystem · Kein Lebenszeichen', 'Kein Lebenszeichen'])
+  })
+
   it('is empty when nothing needs attention', () => {
     expect(attentionItems(empty)).toEqual([])
     expect(attentionItems({ ...empty, projects: [{ id: 1, name: 'site', ciStatus: 'completed', ciConclusion: 'success' }] })).toEqual([])
@@ -15,7 +20,7 @@ describe('attentionItems', () => {
       drafts: 2,
       mailWaiting: 1,
       overdueList: [{ id: 7, number: 'R-2026-0003', customerName: 'Müller Bau GmbH', dueDate: '2026-11-20', openCents: 89000, reminderLevel: 2 }],
-      alerts: [{ id: 3, kompanie: 'org/kompanie-musterstadt', alertKey: 'stale' }],
+      alerts: [{ id: 3, kompanie: 'org/kompanie-musterstadt', alertKey: 'stale', installationId: null }],
       projects: [{ id: 5, name: 'kompanie-app', ciStatus: 'completed', ciConclusion: 'failure' }],
     })
     expect(items.map(i => i.key)).toEqual(['invoice-7', 'alert-3', 'ci-5', 'mailbox', 'drafts'])

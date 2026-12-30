@@ -50,6 +50,10 @@ const sum = (errors: Record<string, number>) => Object.values(errors).reduce((a,
             Zustand
           </h2>
         </template>
+        <p v-if="data.installation.testSystem" class="mb-3 text-sm">
+          <ToneBadge label="Test" tone="neutral" />
+          Ein Admin hat die App als Testsystem gekennzeichnet; sie verschickt keine E-Mails und Benachrichtigungen.
+        </p>
         <p v-if="data.installation.maintenance" class="mb-3 text-sm">
           <ToneBadge label="in Wartung" tone="neutral" />
           Ein Admin hat die App gesperrt; Hintergrundaufgaben pausieren, rote Ampeln lösen keine Warnung aus.
