@@ -37,7 +37,8 @@ describe('status report validation', () => {
         expect(result).toBeNull()
         return
       }
-      const expected = camel(c.result)
+      // testSystem came after the PHP cockpit, which does not know it.
+      const expected = { ...camel(c.result), ...(c.format === 2 ? { testSystem: 0 } : {}) }
       // PHP names it db_driver like the column; features stay a list.
       const features = (r: Record<string, unknown>) => (Array.isArray(r.features) ? { features: r.features } : {})
       expect({ ...(emptyAsObject(result) as object), ...features(result as unknown as Record<string, unknown>) })
@@ -65,6 +66,12 @@ describe('feature and area keys', () => {
       cron: { kind: 'systemd' }, features: { a: 'events' }, format: 3, usage: { users: 'viele' },
     })
     expect(report).toMatchObject({ version: '?', variant: 'docker', checks: {}, errors: {}, details: {}, cronKind: 'systemd', features: [], usage: null })
+  })
+
+  it('takes over the mark of a test system, true only', () => {
+    expect(check({})?.testSystem).toBe(0)
+    expect(check({ test: true })?.testSystem).toBe(1)
+    expect(check({ test: 'ja' })?.testSystem).toBe(0)
   })
 
   it('still refuses what identifies or protects a report', () => {

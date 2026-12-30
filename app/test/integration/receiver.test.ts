@@ -109,6 +109,14 @@ describe('receiver', () => {
     expect(await sql('SELECT kompanie FROM installations')).toEqual([{ kompanie: `${ORG}/kompanie-neu` }])
     expect(await sql('SELECT code, detail FROM status_events')).toEqual([{ code: 'UPDATE_FAILED', detail: 'download_http_503' }])
     expect(await sql('SELECT COUNT(*) AS n FROM status_heartbeats')).toEqual([{ n: 2 }])
+
+    // An app marked as a test system says so in every report, and no longer once the mark is gone.
+    const marked = async () => (await sql('SELECT test_system FROM installations WHERE id = ?', [ID]) as Record<string, unknown>[])[0]!.test_system
+    expect(await marked()).toBe(0)
+    expect(await post('/', heartbeat({ test: true }))).toEqual([201, ''])
+    expect(await marked()).toBe(1)
+    expect(await post('/', heartbeat())).toEqual([201, ''])
+    expect(await marked()).toBe(0)
   })
 
   it('blocks replays', async () => {

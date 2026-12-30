@@ -326,6 +326,10 @@ describe('alerts', () => {
     expect([...wantedAlerts([m], [], NOW).keys()]).toEqual([])
     expect([...wantedAlerts([{ ...m, lastHeartbeat: at(3 * 3600) }], [], NOW).keys()]).toEqual([`${'f'.repeat(32)}|silent`])
 
+    // A test system raises the same alerts, but says so.
+    const t = { ...installation('8'.repeat(32), 'kompanie-t', 'real', 3 * 3600), testSystem: true }
+    expect(wantedAlerts([t], [], NOW).get(`${'8'.repeat(32)}|silent`)!.detail).toBe('Testsystem: kein Lebenszeichen seit über 2 Stunden')
+
     // A refused report raises "Meldung abgelehnt" at once, until a later report is accepted.
     const r = installation('9'.repeat(32), 'kompanie-r', 'real', 600, {})
     const refused = { ...r, lastSeen: at(600), rejectedAt: at(60), rejectedCode: 'invalid:kompanie' }

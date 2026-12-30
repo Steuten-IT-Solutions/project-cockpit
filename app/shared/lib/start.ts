@@ -26,7 +26,9 @@ export interface AttentionInput {
   mailWaiting: number
   appOrders: number
   bugReports: number
-  alerts: { id: number, kompanie: string, alertKey: string }[]
+  alerts: { id: number, kompanie: string, alertKey: string, installationId: string | null }[]
+  /** Installation ids of test systems: their alerts say so. */
+  testSystems: string[]
   projects: { id: number, name: string, ciStatus: string | null, ciConclusion: string | null }[]
 }
 
@@ -50,7 +52,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     })
   }
   for (const a of input.alerts) {
-    items.push({ key: `alert-${a.id}`, icon: 'i-lucide-triangle-alert', tone: 'fail', title: companyName(a.kompanie), detail: alertLabel(a.alertKey), value: '', to: '/alerts' })
+    items.push({ key: `alert-${a.id}`, icon: 'i-lucide-triangle-alert', tone: 'fail', title: companyName(a.kompanie), detail: (a.installationId !== null && input.testSystems.includes(a.installationId) ? 'Testsystem · ' : '') + alertLabel(a.alertKey), value: '', to: '/alerts' })
   }
   for (const p of input.projects) {
     if (ciBadge(p.ciStatus, p.ciConclusion)[1] === 'fail') {

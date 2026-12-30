@@ -11,6 +11,7 @@ import { cut } from '../text'
 // - event:<code>: a severe error was reported in the last 24 h (not CHECK_ERROR: the red light has its own alert)
 // - release:<version>: several installations on one version reported severe errors in the last 24 h.
 //   Only installations known for a day count, so freshly registered ones cannot raise it.
+// A test system raises the same alerts; their text starts with "Testsystem:" (also in the e-mail).
 // Yellow (warn, error counts) is shown in the cockpit but raises no alert.
 
 export const SILENT_REAL = 2 * 3600
@@ -32,14 +33,14 @@ export interface Wanted {
 export interface StatusEvent { installationId: string, code: string, detail: string | null, version: string, receivedAt: string }
 
 type InstallationLike = Pick<Installation, 'id' | 'kompanie' | 'variant' | 'cronKind' | 'checks' | 'maintenance' | 'firstSeen' | 'lastHeartbeat'>
-  & Partial<Pick<Installation, 'lastSeen' | 'rejectedAt' | 'rejectedCode'>>
+  & Partial<Pick<Installation, 'testSystem' | 'lastSeen' | 'rejectedAt' | 'rejectedCode'>>
 
 /** Wanted alerts by identity (installation id or kompanie, plus alert key). Insertion order matters for opening. */
 export function wantedAlerts(installations: InstallationLike[], events: StatusEvent[], now: number): Map<string, Wanted> {
   const byId = new Map(installations.map(i => [i.id, i]))
   const wanted = new Map<string, Wanted>()
   const add = (i: InstallationLike, key: string, detail: string) => {
-    wanted.set(`${i.id}|${key}`, { installationId: i.id, kompanie: i.kompanie, variant: i.variant, alertKey: key, detail: cut(detail, 255) })
+    wanted.set(`${i.id}|${key}`, { installationId: i.id, kompanie: i.kompanie, variant: i.variant, alertKey: key, detail: cut(i.testSystem ? `Testsystem: ${detail}` : detail, 255) })
   }
   for (const i of installations) {
     const last = utcSeconds(i.lastHeartbeat) ?? utcSeconds(i.firstSeen)

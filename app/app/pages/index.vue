@@ -50,6 +50,7 @@ const attention = computed(() => (erp.value === undefined || erp.value === null)
       appOrders: badges.value.appOrders,
       bugReports: badges.value.bugReports,
       alerts: ops.value?.openAlerts ?? [],
+      testSystems: (ops.value?.installations ?? []).filter(i => i.testSystem).map(i => i.id),
       projects: ops.value?.projects ?? [],
     }))
 const SHOWN = 8

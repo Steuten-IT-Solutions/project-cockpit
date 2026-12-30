@@ -473,6 +473,10 @@ defined in `docs/STATUSMELDUNGEN.md` there.
   last heartbeat wins) for 400 days, and shows them on the installation page; values from 1 to 4
   are shown as "< 5", since in a small company they could point to a single person. Format 2
   stays accepted until every installation is updated.
+- **Test systems** (since Kompanie-App-Template#702): `"test": true` in a report means an admin
+  marked the app as a test system. The cockpit shows it with the badge "Test" and starts the text
+  of its alerts with "Testsystem:"; the alert rules are the same. Apps that do not send the field
+  count as real ones.
 - **Format 1** (old, daily, unsigned) is still accepted until every installation is updated
   and shown separately as a hint.
 

@@ -141,6 +141,7 @@ async function toggleHidden() {
             </dt>
             <dd class="space-y-0.5">
               <p class="flex flex-wrap items-center gap-2">
+                <ToneBadge v-if="i.testSystem" label="Test" tone="neutral" />
                 <ToneBadge
                   :label="LIGHT_LABELS[light(i, (data.alertsByInstallation[i.id] ?? []).length > 0)]"
                   :tone="LIGHT_TONES[light(i, (data.alertsByInstallation[i.id] ?? []).length > 0)]"
