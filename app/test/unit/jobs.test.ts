@@ -2,7 +2,8 @@ import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { Alert, ReleaseRun } from '../../shared/types/cockpit'
 import { GitHubClient, type HttpTransport, nextLink, reason } from '../../server/lib/github/client'
-import { repoSnapshot } from '../../server/lib/github/sync'
+import { latestCiRun, repoSnapshot, syncGitHub } from '../../server/lib/github/sync'
+import type { ProjectRepository } from '../../server/lib/repositories/projects'
 import { coreVersion, isPublishingJob, releaseFromApi, type ReleaseRow } from '../../server/lib/releases/run'
 import { ReleaseSync, type ReleaseStore } from '../../server/lib/releases/sync'
 import { alertMessage, Notifier } from '../../server/lib/status/notifier'
@@ -134,6 +135,51 @@ describe('repository snapshot', () => {
     const row = repoSnapshot({ ...repo(), html_url: 'javascript:alert(1)' }, { tag_name: 'x', html_url: 'https://evil.example/' }, null, 0, 'now')
     expect(row.htmlUrl).toBe('')
     expect(row.releaseUrl).toBeNull()
+  })
+})
+
+describe('Latest CI run', () => {
+  // Fields as GitHub returned them on 2026-12-30; all three "dynamic" kinds share the event.
+  const dependabot = { event: 'dynamic', path: 'dynamic/dependabot/dependabot-updates', name: 'npm_and_yarn in /. for minimatch - Update #1', status: 'completed', conclusion: 'failure' }
+  const codeql = { event: 'dynamic', path: 'dynamic/github-code-scanning/codeql', name: 'Push on main', status: 'completed', conclusion: 'success' }
+  const ci = { event: 'push', path: '.github/workflows/ci.yml', name: 'CI', status: 'completed', conclusion: 'failure' }
+
+  it('skips Dependabot updates but keeps every other run', () => {
+    expect(latestCiRun([dependabot, dependabot, ci, codeql])).toBe(ci)
+    expect(latestCiRun([dependabot, codeql, ci])).toBe(codeql)
+    expect(latestCiRun([dependabot])).toBeNull()
+    expect(latestCiRun([])).toBeNull()
+  })
+
+  /** Syncs one repository whose runs come in the given pages; returns the stored row and the pages asked for. */
+  async function syncWith(pages: unknown[][]) {
+    const asked: number[] = []
+    const { client } = fake((_m, path) => {
+      if (path.startsWith('/app/installations?')) return [200, [{ id: 7, account: { login: 'Org' } }]]
+      if (path.endsWith('/access_tokens')) return [201, { token: 'ghs_test' }]
+      if (path.startsWith('/installation/repositories')) return [200, { repositories: [{ id: 42, full_name: 'Org/app', default_branch: 'main' }] }]
+      const page = /\/actions\/runs\?.*&page=(\d+)/.exec(path)
+      if (page) {
+        asked.push(Number(page[1]))
+        return [200, { workflow_runs: pages[Number(page[1]) - 1] ?? [] }]
+      }
+      return [404, { message: 'Not Found' }]
+    })
+    const rows: { ciWorkflow: string | null }[] = []
+    const store = { upsert: async (row: { ciWorkflow: string | null }) => { rows.push(row) }, markError: async () => {}, markUnavailableExcept: async () => {} }
+    const result = await syncGitHub(client, store as unknown as ProjectRepository, ['org'], 1_790_000_000, '2026-12-30 12:00:00')
+    expect(result.errors).toEqual([])
+    return { row: rows[0]!, asked }
+  }
+
+  it('stores the run behind a failed Dependabot update', async () => {
+    const { row, asked } = await syncWith([[dependabot, codeql]])
+    expect([row.ciWorkflow, asked]).toEqual(['Push on main', [1]])
+  })
+
+  it('reads on when a full page holds only Dependabot updates', async () => {
+    const { row, asked } = await syncWith([Array(30).fill(dependabot), [ci]])
+    expect([row.ciWorkflow, asked]).toEqual(['CI', [1, 2]])
   })
 })
 
