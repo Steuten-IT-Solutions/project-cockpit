@@ -45,6 +45,32 @@ export function repoSnapshot(repo: Record<string, unknown>, release: Record<stri
   }
 }
 
+/** GitHub's own workflow behind every Dependabot update attempt; it is not a file in the repository. */
+const DEPENDABOT_UPDATES = 'dynamic/dependabot/dependabot-updates'
+
+/**
+ * The newest run that says something about the project's own code, or null. Dependabot's update
+ * attempts are skipped: when one fails, a package could not be updated, but nothing is broken.
+ * The path identifies them; the event "dynamic" does not, because CodeQL's runs have it as well.
+ */
+export function latestCiRun(runs: unknown[]): Record<string, unknown> | null {
+  return runs.filter(isRecord).find(run => run.path !== DEPENDABOT_UPDATES) ?? null
+}
+
+const RUNS_PER_PAGE = 30
+const MAX_RUN_PAGES = 4
+
+/** Usually one request; reads on only while a full page holds nothing but Dependabot updates. */
+async function fetchLatestCiRun(client: GitHubClient, path: string, branch: string, token: string) {
+  for (let page = 1; page <= MAX_RUN_PAGES; page++) {
+    const [status, body] = await client.get(`${path}/actions/runs?per_page=${RUNS_PER_PAGE}&page=${page}&branch=${encodeURIComponent(branch)}`, token)
+    const runs = status === 200 && isRecord(body) && Array.isArray(body.workflow_runs) ? body.workflow_runs : []
+    const run = latestCiRun(runs)
+    if (run !== null || runs.length < RUNS_PER_PAGE) return run
+  }
+  return null
+}
+
 export async function syncGitHub(client: GitHubClient, projects: ProjectRepository, allowedAccounts: string[], now: number, syncedAt: string) {
   const allowed = allowedAccounts.map(a => a.toLowerCase())
   const seen: number[] = []
@@ -76,14 +102,13 @@ async function snapshot(client: GitHubClient, repo: Record<string, unknown>, tok
 
   const [releaseStatus, release] = await client.get(`${path}/releases/latest`, token)
   const branch = typeof repo.default_branch === 'string' ? repo.default_branch : 'main'
-  const [runStatus, runs] = await client.get(`${path}/actions/runs?per_page=1&branch=${encodeURIComponent(branch)}`, token)
-  const first = runStatus === 200 && isRecord(runs) && Array.isArray(runs.workflow_runs) ? runs.workflow_runs[0] : null
+  const run = await fetchLatestCiRun(client, path, branch, token)
   const [pullStatus, pulls] = await client.get(`${path}/pulls?state=open&per_page=100`, token)
 
   return repoSnapshot(
     repo,
     releaseStatus === 200 && isRecord(release) ? release : null,
-    isRecord(first) ? first : null,
+    run,
     pullStatus === 200 && Array.isArray(pulls) ? pulls.length : 0,
     syncedAt,
   )
