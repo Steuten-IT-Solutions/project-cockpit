@@ -7,7 +7,7 @@ import { EUER_ENTRY_LINES, EUER_FORM_YEAR, EUER_INVOICE_LINES, EUER_LINES, type 
 // older invoices and adds what the ERP cannot know (money between the accounts, home office).
 useHead({ title: 'Jahresabschluss · Cockpit' })
 
-interface Unknown { id: number, supplierName: string, number: string, kind: string, paidOn: string, paidCents: number }
+interface Unknown { id: number, supplierName: string, number: string, description: string | null, kind: string, paidOn: string, paidCents: number }
 interface Answer { euer: { year: number, result: EuerResult | null, unknownAccounts: Unknown[], hints: string[] }, currentYear: number }
 
 const route = useRoute()
@@ -86,7 +86,7 @@ async function remove(id: number) {
         </h2>
       </template>
       <p class="mb-3 text-sm text-muted">
-        Bei diesen Rechnungen ist nicht eingetragen, von welchem Konto du sie bezahlt hast. Privat bezahlte zählen als Einlage. Der Gewinn ändert sich dadurch nicht.
+        Bei diesen Rechnungen ist nicht eingetragen, von welchem Konto du sie bezahlt hast. Privat bezahlte zählen als Einlage, Erstattungen aufs Privatkonto als Entnahme. Der Gewinn ändert sich dadurch nicht.
       </p>
       <ErpPaidFromBulk :invoices="data.euer.unknownAccounts" @saved="refresh" />
     </UCard>
@@ -119,6 +119,7 @@ async function remove(id: number) {
             <li v-for="(item, k) in r.items" :key="k" class="flex flex-wrap items-center justify-between gap-2 py-1">
               <NuxtLink v-if="item.to" :to="item.to" class="min-w-0 text-primary hover:underline">
                 {{ item.label }}
+                <span v-if="item.detail" class="block text-default">{{ item.detail }}</span>
               </NuxtLink>
               <span v-else class="min-w-0">{{ item.label }}</span>
               <span class="flex items-center gap-2">

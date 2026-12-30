@@ -4,7 +4,7 @@ import { readReceipt, vatPaymentFromInput } from '../../server/lib/erp/vat'
 import { bmfRounding, fetchEcbMonthlyRates, parseEcbCsv } from '../../server/lib/erp/ecbRates'
 
 const invoice = (over: Partial<VatInvoice> = {}): VatInvoice => ({
-  id: 1, supplierName: 'Vercel Inc.', number: 'A-1', kind: 'invoice', issueDate: '2026-11-27', netCents: 1847, taxCents: 0,
+  id: 1, supplierName: 'Vercel Inc.', number: 'A-1', description: null, kind: 'invoice', issueDate: '2026-11-27', netCents: 1847, taxCents: 0,
   currency: 'EUR', originalNetCents: null, category: 'hosting', supplierCountry: 'US', vatCase: null, ...over,
 })
 

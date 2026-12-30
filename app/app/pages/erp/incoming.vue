@@ -16,7 +16,7 @@ const supplierItems = computed(() => [{ value: NEW, label: '+ neuer Lieferant' }
 const file = ref<File | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const showManual = ref(false)
-const form = reactive({ category: 'other', supplierId: NEW, supplierName: '', number: '', issueDate: '', dueDate: '', net: '', tax: '0', iban: '', note: '', currency: 'EUR', euroGross: '', kind: 'invoice', relatedId: NONE })
+const form = reactive({ category: 'other', supplierId: NEW, supplierName: '', number: '', description: '', issueDate: '', dueDate: '', net: '', tax: '0', iban: '', note: '', currency: 'EUR', euroGross: '', kind: 'invoice', relatedId: NONE })
 // "€", or the code of another currency the amounts are typed in.
 const sign = computed(() => form.currency === 'EUR' ? '€' : form.currency)
 // The projects the invoice is split across (components/ErpProjectShares.vue).
@@ -37,7 +37,7 @@ interface Suggestion {
   einvoice: boolean
   source: 'pdf' | 'ocr' | null
   problem: string | null
-  fields: { number: string | null, issueDate: string | null, dueDate: string | null, netCents: number | null, taxCents: number | null,
+  fields: { number: string | null, description: string | null, issueDate: string | null, dueDate: string | null, netCents: number | null, taxCents: number | null,
     iban: string | null, supplierId: number | null, currency: string, kind: 'invoice' | 'credit' } | null
 }
 const suggestion = ref<Suggestion | null>(null)
@@ -61,6 +61,7 @@ async function suggest(selected: File, senderName: string | null) {
     supplierId: f.supplierId !== null ? String(f.supplierId) : NEW,
     supplierName: f.supplierId === null && form.supplierName === '' ? (senderName ?? '') : form.supplierName,
     number: f.number ?? form.number,
+    description: f.description ?? form.description,
     issueDate: f.issueDate ?? form.issueDate,
     dueDate: f.dueDate ?? form.dueDate,
     net: f.netCents !== null ? priceText(f.netCents) : form.net,
@@ -164,7 +165,7 @@ async function upload() {
     if (fileInput.value) fileInput.value.value = ''
     showManual.value = false
     suggestion.value = null
-    Object.assign(form, { supplierId: NEW, supplierName: '', number: '', issueDate: '', dueDate: '', net: '', tax: '0', iban: '', note: '', currency: 'EUR', euroGross: '', kind: 'invoice', relatedId: NONE })
+    Object.assign(form, { supplierId: NEW, supplierName: '', number: '', description: '', issueDate: '', dueDate: '', net: '', tax: '0', iban: '', note: '', currency: 'EUR', euroGross: '', kind: 'invoice', relatedId: NONE })
     shares.value = [{ projectId: NONE, share: '' }]
     await refresh()
     if (result.warnings.length === 0) await navigateTo(`/erp/incoming-invoice?id=${result.id}`)
@@ -224,6 +225,8 @@ const selectModel = (key: 'supplierId' | 'category' | 'projectId') => computed({
 const supplierFilter = selectModel('supplierId')
 const categoryFilter = selectModel('category')
 const projectFilter = selectModel('projectId')
+// Invoices that do not say yet what was bought (components/ErpDescribeBulk.vue).
+const undescribed = computed(() => (data.value?.invoices ?? []).filter(i => i.description === null && i.status !== 'discarded').length)
 const listSum = computed(() => list.value.reduce((s, i) => s + signed(i), 0))
 const openSum = computed(() => (data.value?.invoices ?? []).filter(i => i.status === 'open' && i.kind === 'invoice').reduce((s, i) => s + i.grossCents, 0))
 // What the sums in euros leave out: invoices whose euro amount is not known yet.
@@ -299,6 +302,7 @@ const { open: openFile, busy: fileBusy } = useOpenFile()
         </ul>
       </div>
     </UCard>
+    <ErpDescribeBulk v-if="undescribed > 0" :count="undescribed" @saved="refresh" />
     <div class="grid gap-4 lg:grid-cols-5">
       <UCard class="lg:col-span-3">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -325,7 +329,7 @@ v-for="f in [['all', 'Alle Arten'], ['invoice', 'Rechnungen'], ['credit', 'Gutsc
         </div>
         <div class="mb-3 space-y-2">
           <div class="flex gap-2">
-            <UInput v-model="search.query" icon="i-lucide-search" placeholder="Suchen: Lieferant, Nummer, Notiz, Betrag" class="flex-1" />
+            <UInput v-model="search.query" icon="i-lucide-search" placeholder="Suchen: Lieferant, Gekauftes, Nummer, Betrag" class="flex-1" />
             <UButton color="neutral" :variant="showFilters || isFiltered(search) ? 'soft' : 'outline'" icon="i-lucide-sliders-horizontal" @click="showFilters = !showFilters">
               Filter
             </UButton>
@@ -361,6 +365,7 @@ v-for="f in [['all', 'Alle Arten'], ['invoice', 'Rechnungen'], ['credit', 'Gutsc
             >
               <strong>{{ i.supplierName }}</strong> <span class="text-muted">{{ i.number }}</span>
               <template #detail>
+                <span v-if="i.description" class="block text-default">{{ i.description }}</span>
                 <span v-if="euroPending(i) && i.status === 'open'" class="text-warning">Euro-Betrag fehlt · </span>{{ day(i.issueDate) }} · {{ INCOMING_CATEGORIES[i.category] }}<span v-if="i.dueDate && i.status === 'open'" :class="i.dueDate < data.today ? 'text-error' : ''"> · fällig {{ day(i.dueDate) }}</span>
                 <span v-if="i.format !== 'other'"> · E-Rechnung</span>
                 <span v-if="creditsOf.get(i.id)"> · Gutschriften {{ euro(-creditsOf.get(i.id)!) }}</span>
@@ -426,6 +431,9 @@ v-for="f in [['all', 'Alle Arten'], ['invoice', 'Rechnungen'], ['credit', 'Gutsc
             </UFormField>
             <UFormField v-if="form.supplierId === NEW" label="Name des neuen Lieferanten">
               <UInput v-model="form.supplierName" :maxlength="100" class="w-full" />
+            </UFormField>
+            <UFormField label="Was wurde gekauft?">
+              <UInput v-model="form.description" :maxlength="200" placeholder="z. B. Schreibtisch" class="w-full" />
             </UFormField>
             <div class="grid grid-cols-2 gap-3">
               <UFormField :label="form.kind === 'credit' ? 'Nummer der Gutschrift' : 'Rechnungsnummer'">

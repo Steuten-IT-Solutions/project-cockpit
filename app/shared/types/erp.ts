@@ -277,6 +277,8 @@ export interface IncomingInvoice {
   /** For a credit: the incoming invoice it refers to, if known. */
   relatedId: number | null
   number: string
+  /** What was bought; null when not said yet. */
+  description: string | null
   issueDate: string
   dueDate: string | null
   netCents: number

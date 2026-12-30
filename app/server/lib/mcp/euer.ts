@@ -14,7 +14,7 @@ const getEuer: EuerTool = {
   name: 'get_euer',
   title: 'Jahresabschluss (EÜR) anzeigen',
   description: 'Die Einnahmenüberschussrechnung eines Jahres für Kleinunternehmer, sortiert nach den Zeilen der Anlage EÜR (line = Zeilennummer im Formular 2026): '
-    + 'Einnahmen, Ausgaben mit Umsatzsteuer-Zahlungen und Abschreibungen, Gewinn, Entnahmen und Einlagen, je Zeile mit den Belegen. '
+    + 'Einnahmen, Ausgaben mit Umsatzsteuer-Zahlungen und Abschreibungen, Gewinn, Entnahmen und Einlagen, je Zeile mit den Belegen (detail = was gekauft wurde). Eine Erstattung aufs Privatkonto mindert die Ausgabe und zählt als Entnahme. '
     + 'unknownAccounts = bezahlte Eingangsrechnungen, bei denen „Bezahlt von“ fehlt (set_paid_from), hints = was fehlt oder zu prüfen ist.',
   area: 'super',
   inputSchema: objectSchema({ year: { type: 'integer', minimum: 2000, maximum: 2100, description: 'Jahr, Standard: laufendes Jahr.' } }),

@@ -292,6 +292,7 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
                 {{ day(l.invoice.issueDate) }} · {{ l.invoice.supplierName }} · {{ l.invoice.number }}<template v-if="l.invoice.kind === 'credit'">
                   (Gutschrift)
                 </template>
+                <span v-if="l.invoice.description" class="block text-muted">{{ l.invoice.description }}</span>
               </NuxtLink>
               <span class="text-right">
                 <template v-if="l.invoice.currency !== 'EUR' && l.invoice.originalNetCents !== null">
@@ -465,6 +466,9 @@ async function saveRate(r: { currency: string, period: string, rate: number | nu
             <NuxtLink :to="`/erp/incoming-invoice?id=${f.invoice.id}`" class="font-medium text-highlighted hover:underline">
               {{ f.invoice.supplierName }} · {{ f.invoice.number }}
             </NuxtLink>
+            <p v-if="f.invoice.description">
+              {{ f.invoice.description }}
+            </p>
             <p class="text-xs text-muted">
               {{ day(f.invoice.issueDate) }} · {{ f.invoice.supplierCountry ?? 'Land fehlt' }} · {{ f.suggestion.reason }}
               <UBadge v-if="f.invoice.vatCase === null && !f.suggestion.sure" color="warning" variant="subtle" label="prüfen" class="ml-1" />

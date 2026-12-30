@@ -45,7 +45,7 @@ const getVatReturn: VatTool = {
         missingRates: rateNotDueYet(m.period, today) ? [] : m.missingRates,
         pendingRates: rateNotDueYet(m.period, today) ? m.missingRates.map(currency => ({ currency, expectedOn: rateExpectedOn(m.period) })) : [],
         invoices: m.lines.map(l => ({
-          id: l.invoice.id, supplierName: l.invoice.supplierName, number: l.invoice.number, issueDate: l.invoice.issueDate,
+          id: l.invoice.id, supplierName: l.invoice.supplierName, number: l.invoice.number, description: l.invoice.description, issueDate: l.invoice.issueDate,
           currency: l.invoice.currency, originalNet: l.invoice.originalNetCents === null ? null : currencyText(l.invoice.originalNetCents, l.invoice.currency), vatCase: l.vatCase, vatCaseLabel: VAT_CASE_LABELS[l.vatCase],
           baseCents: l.baseCents,
         })),

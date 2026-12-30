@@ -20,7 +20,7 @@ if (error.value?.statusCode === 404) {
 useHead({ title: computed(() => `${data.value?.invoice.supplierName ?? 'Eingangsrechnung'} · Cockpit`) })
 const { busy, run } = useAction()
 
-const form = reactive({ number: '', issueDate: '', dueDate: '', net: '', tax: '', category: 'other', iban: '', note: '', currency: 'EUR', euroGross: '', kind: 'invoice', relatedId: 'none' })
+const form = reactive({ number: '', description: '', issueDate: '', dueDate: '', net: '', tax: '', category: 'other', iban: '', note: '', currency: 'EUR', euroGross: '', kind: 'invoice', relatedId: 'none' })
 const sign = computed(() => form.currency === 'EUR' ? '€' : form.currency)
 const shares = ref<ShareForm[]>([])
 function fill() {
@@ -28,7 +28,7 @@ function fill() {
   if (!i) return
   Object.assign(form, {
     // An invoice in another currency is edited in its own amounts (converted on saving).
-    number: i.number, issueDate: i.issueDate, dueDate: i.dueDate ?? '', net: priceText(i.originalNetCents ?? i.netCents), tax: priceText(i.originalTaxCents ?? i.taxCents),
+    number: i.number, description: i.description ?? '', issueDate: i.issueDate, dueDate: i.dueDate ?? '', net: priceText(i.originalNetCents ?? i.netCents), tax: priceText(i.originalTaxCents ?? i.taxCents),
     category: i.category, iban: i.iban ?? '', note: i.note ?? '', currency: i.currency, euroGross: i.currency === 'EUR' || euroPending(i) ? '' : priceText(i.grossCents),
     kind: i.kind, relatedId: i.relatedId !== null ? String(i.relatedId) : 'none',
   })
@@ -182,6 +182,9 @@ v-if="ibanChanged" color="error" variant="subtle" icon="i-lucide-shield-alert"
           </h2>
         </template>
         <form class="space-y-3" @submit.prevent="auto.flush()">
+          <UFormField label="Was wurde gekauft?">
+            <UInput v-model="form.description" :maxlength="200" placeholder="z. B. Schreibtisch" class="w-full" :disabled="data.invoice.status === 'discarded'" />
+          </UFormField>
           <div class="grid grid-cols-2 gap-3">
             <UFormField :label="form.kind === 'credit' ? 'Nummer der Gutschrift' : 'Rechnungsnummer'">
               <UInput v-model="form.number" :maxlength="60" class="w-full" :disabled="data.invoice.status === 'discarded'" />

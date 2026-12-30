@@ -4,7 +4,7 @@ import { computeEuer, EUER_ENTRY_LINES, EUER_INVOICE_LINES, euerEntryFromInput, 
 // The EÜR of a small business; the amounts are worked out by hand.
 
 const none = { tangibleCents: 0, intangibleCents: 0, gwgCents: 0, poolCents: 0, disposalBookCents: 0, proceedsCents: 0, privateUseCents: 0, bookEndCents: 0 }
-const invoice = (more: Partial<EuerInvoice>): EuerInvoice => ({ id: 1, supplierName: 'Strato', number: 'R1', kind: 'invoice', category: 'hosting', euerLine: null, paidOn: '2026-07-01', paidCents: 1000, capitalizedCents: 0, paidFrom: 'business', ...more })
+const invoice = (more: Partial<EuerInvoice>): EuerInvoice => ({ id: 1, supplierName: 'Strato', number: 'R1', description: null, kind: 'invoice', category: 'hosting', euerLine: null, paidOn: '2026-07-01', paidCents: 1000, capitalizedCents: 0, paidFrom: 'business', ...more })
 const input = (more: Partial<EuerInput> = {}): EuerInput => ({ year: 2026, receivedCents: 0, invoices: [], vatPayments: [], depreciation: none, contributedCents: 0, withdrawnCents: 0, entries: [], ...more })
 const cents = (i: EuerInput) => Object.fromEntries(computeEuer(i).rows.map(r => [r.key, r.cents]))
 
@@ -38,7 +38,7 @@ describe('computeEuer', () => {
     const result = computeEuer(input({
       invoices: [
         invoice({ id: 1, paidCents: 54997, capitalizedCents: 54997, paidFrom: 'private' }),
-        invoice({ id: 2, kind: 'credit', paidCents: 1727, paidFrom: 'private' }),
+        invoice({ id: 2, kind: 'credit', description: 'Claude Max', paidCents: 1727, paidFrom: 'private' }),
         invoice({ id: 3, paidCents: 700, paidFrom: null }),
       ],
       vatPayments: [{ period: '2026-11', paidOn: '2026-12-10', amountCents: 2405, paidFrom: 'private' }],
@@ -47,6 +47,7 @@ describe('computeEuer', () => {
     }))
     expect(result.depositsCents).toBe(54997 + 2405 + 12672)
     expect(result.withdrawalsCents).toBe(1727)
+    expect(result.rows.find(r => r.key === 'withdrawals')!.items).toMatchObject([{ label: 'Erstattung aufs Privatkonto: Strato · R1', detail: 'Claude Max' }])
     expect(result.profitCents).toBe(-(67669 + 2405 + 700 - 1727))
   })
 

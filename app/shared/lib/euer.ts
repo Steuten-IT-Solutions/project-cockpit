@@ -90,6 +90,8 @@ export interface EuerInvoice {
   id: number
   supplierName: string
   number: string
+  /** What was bought, if said. */
+  description: string | null
   kind: string // 'invoice' or 'credit'
   category: string
   euerLine: string | null
@@ -118,8 +120,8 @@ export interface EuerInput {
   entries: EuerEntry[]
 }
 
-/** One source of a line's sum; `to` leads to the record, `entryId` marks what was typed in by hand. */
-export interface EuerItem { label: string, cents: number, to: string | null, entryId: number | null }
+/** One source of a line's sum; `detail` says what was bought, `to` leads to the record, `entryId` marks what was typed in by hand. */
+export interface EuerItem { label: string, detail: string | null, cents: number, to: string | null, entryId: number | null }
 export interface EuerRow { key: EuerLine, line: number, section: EuerSection, label: string, cents: number, items: EuerItem[] }
 export interface EuerResult { rows: EuerRow[], incomeCents: number, expenseCents: number, profitCents: number, withdrawalsCents: number, depositsCents: number }
 
@@ -138,8 +140,8 @@ export function vatExpenseYear(p: { period: string, paidOn: string }): number {
 /** Sorts everything of the year into the form's lines and sums it up. */
 export function computeEuer(input: EuerInput): EuerResult {
   const items = new Map<EuerLine, EuerItem[]>()
-  const add = (key: EuerLine, label: string, cents: number, to: string | null = null, entryId: number | null = null) => {
-    if (cents !== 0 || entryId !== null) items.set(key, [...(items.get(key) ?? []), { label, cents, to, entryId }])
+  const add = (key: EuerLine, label: string, cents: number, to: string | null = null, entryId: number | null = null, detail: string | null = null) => {
+    if (cents !== 0 || entryId !== null) items.set(key, [...(items.get(key) ?? []), { label, detail, cents, to, entryId }])
   }
 
   add('revenue', 'Zahlungseingänge zu deinen Rechnungen', input.receivedCents, '/erp/reports')
@@ -148,10 +150,10 @@ export function computeEuer(input: EuerInput): EuerResult {
     const name = `${i.supplierName} · ${i.number}`
     const to = `/erp/incoming-invoice?id=${i.id}`
     // The part in the asset list is written off there and must not count twice.
-    add(euerLineOf(i.category, i.euerLine), name, sign * i.paidCents - i.capitalizedCents, to)
+    add(euerLineOf(i.category, i.euerLine), name, sign * i.paidCents - i.capitalizedCents, to, null, i.description)
     // Paid with private money: a deposit. A refund that went to the private account: a withdrawal.
     // The whole amount counts, also for an asset: private money bought it either way.
-    if (i.paidFrom === 'private') add(i.kind === 'credit' ? 'withdrawals' : 'deposits', name, i.paidCents, to)
+    if (i.paidFrom === 'private') add(i.kind === 'credit' ? 'withdrawals' : 'deposits', i.kind === 'credit' ? `Erstattung aufs Privatkonto: ${name}` : name, i.paidCents, to, null, i.description)
   }
   for (const p of input.vatPayments) {
     const label = `Umsatzsteuer ${p.period.slice(5, 7)}/${p.period.slice(0, 4)}`

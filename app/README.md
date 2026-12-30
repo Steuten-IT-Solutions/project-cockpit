@@ -237,6 +237,13 @@ amounts, IBAN and a known supplier (`server/lib/erp/extract.ts`); a field stays 
 rules are not sure, and amounts are only filled when net + tax = gross. The programs are
 installed by `cockpit-setup ocr`; without them the form stays empty and says so.
 
+**What was bought.** `incoming_invoices.description` ("Was wurde gekauft?") is shown next to the supplier
+in the lists, the VAT return, the EÜR and the export. `server/lib/erp/describe.ts` suggests it from the
+lines of an e-invoice (filled in at once) or from the item table in a PDF's text (a suggestion in the
+form): the dearest three items, without postage, discounts and items that cost nothing. For older
+invoices the page Eingangsrechnungen reads the stored documents again and offers the suggestions in
+one list (`/api/erp/incoming/descriptions`); a description someone entered is never overwritten there.
+
 **VAT return over ELSTER.** The page Umsatzsteuer computes the return (`shared/lib/vat.ts`).
 `server/lib/erp/ustva.ts` writes it as ELSTER XML (data type UStVA 2026, checked against the
 official schema and with ERiC). ERiC, the tax administration's C library, checks, encrypts and
@@ -289,7 +296,7 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
   2025-11-25, 2025-06-18 and 2025-03-26. Methods: `initialize`, `ping`, `tools/list`, `tools/call`.
   Logic in `server/lib/mcp/protocol.ts`, route `server/routes/mcp.ts`.
 - Tools: `server/lib/mcp/tools.ts` (shared checks, `whoami`), `sales.ts` (overview, search, projects, invoices,
-  quotes/orders, recurring invoices, customers, articles, time), `purchasing.ts` (incoming invoices, suppliers,
+  quotes/orders, recurring invoices, customers, articles, time), `purchasing.ts` (incoming invoices, `describe_incoming_invoices` with drafts, suppliers,
   costs; year report and company data for super), `documents.ts` (`get_document`: invoice PDF/XML, quote/order PDF,
   incoming invoice file, as text plus image or embedded PDF), `assets.ts` (`list_assets`, `create_asset`: fixed
   assets, super), `vat.ts` (`get_vat_return`: the VAT return months with their payments, super; unlike the page it fetches no

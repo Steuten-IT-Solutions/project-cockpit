@@ -78,10 +78,10 @@ export function searchEntries(d: SearchData): SearchEntry[] {
     const type = i.kind === 'credit' ? 'Gutschrift' : 'Eingangsrechnung'
     const state = i.status === 'paid' ? (i.kind === 'credit' ? 'erstattet' : 'bezahlt') : i.status === 'discarded' ? 'verworfen' : 'offen'
     entries.push({
-      kind: 'incoming', title: join(i.supplierName, i.number), to: `/erp/incoming-invoice?id=${i.id}`,
+      kind: 'incoming', title: join(i.supplierName, i.description ?? i.number), to: `/erp/incoming-invoice?id=${i.id}`,
       detail: join(type, dateText(i.issueDate).split(' ')[1], incomingAmount(i), state),
-      text: words(type, 'beleg', state, INCOMING_CATEGORIES[i.category], dateText(i.issueDate), dateText(i.dueDate), amountText(i.grossCents),
-        amountText(i.netCents), euroPending(i) ? `${amountText(originalGross(i))} euro-betrag fehlt` : null, i.paidCents !== null ? amountText(i.paidCents) : null, i.currency, i.note, i.fileName, i.iban,
+      text: words(type, 'beleg', state, i.number, INCOMING_CATEGORIES[i.category], dateText(i.issueDate), dateText(i.dueDate), amountText(i.grossCents),
+        amountText(i.netCents), euroPending(i) ? `${amountText(originalGross(i))} euro-betrag fehlt` : null, i.paidCents !== null ? amountText(i.paidCents) : null, i.currency, i.description, i.note, i.fileName, i.iban,
         ...i.projects.map(p => projectName(p.projectId))),
     })
   }

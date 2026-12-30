@@ -67,7 +67,7 @@ export class VatRepository {
 
   /** The incoming invoices of a year (not discarded), as the return needs them. */
   async invoices(year: number): Promise<VatInvoice[]> {
-    const list = await rows<Record<string, unknown>>(this.pool, `SELECT i.id, s.name AS supplierName, i.number, i.kind, i.issue_date AS issueDate,
+    const list = await rows<Record<string, unknown>>(this.pool, `SELECT i.id, s.name AS supplierName, i.number, i.description, i.kind, i.issue_date AS issueDate,
       i.net_cents AS netCents, i.tax_cents AS taxCents, i.currency, i.original_net_cents AS originalNetCents,
       i.original_tax_cents AS originalTaxCents, i.gross_cents AS grossCents, i.category,
       s.country AS supplierCountry, i.vat_case AS vatCase,
@@ -84,7 +84,7 @@ export class VatRepository {
       FROM incoming_invoices i JOIN suppliers s ON s.id = i.supplier_id
       WHERE i.status <> 'discarded' AND i.issue_date BETWEEN ? AND ? ORDER BY i.issue_date, i.id`, [`${year}-01-01`, `${year}-12-31`])
     return list.map(r => ({
-      id: num(r.id), supplierName: String(r.supplierName), number: String(r.number), kind: String(r.kind), issueDate: day(r.issueDate),
+      id: num(r.id), supplierName: String(r.supplierName), number: String(r.number), description: r.description === null ? null : String(r.description), kind: String(r.kind), issueDate: day(r.issueDate),
       netCents: num(r.netCents), taxCents: vatShown(r), currency: String(r.currency),
       originalNetCents: r.originalNetCents === null ? null : num(r.originalNetCents), category: String(r.category),
       supplierCountry: r.supplierCountry === null ? null : String(r.supplierCountry),
