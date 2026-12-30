@@ -317,6 +317,10 @@ That package comes in through Nuxt's build (file tracing via `@vercel/nft`) and 
 fails on them. node-pre-gyp only uses `tar` for its own install and package commands, which the
 build never runs. Remove the override once node-pre-gyp itself depends on `tar` 8 or later.
 
+The minimum versions in `overrides` must stay above the known advisories. Dependabot cannot
+raise an override itself: its security update then fails with `security_update_not_possible`. In that
+case raise the version in `overrides`, run `npm install` and commit `package-lock.json` with it.
+
 ## Deployment
 
 A merge to `main` runs `.github/workflows/deploy.yml`: CI of both cockpits, then the PHP files as
