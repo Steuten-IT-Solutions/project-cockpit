@@ -17,6 +17,7 @@ import { utc } from '../lib/time'
 import { GitHubClient } from '../lib/github/client'
 import { MaintenanceVariableSync, VariableRepository } from '../lib/github/maintenanceVariable'
 import { SubscriptionRepository } from '../lib/erp/subscriptions'
+import { AnnualRepository, AnnualService } from '../lib/erp/annual'
 import { Eric, ericRunner } from '../lib/erp/eric'
 import { ElsterRepository, ElsterService } from '../lib/erp/elster'
 import { VatRepository } from '../lib/erp/vat'
@@ -49,6 +50,13 @@ export function useElster(event: H3Event) {
   const repo = new ElsterRepository(erp.pool, erp.crypto)
   const service = new ElsterService({ repo, vat: new VatRepository(erp.pool), master: erp.master, eric: useEric(event) })
   return { erp, repo, service }
+}
+
+/** The yearly returns over ELSTER (server/lib/erp/annual.ts). */
+export function useAnnual(event: H3Event) {
+  const { erp, repo: elsterRepo, service: elster } = useElster(event)
+  const repo = new AnnualRepository(erp.pool, erp.master)
+  return { erp, repo, service: new AnnualService({ repo, pool: erp.pool, elsterRepo, elster, master: erp.master, eric: useEric(event) }) }
 }
 
 /** Microsoft 365 (Graph): settings, certificates and the client of the Entra app. */

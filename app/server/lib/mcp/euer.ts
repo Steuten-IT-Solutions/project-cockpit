@@ -1,4 +1,6 @@
 import { EUER_ENTRY_LINES, EUER_LINES, euerEntryFromInput } from '#shared/lib/euer'
+import { vatOutcome } from '#shared/lib/annual'
+import { AnnualRepository } from '../erp/annual'
 import { EuerRepository } from '../erp/euer'
 import type { ErpWriter } from './drafts'
 import { withEuro } from './shape'
@@ -22,6 +24,22 @@ const getEuer: EuerTool = {
     const year = args.int('year', { min: 2000, max: 2100 }) ?? Number(services.today().slice(0, 4))
     const smallBusiness = (await services.master.settings())?.smallBusiness ?? true
     return withEuro({ ...await new EuerRepository(services.pool).year(year, smallBusiness), page: `/erp/annual?year=${year}` })
+  },
+}
+
+const getAnnualReturns: EuerTool = {
+  name: 'get_annual_returns',
+  title: 'Jahreserklärungen anzeigen',
+  description: 'Stand der Jahreserklärungen, die das ERP per ELSTER sendet: Umsatzsteuererklärung (vat.fields: Bemessungsgrundlagen in ganzen Euro, Steuer in Cent; '
+    + 'prepaidCents = laut abgegebenen Voranmeldungen, finalCents = Abschlusszahlung, negativ = Erstattung) und Anlage EÜR (Beträge: get_euer). '
+    + 'blockers und problems = was vor dem Senden fehlt, hints = was zu prüfen ist, dueDate = Abgabefrist, transmissions = bisherige Übermittlungen (test = nur Test). Senden geht nur im Cockpit.',
+  area: 'super',
+  inputSchema: objectSchema({ year: { type: 'integer', minimum: 2000, maximum: 2100, description: 'Jahr, Standard: laufendes Jahr.' } }),
+  run: async (args, { services }) => {
+    const today = services.today()
+    const year = args.int('year', { min: 2000, max: 2100 }) ?? Number(today.slice(0, 4))
+    const { overview } = await new AnnualRepository(services.pool, services.master).compute(year, today)
+    return withEuro({ ...overview, vatOutcome: overview.vat.fields === null ? null : vatOutcome(overview.vat.fields), page: `/erp/annual?year=${year}` })
   },
 }
 
@@ -67,4 +85,4 @@ const addEuerEntry: EuerTool = {
   },
 }
 
-export const EUER_TOOLS: EuerTool[] = [getEuer, setPaidFrom, addEuerEntry]
+export const EUER_TOOLS: EuerTool[] = [getEuer, getAnnualReturns, setPaidFrom, addEuerEntry]
