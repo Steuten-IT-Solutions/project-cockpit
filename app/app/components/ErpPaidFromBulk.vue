@@ -4,7 +4,7 @@ import { day, euro } from '#shared/lib/erp'
 // Paid invoices where nobody said which account paid them: tick some (or a whole supplier) and
 // say it once for all of them. Private money is a deposit (Einlage) in the EÜR, so the ERP asks
 // instead of guessing.
-interface Unknown { id: number, supplierName: string, number: string, kind: string, paidOn: string, paidCents: number }
+interface Unknown { id: number, supplierName: string, number: string, description: string | null, kind: string, paidOn: string, paidCents: number }
 const props = defineProps<{ invoices: Unknown[] }>()
 const emit = defineEmits<{ saved: [] }>()
 const { busy, run } = useAction()
@@ -59,17 +59,17 @@ async function save(paidFrom: 'business' | 'private') {
       </summary>
       <ul class="ml-6 divide-y divide-default">
         <li v-for="i in g.list" :key="i.id" class="flex items-center justify-between gap-2 py-1">
-          <UCheckbox :model-value="chosen.has(i.id)" :label="`${day(i.paidOn)} · ${i.number}${i.kind === 'credit' ? ' (Gutschrift)' : ''}`" @update:model-value="toggle([i], $event === true)" />
+          <UCheckbox :model-value="chosen.has(i.id)" :label="`${day(i.paidOn)} · ${i.number}${i.kind === 'credit' ? ' (Gutschrift)' : ''}`" :description="i.description ?? undefined" @update:model-value="toggle([i], $event === true)" />
           <span class="shrink-0 tabular-nums">{{ euro(signed(i)) }}</span>
         </li>
       </ul>
     </details>
     <div class="flex flex-wrap gap-2">
       <UButton icon="i-lucide-user" :disabled="chosen.size === 0" :loading="busy === 'private'" @click="save('private')">
-        Privat bezahlt
+        Privatkonto
       </UButton>
       <UButton color="neutral" variant="outline" icon="i-lucide-landmark" :disabled="chosen.size === 0" :loading="busy === 'business'" @click="save('business')">
-        Vom Geschäftskonto bezahlt
+        Geschäftskonto
       </UButton>
     </div>
   </div>

@@ -5,7 +5,7 @@ import type { IncomingInvoice } from '../../shared/types/erp'
 const invoice = (over: Partial<IncomingInvoice>): IncomingInvoice => ({
   id: 1, supplierId: 3, supplierName: 'Anthropic, PBC', number: 'ABCD-0007', issueDate: '2026-11-03', dueDate: null, netCents: 10000, taxCents: 1900,
   grossCents: 11900, currency: 'EUR', originalNetCents: null, originalTaxCents: null, exchangeRate: null, kind: 'invoice', relatedId: null,
-  status: 'open', category: 'software', projectId: 1, projects: [{ projectId: 1, shareBp: 10000 }], iban: null, note: 'Claude Max', format: 'other',
+  status: 'open', category: 'software', projectId: 1, projects: [{ projectId: 1, shareBp: 10000 }], iban: null, note: 'Claude Max', description: 'Schreibtisch', format: 'other',
   fileName: 'Invoice-ABCD.pdf', fileType: 'application/pdf', paidOn: null, paidCents: null, discardedReason: null, createdAt: '2026-11-03 10:00:00',
   ...over,
 } as IncomingInvoice)
@@ -17,6 +17,7 @@ describe('filtering incoming invoices', () => {
     expect(matchesIncoming(invoice({}), { ...all, query: 'anthropic' })).toBe(true)
     expect(matchesIncoming(invoice({}), { ...all, query: 'abcd-0007' })).toBe(true)
     expect(matchesIncoming(invoice({}), { ...all, query: 'claude max' })).toBe(true)
+    expect(matchesIncoming(invoice({}), { ...all, query: 'schreibtisch' })).toBe(true)
     expect(matchesIncoming(invoice({}), { ...all, query: '119,00' })).toBe(true)
     expect(matchesIncoming(invoice({}), { ...all, query: 'anthropic hetzner' })).toBe(false)
     expect(matchesIncoming(invoice({ supplierName: 'Müller GmbH' }), { ...all, query: 'muller' })).toBe(true)

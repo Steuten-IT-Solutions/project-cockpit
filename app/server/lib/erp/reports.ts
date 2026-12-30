@@ -59,9 +59,9 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
     skonto.map(s => [s.number, day(s.paidOn), `${s.rate} %`, csvAmount(num(s.net)), csvAmount(num(s.tax))])) })
   entries.push({ name: 'zahlungseingaenge.csv', date, content: csv(['Rechnung', 'Datum', 'Betrag', 'Skonto', 'Notiz'], payments.map(p => [p.number, day(p.paidOn), csvAmount(num(p.amount)), csvAmount(num(p.skonto)), p.note])) })
 
-  const incoming = await rows<{ id: number, supplier: string, vatId: string | null, number: string, issueDate: string, dueDate: string | null, net: number, tax: number,
+  const incoming = await rows<{ id: number, supplier: string, vatId: string | null, number: string, description: string | null, issueDate: string, dueDate: string | null, net: number, tax: number,
     gross: number, kind: string, related: string | null, currency: string, originalNet: number | null, originalTax: number | null, rate: unknown, category: string, status: string, paidOn: string | null, paidCents: number | null, paidFrom: string | null, reason: string | null, fileName: string, sha: string, format: string }>(pool,
-  `SELECT i.id, s.name AS supplier, s.vat_id AS vatId, i.number, i.issue_date AS issueDate, i.due_date AS dueDate, i.net_cents AS net, i.tax_cents AS tax,
+  `SELECT i.id, s.name AS supplier, s.vat_id AS vatId, i.number, i.description, i.issue_date AS issueDate, i.due_date AS dueDate, i.net_cents AS net, i.tax_cents AS tax,
     i.gross_cents AS gross, i.kind, r.number AS related, i.currency, i.original_net_cents AS originalNet, i.original_tax_cents AS originalTax, i.exchange_rate AS rate, i.category, i.status, i.paid_on AS paidOn, i.paid_cents AS paidCents, i.paid_from AS paidFrom, i.discarded_reason AS reason, i.file_name AS fileName,
     i.file_sha256 AS sha, i.format FROM incoming_invoices i JOIN suppliers s ON s.id = i.supplier_id LEFT JOIN incoming_invoices r ON r.id = i.related_incoming_id
     WHERE i.issue_date BETWEEN ? AND ? ORDER BY i.issue_date, i.id`, [from, to])
@@ -85,8 +85,8 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
   entries.push({
     name: 'eingangsrechnungen.csv', date,
     // Credits of suppliers with negative amounts, so that the columns add up.
-    content: csv(['Nr.', 'Art', 'Bezieht sich auf', 'Lieferant', 'USt-IdNr.', 'Rechnungsnummer', 'Rechnungsdatum', 'Fällig', 'Netto', 'USt', 'Brutto', 'Währung der Rechnung', 'Brutto in Währung', 'Kurs (Währung je 1 EUR)', 'Kategorie', 'Projekt', 'Status', 'Bezahlt/erstattet am', 'Tatsächlich bezahlt/erstattet', 'Differenz zur Rechnung', 'Bezahlt von', 'Verworfen weil', 'E-Rechnung', 'Datei', 'SHA-256'],
-      incoming.map(i => [i.id, i.kind === 'credit' ? 'Gutschrift' : 'Rechnung', i.related, i.supplier, i.vatId, i.number, day(i.issueDate), i.dueDate ? day(i.dueDate) : null,
+    content: csv(['Nr.', 'Art', 'Bezieht sich auf', 'Lieferant', 'USt-IdNr.', 'Rechnungsnummer', 'Was gekauft wurde', 'Rechnungsdatum', 'Fällig', 'Netto', 'USt', 'Brutto', 'Währung der Rechnung', 'Brutto in Währung', 'Kurs (Währung je 1 EUR)', 'Kategorie', 'Projekt', 'Status', 'Bezahlt/erstattet am', 'Tatsächlich bezahlt/erstattet', 'Differenz zur Rechnung', 'Bezahlt von', 'Verworfen weil', 'E-Rechnung', 'Datei', 'SHA-256'],
+      incoming.map(i => [i.id, i.kind === 'credit' ? 'Gutschrift' : 'Rechnung', i.related, i.supplier, i.vatId, i.number, i.description, day(i.issueDate), i.dueDate ? day(i.dueDate) : null,
         // Not debited yet, so no euro amount: empty instead of 0,00.
         ...[i.net, i.tax, i.gross].map(v => unknownEuro(i) ? null : csvAmount((i.kind === 'credit' ? -1 : 1) * num(v))), i.currency,
         i.currency === 'EUR' ? null : csvAmount((i.kind === 'credit' ? -1 : 1) * (num(i.originalNet) + num(i.originalTax))), i.rate === null ? null : String(Number(i.rate)).replace('.', ','),

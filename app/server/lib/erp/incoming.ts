@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto'
 import type { Pool } from 'mysql2/promise'
 import { euroParts, euroPending, originalGross } from '#shared/lib/erp'
 import type { IncomingInvoice, ProjectShare, Supplier } from '#shared/types/erp'
+import { describeLines, describeText } from './describe'
 import { EngineInputError, type IncomingFields, type InvoiceEngine } from './engine'
 import { incomingType } from './files'
-import type { IncomingInput, SupplierInput } from './forms'
+import { DESCRIPTION_LENGTH, type IncomingInput, type SupplierInput } from './forms'
 import { InvoiceError } from './invoices'
+import { invoiceText } from './ocr'
 import { exec, num, one, rows, type Sql, transaction } from './sql'
 
 // Incoming invoices (module 3). The received file is stored once and never changed. For
@@ -15,7 +17,7 @@ import { exec, num, one, rows, type Sql, transaction } from './sql'
 // same supplier invoice number cannot be entered twice, and an IBAN that differs from
 // the supplier's earlier invoices is flagged.
 
-const COLUMNS = `i.id, i.supplier_id AS supplierId, s.name AS supplierName, i.status, i.kind, i.related_incoming_id AS relatedId, i.number, i.issue_date AS issueDate, i.due_date AS dueDate,
+const COLUMNS = `i.id, i.supplier_id AS supplierId, s.name AS supplierName, i.status, i.kind, i.related_incoming_id AS relatedId, i.number, i.description, i.issue_date AS issueDate, i.due_date AS dueDate,
   i.net_cents AS netCents, i.tax_cents AS taxCents, i.gross_cents AS grossCents, i.currency, i.original_net_cents AS originalNetCents,
   i.original_tax_cents AS originalTaxCents, i.exchange_rate AS exchangeRate, i.category, i.project_id AS projectId, i.iban, i.note,
   i.format, i.file_name AS fileName, i.file_type AS fileType, i.paid_on AS paidOn, i.paid_cents AS paidCents, i.paid_from AS paidFrom, i.discarded_reason AS discardedReason, i.created_at AS createdAt`
@@ -24,6 +26,9 @@ const SUPPLIER_COLUMNS = 'id, name, vat_id AS vatId, tax_number AS taxNumber, ib
 
 /** What was typed in for a file without e-invoice data. */
 export interface ManualEntry { supplierId: number | null, supplierName: string | null, fields: IncomingInput }
+
+/** A proposed "Was wurde gekauft" for an invoice without one; null when the document gave none. */
+export interface DescriptionSuggestion { id: number, supplierName: string, number: string, issueDate: string, kind: string, description: string | null }
 
 const maybe = (v: unknown) => v === null || v === undefined ? null : Number(v)
 const amounts = (i: IncomingInvoice): IncomingInvoice => ({ ...i, netCents: num(i.netCents), taxCents: num(i.taxCents), grossCents: num(i.grossCents),
@@ -144,7 +149,7 @@ export class IncomingRepository {
       if (fields.issueDate === null || fields.number === '') throw new InvoiceError('Der E-Rechnung fehlen Nummer oder Datum.')
       supplierId = await this.supplierFor(fields.supplier, fields.iban, now)
       values = {
-        number: fields.number.slice(0, 60), issueDate: fields.issueDate, dueDate: fields.dueDate, netCents: fields.netCents,
+        number: fields.number.slice(0, 60), description: describeLines(fields.lines), issueDate: fields.issueDate, dueDate: fields.dueDate, netCents: fields.netCents,
         taxCents: fields.taxCents, grossCents: fields.grossCents, category, projects, iban: fields.iban, note: null,
         currency: 'EUR', originalNetCents: null, originalTaxCents: null, exchangeRate: null,
         kind: fields.typeCode === '381' ? 'credit' : 'invoice', relatedId: null,
@@ -173,11 +178,11 @@ export class IncomingRepository {
 
     const format = fields === null ? 'other' : fields.format
     const id = await transaction(this.pool, async (db) => {
-      const result = await exec(db, `INSERT INTO incoming_invoices (supplier_id, status, number, issue_date, due_date, net_cents, tax_cents, gross_cents,
+      const result = await exec(db, `INSERT INTO incoming_invoices (supplier_id, status, number, description, issue_date, due_date, net_cents, tax_cents, gross_cents,
         currency, original_net_cents, original_tax_cents, exchange_rate, kind, related_incoming_id,
         category, project_id, iban, note, format, file_name, file_type, file_sha256, created_at, updated_at)
-        VALUES (?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [supplierId, values.number, values.issueDate, values.dueDate, values.netCents, values.taxCents, values.grossCents,
+        VALUES (?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [supplierId, values.number, values.description, values.issueDate, values.dueDate, values.netCents, values.taxCents, values.grossCents,
         values.currency, values.originalNetCents, values.originalTaxCents, values.exchangeRate, values.kind, values.relatedId, values.category,
         mainProject(values.projects), values.iban, values.note, format, file.name.slice(0, 190), type, sha, now, now])
       await exec(db, 'INSERT INTO incoming_invoice_files (incoming_invoice_id, content, created_at) VALUES (?, ?, ?)', [result.insertId, file.data, now])
@@ -226,14 +231,57 @@ export class IncomingRepository {
       throw new InvoiceError('Zu dieser Rechnung gibt es Gutschriften; sie kann daher selbst keine Gutschrift sein.')
     }
     return transaction(this.pool, async (db) => {
-      const result = await exec(db, `UPDATE incoming_invoices SET number = ?, issue_date = ?, due_date = ?, net_cents = ?, tax_cents = ?, gross_cents = ?,
+      const result = await exec(db, `UPDATE incoming_invoices SET number = ?, description = ?, issue_date = ?, due_date = ?, net_cents = ?, tax_cents = ?, gross_cents = ?,
         currency = ?, original_net_cents = ?, original_tax_cents = ?, exchange_rate = ?, kind = ?, related_incoming_id = ?,
         category = ?, project_id = ?, iban = ?, note = ?, updated_at = ? WHERE id = ? AND status <> 'discarded'`,
-      [v.number, v.issueDate, v.dueDate, v.netCents, v.taxCents, v.grossCents, v.currency, v.originalNetCents, v.originalTaxCents, v.exchangeRate,
+      [v.number, v.description, v.issueDate, v.dueDate, v.netCents, v.taxCents, v.grossCents, v.currency, v.originalNetCents, v.originalTaxCents, v.exchangeRate,
         v.kind, v.relatedId, v.category, mainProject(v.projects), v.iban, v.note, now, id])
       if (result.affectedRows === 0) return false
       await writeShares(db, id, v.projects)
       return true
+    })
+  }
+
+  /**
+   * Suggestions for what was bought, for up to `limit` invoices that do not say it yet: from the
+   * stored document, else the note (where it was written before the field existed). Nothing is
+   * stored; `more` tells that further invoices are waiting.
+   */
+  async suggestDescriptions(engine: InvoiceEngine, limit: number, readText: typeof invoiceText = invoiceText): Promise<{ list: DescriptionSuggestion[], more: boolean }> {
+    const found = await rows<{ id: number, supplierName: string, number: string, issueDate: string, kind: string, note: string | null, format: string, type: string, content: Buffer }>(this.pool,
+      `SELECT i.id, s.name AS supplierName, i.number, i.issue_date AS issueDate, i.kind, i.note, i.format, i.file_type AS type, f.content
+        FROM incoming_invoices i JOIN suppliers s ON s.id = i.supplier_id JOIN incoming_invoice_files f ON f.incoming_invoice_id = i.id
+        WHERE i.description IS NULL AND i.status <> 'discarded' ORDER BY i.issue_date DESC, i.id DESC LIMIT ?`, [limit + 1])
+    const list: DescriptionSuggestion[] = []
+    // One after the other: each document starts a program on the server.
+    for (const i of found.slice(0, limit)) {
+      let description: string | null = null
+      if (i.format === 'other') {
+        description = describeText((await readText(i.content, i.type)).text)
+      }
+      else {
+        try {
+          description = describeLines((await engine.read(i.content)).lines)
+        }
+        catch (e) {
+          if (!(e instanceof EngineInputError)) throw e
+        }
+      }
+      list.push({ id: num(i.id), supplierName: i.supplierName, number: i.number, issueDate: String(i.issueDate).slice(0, 10), kind: i.kind,
+        description: description ?? (i.note === null ? null : i.note.replace(/\s+/g, ' ').trim().slice(0, DESCRIPTION_LENGTH)) })
+    }
+    return { list, more: found.length > limit }
+  }
+
+  /** Says for several invoices what was bought. Only fills in what is missing; returns how many were. */
+  async describe(list: { id: number, description: string }[]): Promise<number> {
+    return transaction(this.pool, async (db) => {
+      let count = 0
+      for (const i of list) {
+        // updated_at stays: lastPaidFrom() reads the latest choice of an account from it.
+        count += (await exec(db, `UPDATE incoming_invoices SET description = ? WHERE id = ? AND description IS NULL AND status <> 'discarded'`, [i.description, i.id])).affectedRows
+      }
+      return count
     })
   }
 

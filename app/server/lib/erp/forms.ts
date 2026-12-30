@@ -246,8 +246,11 @@ export function supplierFromBody(body: Body): SupplierInput | string {
   return { name, vatId, taxNumber: optional(body, 'taxNumber', 30), iban, email, ...place, note: optional(body, 'note', 255) }
 }
 
+/** Length of incoming_invoices.description. */
+export const DESCRIPTION_LENGTH = 200
+
 export interface IncomingInput {
-  number: string, issueDate: string, dueDate: string | null, netCents: number, taxCents: number, grossCents: number
+  number: string, description: string | null, issueDate: string, dueDate: string | null, netCents: number, taxCents: number, grossCents: number
   category: string, projects: ProjectShare[], iban: string | null, note: string | null
   /** 'credit' for a credit note or refund of the supplier, optionally for the incoming invoice relatedId. */
   kind: 'invoice' | 'credit', relatedId: number | null
@@ -330,10 +333,23 @@ export function incomingFromBody(body: Body, projectIds: number[]): IncomingInpu
   const iban = optional(body, 'iban', 50)?.replaceAll(' ', '').toUpperCase() ?? null
   if (iban !== null && !isValidIban(iban)) return 'Die IBAN ist ungültig.'
   return {
-    number, issueDate, dueDate, netCents: amounts.netCents, taxCents: amounts.taxCents, grossCents: amounts.netCents + amounts.taxCents, category, projects, iban,
+    number, description: cleanText(field(body, 'description'), DESCRIPTION_LENGTH, false), issueDate, dueDate, netCents: amounts.netCents, taxCents: amounts.taxCents, grossCents: amounts.netCents + amounts.taxCents, category, projects, iban,
     note: cleanText(field(body, 'note'), 500, true), currency, exchangeRate, kind, relatedId: kind === 'credit' ? related : null,
     originalNetCents: currency === 'EUR' ? null : netCents, originalTaxCents: currency === 'EUR' ? null : taxCents,
   }
+}
+
+/** [{ id, description }] for "Was wurde gekauft" of several incoming invoices; empty ones are left out. */
+export function descriptionsFromBody(value: unknown): { id: number, description: string }[] | string {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 200) return 'Bitte mindestens eine Rechnung angeben.'
+  const list: { id: number, description: string }[] = []
+  for (const item of value as unknown[]) {
+    const entry = typeof item === 'object' && item !== null ? item as Record<string, unknown> : {}
+    if (!Number.isInteger(entry.id) || (entry.id as number) < 1) return 'Unbekannte Rechnung.'
+    const description = cleanText(entry.description, DESCRIPTION_LENGTH, false)
+    if (description !== null) list.push({ id: entry.id as number, description })
+  }
+  return list.length === 0 ? 'Bitte bei mindestens einer Rechnung eintragen, was gekauft wurde.' : list
 }
 
 export interface TimeInput {

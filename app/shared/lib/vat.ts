@@ -78,6 +78,8 @@ export interface VatInvoice {
   id: number
   supplierName: string
   number: string
+  /** What was bought, if said. */
+  description: string | null
   kind: string // 'invoice' or 'credit'
   issueDate: string
   netCents: number

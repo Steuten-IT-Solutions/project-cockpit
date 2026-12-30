@@ -6,7 +6,7 @@ import { euroPending, originalGross, priceText } from './erp'
 
 // A type (not an interface) so it fits useListState's Record<string, string>.
 export type IncomingFilter = {
-  /** Free text: supplier, number, note, file name or an amount such as "23,80". */
+  /** Free text: supplier, number, what was bought, note, file name or an amount such as "23,80". */
   query: string
   status: 'all' | 'open' | 'paid' | 'discarded'
   kind: 'all' | 'invoice' | 'credit'
@@ -42,7 +42,7 @@ export function matchesIncoming(i: IncomingInvoice, f: IncomingFilter): boolean 
   if (f.to !== '' && i.issueDate > f.to) return false
   const words = fold(f.query).split(/\s+/).filter(w => w !== '')
   if (words.length === 0) return true
-  const haystack = fold([i.supplierName, i.number, i.note ?? '', i.fileName, priceText(i.grossCents), priceText(i.netCents), i.currency,
+  const haystack = fold([i.supplierName, i.number, i.description ?? '', i.note ?? '', i.fileName, priceText(i.grossCents), priceText(i.netCents), i.currency,
     ...(euroPending(i) ? [priceText(originalGross(i))] : [])].join(' '))
   // Every word must occur somewhere, e.g. "anthropic 2026" or "hoster 119".
   return words.every(w => haystack.includes(w))

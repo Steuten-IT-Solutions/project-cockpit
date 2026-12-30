@@ -4,6 +4,7 @@ import { emptyFilter, matchesIncoming } from '#shared/lib/incomingFilter'
 import { groupBy, supplierFigures } from '#shared/lib/masterData'
 import type { IncomingInvoice } from '#shared/types/erp'
 import { expenseRows } from '../erp/expenses'
+import { DESCRIPTION_LENGTH, descriptionsFromBody } from '../erp/forms'
 import { IncomingRepository } from '../erp/incoming'
 import type { ErpReader } from '../erp/overview'
 import { yearReport } from '../erp/reports'
@@ -59,7 +60,7 @@ function yearArg(year: number | null, today: string): number {
 export const listIncoming: ErpTool = {
   name: 'list_incoming_invoices',
   title: 'Eingangsrechnungen auflisten',
-  description: 'Eingangsrechnungen und Gutschriften von Lieferanten mit Beträgen, Kategorie, Projekten und Zahlstatus, neueste zuerst. Filter wie auf der Seite: Status, Art, Lieferant, Kategorie, Projekt, Rechnungsdatum, Text (Lieferant, Nummer, Notiz, Dateiname, Betrag). Liefert die Summen der Treffer.' + PENDING_NOTE,
+  description: 'Eingangsrechnungen und Gutschriften von Lieferanten mit Beträgen, Kategorie, Projekten und Zahlstatus, neueste zuerst. Filter wie auf der Seite: Status, Art, Lieferant, Kategorie, Projekt, Rechnungsdatum, Text (Lieferant, Nummer, was gekauft wurde, Notiz, Dateiname, Betrag). Liefert die Summen der Treffer. description = was gekauft wurde; null = noch nicht eingetragen (describe_incoming_invoices).' + PENDING_NOTE,
   area: 'purchasing',
   inputSchema: objectSchema({
     status: { type: 'string', enum: ['all', 'open', 'paid', 'discarded'], description: 'Standard all. open = noch zu zahlen, paid = bezahlt, discarded = verworfen.' },
@@ -110,6 +111,30 @@ export const getIncoming: ErpTool = {
     if (invoice === null) throw new ToolInputError('Diese Eingangsrechnung gibt es nicht.')
     const [otherIbans, projects] = await Promise.all([repository.otherIbans(invoice), projectMap(services)])
     return withEuro({ ...incomingOut(invoice, projects), otherIbansOfSupplier: otherIbans })
+  },
+}
+
+/** Fills in what was bought where nobody said it yet; needs the right to write (erp:draft). */
+export const describeIncoming: ErpTool = {
+  name: 'describe_incoming_invoices',
+  title: 'Eintragen, was gekauft wurde',
+  description: 'Trägt bei Eingangsrechnungen ein, was gekauft wurde (description), kurz und wie auf dem Beleg, z. B. "Claude Max" oder "Schreibtisch E7 Pro, Tischplatte". '
+    + 'Füllt nur, was fehlt; eine vorhandene Angabe bleibt stehen. Vorher den Beleg lesen (get_document) statt zu raten, und dem Benutzer die Vorschläge zeigen.',
+  area: 'purchasing',
+  writes: true,
+  inputSchema: objectSchema({
+    invoices: {
+      type: 'array', minItems: 1, maxItems: 200, description: 'Je Eingangsrechnung id und description.',
+      items: objectSchema({
+        id: { type: 'integer', minimum: 1, description: 'ID der Eingangsrechnung.' },
+        description: { type: 'string', maxLength: DESCRIPTION_LENGTH, description: 'Was gekauft wurde.' },
+      }, ['id', 'description']),
+    },
+  }, ['invoices']),
+  run: async (args, { services }) => {
+    const list = descriptionsFromBody(args.all().invoices)
+    if (typeof list === 'string') throw new ToolInputError(list)
+    return { updated: await new IncomingRepository(services.pool).describe(list), page: '/erp/incoming' }
   },
 }
 
@@ -213,4 +238,4 @@ export const getCompany: ErpTool = {
   },
 }
 
-export const PURCHASING_TOOLS: ErpTool[] = [listIncoming, getIncoming, listSuppliers, getSupplier, getCosts, getReport, getCompany]
+export const PURCHASING_TOOLS: ErpTool[] = [listIncoming, getIncoming, describeIncoming, listSuppliers, getSupplier, getCosts, getReport, getCompany]

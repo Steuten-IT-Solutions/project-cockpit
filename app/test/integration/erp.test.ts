@@ -169,10 +169,11 @@ describe('ERP', () => {
     const first = await upload('/api/erp/incoming', form)
     expect(first.status).toBe(200)
     expect(first.json.format).toBe('zugferd-pdf')
-    const detail = await client.json<{ invoice: { supplierName: string, number: string, grossCents: number, iban: string }, parsed: { lines: unknown[] } }>(`/api/erp/incoming/${first.json.id as number}`)
+    const detail = await client.json<{ invoice: { supplierName: string, number: string, description: string | null, grossCents: number, iban: string }, parsed: { lines: { name: string }[] } }>(`/api/erp/incoming/${first.json.id as number}`)
     // The seller's legal name (BT-27) is the owner's name for a sole proprietorship (see SETTINGS.ownerName).
     expect(detail.invoice).toMatchObject({ supplierName: 'Christian Steuten', number: invoiceNumber, grossCents: 13500, iban: 'DE89370400440532013000' })
     expect(detail.parsed.lines).toHaveLength(1)
+    expect(detail.invoice.description).toBe(detail.parsed.lines[0]!.name)
     expect((await upload('/api/erp/incoming', form)).json.statusMessage).toContain('bereits erfasst')
 
     // A photo needs the fields typed in; a different IBAN for the same supplier is flagged.

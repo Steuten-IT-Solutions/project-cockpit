@@ -161,6 +161,7 @@ const overdue = (i: IncomingInvoice) => i.status === 'open' && i.dueDate !== nul
             >
               <strong>{{ i.number }}</strong>
               <template #detail>
+                <span v-if="i.description" class="block text-default">{{ i.description }}</span>
                 {{ day(i.issueDate) }} · {{ INCOMING_CATEGORIES[i.category] }}<span v-if="i.dueDate && i.status === 'open'" :class="overdue(i) ? 'text-error' : ''"> · fällig {{ day(i.dueDate) }}</span>
               </template>
               <template #aside>

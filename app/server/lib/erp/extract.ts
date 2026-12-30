@@ -1,4 +1,5 @@
 import { addDays, isValidIban } from '#shared/lib/erp'
+import { describeText } from './describe'
 
 // Suggestions for an incoming invoice without e-invoice data, read from the text of the
 // PDF or photo (server/lib/erp/ocr.ts). Plain rules for German invoices: a label such
@@ -8,6 +9,8 @@ import { addDays, isValidIban } from '#shared/lib/erp'
 
 export interface ExtractedFields {
   number: string | null
+  /** What was bought (describe.ts). */
+  description: string | null
   issueDate: string | null
   dueDate: string | null
   netCents: number | null
@@ -223,5 +226,5 @@ export function extractFields(text: string, suppliers: KnownSupplier[], own: Own
     ?? suppliers.find(s => s.iban !== null && s.iban !== '' && compact.includes(s.iban.replaceAll(' ', '').toUpperCase()))
     ?? suppliers.find(s => name(s.name).length >= 4 && lower.includes(name(s.name)))
 
-  return { number, issueDate, dueDate, netCents: net, taxCents: tax, grossCents: gross, iban, vatId, supplierId: supplier?.id ?? null, currency: currencyOf(flat), kind }
+  return { number, description: describeText(text), issueDate, dueDate, netCents: net, taxCents: tax, grossCents: gross, iban, vatId, supplierId: supplier?.id ?? null, currency: currencyOf(flat), kind }
 }

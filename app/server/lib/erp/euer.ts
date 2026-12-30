@@ -8,7 +8,7 @@ import { exec, num, one, rows, transaction } from './sql'
 // shared/lib/euer.ts sort it into the lines of the Anlage EÜR.
 
 /** A paid invoice nobody has said yet which account paid it. */
-export interface UnknownAccount { id: number, supplierName: string, number: string, kind: string, paidOn: string, paidCents: number }
+export interface UnknownAccount { id: number, supplierName: string, number: string, description: string | null, kind: string, paidOn: string, paidCents: number }
 
 export interface EuerYear {
   year: number
@@ -20,7 +20,7 @@ export interface EuerYear {
 }
 
 const day = (v: unknown) => String(v).slice(0, 10)
-const PAID = `SELECT i.id, s.name AS supplierName, i.number, i.kind, i.category, i.euer_line AS euerLine, i.paid_on AS paidOn,
+const PAID = `SELECT i.id, s.name AS supplierName, i.number, i.description, i.kind, i.category, i.euer_line AS euerLine, i.paid_on AS paidOn,
   COALESCE(i.paid_cents, i.gross_cents) AS paidCents, i.paid_from AS paidFrom FROM incoming_invoices i JOIN suppliers s ON s.id = i.supplier_id WHERE i.status = 'paid'`
 
 export class EuerRepository {
@@ -77,7 +77,7 @@ export class EuerRepository {
     const invoices: EuerInvoice[] = paid.map(i => ({ ...i, id: num(i.id), paidOn: day(i.paidOn), paidCents: num(i.paidCents), capitalizedCents: capitalized.get(num(i.id)) ?? 0 }))
     const vatPayments = vat.map(p => ({ period: String(p.period), paidOn: day(p.paidOn), amountCents: num(p.amountCents), paidFrom: p.paidFrom === 'private' ? 'private' as const : 'business' as const }))
     const unknownAccounts = invoices.filter(i => i.paidFrom === null && i.paidCents !== 0)
-      .map(i => ({ id: i.id, supplierName: i.supplierName, number: i.number, kind: i.kind, paidOn: i.paidOn, paidCents: i.paidCents }))
+      .map(i => ({ id: i.id, supplierName: i.supplierName, number: i.number, description: i.description, kind: i.kind, paidOn: i.paidOn, paidCents: i.paidCents }))
 
     const hints: string[] = [...depreciation.warnings]
     if (!smallBusiness) {

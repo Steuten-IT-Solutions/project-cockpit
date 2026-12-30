@@ -37,6 +37,31 @@ describe('MCP purchasing tools', () => {
     expect((await callTool(token, 'get_supplier', { id: invoice.supplierId })).structuredContent!.invoices).toHaveLength(1)
   })
 
+  it('says what was bought: suggestions, several at once, and only where it is missing', async () => {
+    const [user] = await sql("SELECT id FROM users WHERE username = 'christian'") as { id: number }[]
+    const drafts = await accessToken(user!.id, 'erp:read erp:draft')
+    const post = async (invoices: unknown) => {
+      const response = await client.request('/api/erp/incoming/descriptions', { method: 'POST', body: JSON.stringify({ invoices }) })
+      return { status: response.status, json: await response.json() as Record<string, unknown> }
+    }
+    const described = async () => (await callTool(token, 'get_incoming_invoice', { id: incomingId })).structuredContent!.description
+    expect(await described()).toBeNull()
+    // A picture without an item table gives no suggestion, but the note may say it.
+    await sql("UPDATE incoming_invoices SET note = 'Webspace' WHERE id = ?", [incomingId])
+    const suggestions = await client.json<{ list: { id: number, description: string }[], more: boolean }>('/api/erp/incoming/descriptions')
+    expect(suggestions).toMatchObject({ more: false, list: [{ id: incomingId, supplierName: 'Hoster GmbH', description: 'Webspace' }] })
+    expect((await post([])).status).toBe(422)
+    expect((await post([{ id: incomingId, description: ' ' }])).status).toBe(422)
+
+    expect(await toolNames(token)).not.toContain('describe_incoming_invoices')
+    expect((await callTool(drafts, 'describe_incoming_invoices', { invoices: [{ id: incomingId, description: 'Webspace M' }] })).structuredContent).toMatchObject({ updated: 1 })
+    expect(await described()).toBe('Webspace M')
+    expect((await post([{ id: incomingId, description: 'Etwas anderes' }])).json.message).toContain('0 Rechnungen')
+    expect(await described()).toBe('Webspace M')
+    expect((await callTool(token, 'list_incoming_invoices', { query: 'webspace' })).structuredContent!.total).toBe(1)
+    expect((await client.json<{ list: unknown[] }>('/api/erp/incoming/descriptions')).list).toEqual([])
+  })
+
   it('sums costs and the year', async () => {
     const costs = (await callTool(token, 'get_costs', { year: 2026 })).structuredContent!
     expect(costs).toMatchObject({ year: 2026, totalCents: 1190, totalEur: '11,90 €' })
