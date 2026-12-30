@@ -93,7 +93,7 @@ const sb = computed(() => data.value?.report.smallBusiness)
     </div>
     <ErpPendingEuro :list="data.report.pending" />
     <p class="text-xs text-muted">
-      Zufluss und Abfluss zählen nach dem Tag der Zahlung, wie bei der Einnahmenüberschussrechnung. Erfasst sind nur Zahlungen zu Rechnungen im Cockpit und als bezahlt markierte Eingangsrechnungen; Abschreibungen, Privatanteile und Belege außerhalb des Cockpits fehlen. Es ersetzt keine Buchhaltung.
+      Zufluss und Abfluss zählen nach dem Tag der Zahlung, wie bei der Einnahmenüberschussrechnung. Erfasst sind nur Zahlungen zu Rechnungen im Cockpit und als bezahlt markierte Eingangsrechnungen; Abschreibungen, Umsatzsteuer-Zahlungen und Belege außerhalb des Cockpits fehlen. Den Gewinn für die Steuererklärung rechnet der <NuxtLink :to="`/erp/annual?year=${data.report.year}`" class="underline">Jahresabschluss</NuxtLink>.
     </p>
 
     <UCard v-if="sb">

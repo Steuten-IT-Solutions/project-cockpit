@@ -255,6 +255,16 @@ in for every transmission). Each month card can check and send (`components/VatE
 `server/lib/erp/elster.ts`); every transmission that reached ELSTER is kept in
 `vat_transmissions` with its XML and protocol PDF, and a real one records the month as filed.
 
+**Annual profit statement (EÜR).** `/erp/annual` ("Jahresabschluss", super only) sorts a year into the
+lines of the official form "Anlage EÜR": payments received, paid incoming invoices, VAT payments,
+depreciation from the asset register, withdrawals and deposits. The computing is in
+`shared/lib/euer.ts` (pure, unit tested), the queries in `server/lib/erp/euer.ts`. It works for a small
+business (§ 19 UStG) only, so expenses count gross. An invoice goes to the line of its category
+unless `incoming_invoices.euer_line` names another one; December's VAT paid by 10 January still
+counts for the old year (§ 11 Abs. 2 EStG). `euer_entries` holds amounts added by hand (money
+between the accounts, home office). Paid invoices without "Bezahlt von" can be completed in bulk;
+an account chosen before is never overwritten. Line numbers are those of the 2026 form.
+
 **Senders and logo.** Each kind of document (invoice, cancellation, reminder, quote, order
 confirmation) can have its own From address in the settings; empty falls back to the general
 sender (`senderFor()` in `shared/lib/erp.ts`). The logo may be PNG, JPEG or SVG. An SVG is
@@ -284,7 +294,8 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
   incoming invoice file, as text plus image or embedded PDF), `assets.ts` (`list_assets`, `create_asset`: fixed
   assets, super), `vat.ts` (`get_vat_return`: the VAT return months with their payments, super; unlike the page it fetches no
   ECB rates; `record_vat_payment`: notes a transfer to the tax office, with drafts), `appOrders.ts`
-  (`list_app_orders`, `create_app_order`: orders of the club app; accepting stays in the browser) and `registry.ts` (the list). Every new ERP page gets its tools here too (read, and drafts where it fits). Amounts keep their cents
+  (`list_app_orders`, `create_app_order`: orders of the club app; accepting stays in the browser), `euer.ts` (`get_euer`: the profit
+  statement of a year by the lines of the official form; `set_paid_from`, `add_euer_entry`: fill in what is missing, with drafts; super) and `registry.ts` (the list). Every new ERP page gets its tools here too (read, and drafts where it fits). Amounts keep their cents
   and get a euro text next to them (`shape.ts`, `withEuro`); lists are paged (50, at most 200).
   Each tool names its area (`shared/lib/access.ts`); `tools/list` shows only the tools the user's roles
   open, and `tools/call` checks again.
