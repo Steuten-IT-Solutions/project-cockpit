@@ -12,7 +12,9 @@ interface Answer { euer: { year: number, result: EuerResult | null, unknownAccou
 
 const route = useRoute()
 const year = ref<number | null>(Number(route.query.year) || null)
-const { data, refresh, error } = await useFetch<Answer>('/api/erp/euer', { query: computed(() => (year.value === null ? {} : { year: year.value })) })
+const { data, refresh: load, error } = await useFetch<Answer>('/api/erp/euer', { query: computed(() => (year.value === null ? {} : { year: year.value })) })
+// The yearly returns below are computed from the same data, so they are loaded again too.
+const refresh = () => Promise.all([load(), refreshNuxtData('annual-returns')])
 const { busy, run } = useAction()
 const yearItems = computed(() => Array.from({ length: 4 }, (_, i) => (data.value?.currentYear ?? new Date().getFullYear()) - i))
 const selectedYear = computed({
@@ -164,5 +166,7 @@ v-if="item.entryId !== null" size="xs" color="neutral" variant="ghost" icon="i-l
         </form>
       </UCard>
     </template>
+
+    <AnnualReturns :year="data.euer.year" :profit-cents="data.euer.result?.profitCents ?? null" />
   </div>
 </template>

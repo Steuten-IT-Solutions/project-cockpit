@@ -1398,6 +1398,8 @@ ocr() {
 }
 
 # ERiC (ELSTER Rich Client) for the VAT return (app/server/lib/erp/eric.ts, bin/eric-helper.py).
+# Each form needs its own plugin (USt, UStVA, EUER): use the full archive, not a trimmed one, or the
+# Anlage EÜR (app/server/lib/erp/annual.ts) cannot be checked or sent.
 # The archive comes from the developer area of elster.de; the licence forbids putting it into the
 # public repository, so it is copied to the server by hand and installed here.
 ERIC_DIR="/opt/eric"
