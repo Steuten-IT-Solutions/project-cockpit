@@ -74,7 +74,7 @@ export function orderMail(order: AppOrderInput, logo: Logo | null, to: string, f
       `E-Mail:     ${order.email}`,
       `Telefon:    ${order.phone ?? '–'}`,
       `Anschrift:  ${order.street}, ${order.postcode} ${order.city}`,
-      `Läuft auf:  ${APP_PLATFORMS[order.platform]}`,
+      `Vorhanden:  ${APP_PLATFORMS[order.platform]}`,
       `Einführung: ${moneyIn('de', order.setupCents)}`,
       `Wartung:    ${maintenanceText(order)}`,
       `Farben:     ${order.mainColor === null ? 'noch offen' : [order.mainColor, order.accentColor].filter(c => c !== null).join(' und ')}`,

@@ -110,7 +110,7 @@ const COLOR = { open: 'warning', accepted: 'success', rejected: 'neutral' } as c
               {{ o.street }}, {{ o.postcode }} {{ o.city }}
             </dd>
             <dt class="text-muted">
-              Läuft auf
+              Vorhanden
             </dt>
             <dd>{{ APP_PLATFORMS[o.platform] }}</dd>
             <dt class="text-muted">
