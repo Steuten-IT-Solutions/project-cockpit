@@ -73,6 +73,52 @@ describe('MCP purchasing tools', () => {
     expect((await callTool(token, 'get_company_settings')).structuredContent).toEqual({ configured: false })
   })
 
+  it('corrects an invoice and its payment, only with the right to write', async () => {
+    const [user] = await sql("SELECT id FROM users WHERE username = 'christian'") as { id: number }[]
+    const drafts = await accessToken(user!.id, 'erp:read erp:draft')
+    const invoice = async () => (await callTool(token, 'get_incoming_invoice', { id: incomingId })).structuredContent!
+    const refused = async (tool: string, args: Record<string, unknown>) => {
+      const answer = await callTool(drafts, tool, { id: incomingId, ...args })
+      expect(answer.isError).toBe(true)
+      return answer.content[0]!.text
+    }
+    expect(await toolNames(token)).not.toContain('update_incoming_invoice')
+    expect(await toolNames(token)).not.toContain('set_incoming_payment')
+
+    // Details: what is not given stays, the gross amount follows.
+    const old = await invoice()
+    const changed = (await callTool(drafts, 'update_incoming_invoice', { id: incomingId, net: 5.55, tax: 1.06, dueDate: '2026-11-20', note: '' })).structuredContent!
+    expect(changed).toMatchObject({ before: { grossCents: 1190 }, after: { grossCents: 661, dueDate: '2026-11-20', note: null } })
+    expect(await invoice()).toMatchObject({ number: 'H-1', description: old.description, issueDate: '2026-11-02', category: 'hosting', iban: old.iban, netCents: 555, taxCents: 106 })
+    expect(await refused('update_incoming_invoice', {})).toContain('mindestens eine Angabe')
+    expect(await refused('update_incoming_invoice', { net: 5.555 })).toContain('Nachkommastellen')
+    expect(await refused('update_incoming_invoice', { number: '' })).toContain('Rechnungsnummer')
+    expect(await refused('update_incoming_invoice', { projects: [{ projectId: 999, share: 100 }] })).toContain('Projekt')
+
+    // Payment: an open invoice needs day and account; correcting the amount keeps both.
+    expect(await refused('set_incoming_payment', { amount: 6.27 })).toContain('paidOn')
+    expect(await refused('set_incoming_payment', { paidOn: '2026-11-03' })).toContain('paidFrom')
+    await callTool(drafts, 'set_incoming_payment', { id: incomingId, paidOn: '2026-11-03', paidFrom: 'private' })
+    expect(await invoice()).toMatchObject({ status: 'paid', paidOn: '2026-11-03', paidFrom: 'private', paidCents: null })
+    expect((await callTool(drafts, 'set_incoming_payment', { id: incomingId, amount: 6.27 })).structuredContent).toMatchObject({
+      before: { paidCents: 661, paidOn: '2026-11-03' }, after: { status: 'paid', paidCents: 627, paidOn: '2026-11-03', paidFrom: 'private' } })
+    await callTool(drafts, 'set_incoming_payment', { id: incomingId, paidOn: '2026-11-04' })
+    expect(await invoice()).toMatchObject({ paidOn: '2026-11-04', paidCents: 627, netCents: 555, taxCents: 106, description: old.description })
+    await callTool(drafts, 'set_incoming_payment', { id: incomingId, amount: 6.61 })
+    expect(await invoice()).toMatchObject({ paidCents: null })
+    await callTool(drafts, 'set_incoming_payment', { id: incomingId, paid: false })
+    expect(await invoice()).toMatchObject({ status: 'open', paidOn: null, paidFrom: null })
+
+    // An invoice in another currency keeps its own amounts and its euros when something else changes.
+    await sql("UPDATE incoming_invoices SET currency = 'USD', original_net_cents = 700, original_tax_cents = 133, exchange_rate = 1.260212 WHERE id = ?", [incomingId])
+    await callTool(drafts, 'update_incoming_invoice', { id: incomingId, category: 'software' })
+    expect(await invoice()).toMatchObject({ category: 'software', currency: 'USD', originalGross: expect.stringMatching(/^8,33\sUSD$/), grossCents: 661 })
+
+    await sql("UPDATE incoming_invoices SET status = 'discarded', discarded_reason = 'Test' WHERE id = ?", [incomingId])
+    expect(await refused('set_incoming_payment', { paid: false })).toContain('Verworfene')
+    expect(await refused('update_incoming_invoice', { note: 'x' })).toContain('Verworfene')
+  })
+
   it('reads documents', async () => {
     const file = await callTool(token, 'get_document', { kind: 'incoming_file', id: incomingId })
     expect(file.structuredContent).toMatchObject({ name: 'beleg.png', mimeType: 'image/png' })
