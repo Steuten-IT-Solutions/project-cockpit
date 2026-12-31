@@ -3,7 +3,7 @@ import { money, parseAmount } from '../../shared/lib/costs'
 import { age, localTime, versionCompare } from '../../shared/lib/format'
 import { ciBadge, vercelBadge } from '../../shared/lib/projects'
 import { releaseSummary } from '../../shared/lib/releases'
-import { alertLabel, causes, light, newerRelease, reportProblems, usageAreas } from '../../shared/lib/status'
+import { alertLabel, causes, light, newerRelease, removable, reportProblems, usageAreas } from '../../shared/lib/status'
 import type { ReleaseRun, StatusReport } from '../../shared/types/cockpit'
 
 // Expected values were produced by the PHP cockpit (php -r with src/…), so both
@@ -92,6 +92,12 @@ describe('labels', () => {
     expect(usageAreas({ news: 3, app: 10, gallery: 10 })).toEqual([
       { label: 'Allgemein', people: '10' }, { label: 'Galerie', people: '10' }, { label: 'News', people: '< 5' },
     ])
+  })
+
+  it('offers removing an installation only after 2 silent hours', () => {
+    const now = Date.UTC(2026, 11, 31, 14, 0, 0) / 1000
+    expect(removable({ lastSeen: '2026-12-31 11:59:59' }, now)).toBe(true)
+    expect(removable({ lastSeen: '2026-12-31 12:00:00' }, now)).toBe(false)
   })
 
   it('release summary per channel', () => {
