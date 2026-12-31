@@ -95,4 +95,65 @@ describe('Ablage', () => {
     expect((await callTool(reader, 'get_document', { kind: 'waiting_file', id })).structuredContent).toMatchObject({ name: 'parken.pdf', mimeType: 'application/pdf' })
     expect((await callTool(writer, 'drop_file', { name: 'x.txt', contentBase64: Buffer.from('hallo').toString('base64') })).isError).toBe(true)
   })
+
+  it('takes a file over the one-time link and enters it as an incoming invoice', async () => {
+    const [user] = await sql("SELECT id FROM users WHERE username = 'christian'") as { id: number }[]
+    const reader = await accessToken(user!.id)
+    const writer = await accessToken(user!.id, 'erp:read erp:draft')
+    for (const name of ['create_upload_link', 'record_incoming_invoice']) {
+      expect(await toolNames(reader)).not.toContain(name)
+      expect(await toolNames(writer)).toContain(name)
+    }
+    const send = async (authorization: string | null, content?: Buffer, name = 'kabel.pdf') => {
+      const form = new FormData()
+      if (content === undefined) form.append('note', 'keine Datei')
+      else form.append('file', new Blob([new Uint8Array(content)]), name)
+      const response = await fetch(`${BASE}/mcp/upload`, { method: 'POST', body: form, headers: authorization === null ? {} : { authorization } })
+      return { status: response.status, json: await response.json() as Record<string, any> } // eslint-disable-line @typescript-eslint/no-explicit-any -- answers of several shapes
+    }
+    const link = async () => {
+      const answer = (await callTool(writer, 'create_upload_link')).structuredContent!
+      expect(answer.url).toBe(`${BASE}/mcp/upload`)
+      return (answer.header as string).replace('Authorization: ', '')
+    }
+    // Bigger than what a model could write out as base64.
+    const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n% Kabel\n'), Buffer.alloc(300_000, 0x20), Buffer.from('\n%%EOF\n')])
+
+    // Neither nothing nor the access token of the connection opens the upload, nor the upload token /mcp.
+    expect((await send(null, pdf)).status).toBe(401)
+    expect((await send(`Bearer ${writer}`, pdf)).status).toBe(401)
+    const first = await link()
+    expect((await fetch(`${BASE}/mcp`, { method: 'POST', headers: { 'authorization': first, 'content-type': 'application/json' }, body: '{}' })).status).toBe(401)
+    // A request without a file does not cost the link; a file does.
+    expect((await send(first)).status).toBe(422)
+    const sent = await send(first, pdf)
+    expect(sent).toMatchObject({ status: 200, json: { area: 'incoming', done: false, next: 'incoming-enter', waitingFileId: expect.any(Number) } })
+    expect((await send(first, pdf)).status).toBe(401)
+    expect((await send(await link(), Buffer.from('hallo'), 'x.txt')).json.message).toContain('keinem Bereich')
+    const expired = await link()
+    await sql("UPDATE oauth_tokens SET expires_at = '2026-01-01 00:00:00' WHERE kind = 'upload' AND used_at IS NULL")
+    expect((await send(expired, pdf)).status).toBe(401)
+    // Ending the connection ends its links.
+    const revoked = await link()
+    await sql("UPDATE oauth_grants g JOIN oauth_tokens t ON t.grant_id = g.id SET g.revoked_at = UTC_TIMESTAMP() WHERE t.kind = 'upload'")
+    expect((await send(revoked, pdf)).status).toBe(401)
+
+    const drafts = await accessToken(user!.id, 'erp:read erp:draft')
+    const values = { fileId: sent.json.waitingFileId, supplierName: 'Kabel GmbH', number: 'K-1', description: 'Kaltgerätekabel, 3 m', issueDate: '2026-09-15', net: 8.39, tax: 1.6, category: 'hardware' }
+    const refusal = async (change: Record<string, unknown>) => (await callTool(drafts, 'record_incoming_invoice', { ...values, ...change })).content[0]!.text
+    expect(await refusal({ supplierId: 1 })).toContain('entweder')
+    expect(await refusal({ net: 8.395 })).toContain('Nachkommastellen')
+    expect(await refusal({ category: 'quatsch' })).toContain('Kategorie')
+    expect(await refusal({ description: ' ' })).toContain('gekauft')
+    expect(await refusal({ euroGross: 9 })).toContain('Fremdwährung')
+    expect(await refusal({ fileId: 9999 })).toContain('wartet nicht')
+    const entered = (await callTool(drafts, 'record_incoming_invoice', values)).structuredContent!
+    expect(entered).toMatchObject({ created: 'incoming_invoice', eInvoice: false, newSupplier: true, warnings: [],
+      invoice: { supplierName: 'Kabel GmbH', number: 'K-1', description: 'Kaltgerätekabel, 3 m', status: 'open', netCents: 839, taxCents: 160, grossCents: 999, fileName: 'kabel.pdf' } })
+    expect((await sql('SELECT status, incoming_invoice_id AS id FROM incoming_mail_files WHERE id = ?', [values.fileId]) as unknown[])[0]).toEqual({ status: 'booked', id: entered.id })
+    expect((await sql('SELECT OCTET_LENGTH(content) AS n FROM incoming_invoice_files WHERE incoming_invoice_id = ?', [entered.id]) as { n: number }[])[0]!.n).toBe(pdf.length)
+    // Entered once only, and the payment follows with its own tool.
+    expect(await refusal({})).toContain('wartet nicht')
+    expect((await callTool(drafts, 'set_incoming_payment', { id: entered.id, paidOn: '2026-09-15', amount: 9.49, paidFrom: 'private' })).structuredContent!.after).toMatchObject({ status: 'paid', paidCents: 949 })
+  })
 })

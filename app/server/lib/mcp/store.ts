@@ -3,7 +3,7 @@ import type { Database } from '../db'
 import { mcpCalls, oauthClients, oauthCodes, oauthGrants, oauthTokens, users } from '../../database/schema'
 import { utc } from '../time'
 import {
-  ACCESS_TOKEN_SECONDS, CODE_SECONDS, newClientId, newToken, OAuthError, pkceMatches, REFRESH_TOKEN_SECONDS,
+  ACCESS_TOKEN_SECONDS, CODE_SECONDS, newClientId, newToken, OAuthError, pkceMatches, REFRESH_TOKEN_SECONDS, UPLOAD_TOKEN_SECONDS,
   type AuthMethod, type Registration, safeEqual, tokenHash,
 } from './oauth'
 
@@ -158,18 +158,48 @@ export class OAuthStore {
    * (a disabled user loses every connection at once). Notes the use for "Verbundene Apps".
    */
   async verifyAccess(token: string): Promise<TokenOwner | null> {
+    const owner = await this.owner(token, 'access')
+    if (owner === null) return null
+    // Written at most once a minute, not on every call.
+    const now = utc()
+    if (owner.lastUsedAt === null || owner.lastUsedAt < utc(-60)) {
+      await this.db.update(oauthGrants).set({ lastUsedAt: now }).where(eq(oauthGrants.id, owner.grantId))
+    }
+    return { userId: owner.userId, grantId: owner.grantId, clientId: owner.clientId, scope: owner.scope }
+  }
+
+  /**
+   * A token that sends one file to /mcp/upload and opens nothing else. It hangs on the connection's
+   * grant, so ending the connection ends it too.
+   */
+  async createUpload(grantId: number): Promise<{ token: string, expiresAt: string }> {
+    const token = newToken('cku')
+    const expiresAt = utc(UPLOAD_TOKEN_SECONDS)
+    await this.db.insert(oauthTokens).values({ tokenHash: tokenHash(token), grantId, kind: 'upload', createdAt: utc(), expiresAt })
+    return { token, expiresAt }
+  }
+
+  /** The owner of an upload token that was not used yet; does not use it up. */
+  async verifyUpload(token: string): Promise<TokenOwner | null> {
+    return this.owner(token, 'upload')
+  }
+
+  /** Uses an upload token up; false if another request was faster. */
+  async claimUpload(token: string): Promise<boolean> {
+    const [claimed] = await this.db.update(oauthTokens).set({ usedAt: utc() })
+      .where(and(eq(oauthTokens.tokenHash, tokenHash(token)), eq(oauthTokens.kind, 'upload'), isNull(oauthTokens.usedAt)))
+    return claimed.affectedRows === 1
+  }
+
+  private async owner(token: string, kind: 'access' | 'upload'): Promise<(TokenOwner & { lastUsedAt: string | null }) | null> {
     const [row] = await this.db.select({ grant: oauthGrants, user: users }).from(oauthTokens)
       .innerJoin(oauthGrants, eq(oauthGrants.id, oauthTokens.grantId))
       .innerJoin(users, eq(users.id, oauthGrants.userId))
-      .where(and(eq(oauthTokens.tokenHash, tokenHash(token)), eq(oauthTokens.kind, 'access'), gt(oauthTokens.expiresAt, utc()), isNull(oauthGrants.revokedAt)))
+      .where(and(eq(oauthTokens.tokenHash, tokenHash(token)), eq(oauthTokens.kind, kind), isNull(oauthTokens.usedAt),
+        gt(oauthTokens.expiresAt, utc()), isNull(oauthGrants.revokedAt)))
       .limit(1)
     if (row === undefined || row.user.passwordHash === '' || row.user.disabledAt !== null) return null
-    // Written at most once a minute, not on every call.
-    const now = utc()
-    if (row.grant.lastUsedAt === null || row.grant.lastUsedAt < utc(-60)) {
-      await this.db.update(oauthGrants).set({ lastUsedAt: now }).where(eq(oauthGrants.id, row.grant.id))
-    }
-    return { userId: row.user.id, grantId: row.grant.id, clientId: row.grant.clientId, scope: row.grant.scope }
+    return { userId: row.user.id, grantId: row.grant.id, clientId: row.grant.clientId, scope: row.grant.scope, lastUsedAt: row.grant.lastUsedAt }
   }
 
   async revoke(grantId: number, userId?: number): Promise<boolean> {

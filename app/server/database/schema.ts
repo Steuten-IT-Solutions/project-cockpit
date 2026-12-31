@@ -359,7 +359,7 @@ export const oauthCodes = mysqlTable('oauth_codes', {
 export const oauthTokens = mysqlTable('oauth_tokens', {
   tokenHash: char('token_hash', { length: 64 }).primaryKey(),
   grantId: int('grant_id', { unsigned: true }).notNull(),
-  /** 'access' or 'refresh'. */
+  /** 'access', 'refresh' or 'upload' (one file to /mcp/upload). */
   kind: varchar('kind', { length: 8 }).notNull(),
   createdAt: dt('created_at').notNull(),
   expiresAt: dt('expires_at').notNull(),

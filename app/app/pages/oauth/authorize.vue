@@ -62,8 +62,8 @@ async function answer(allow: boolean) {
         </p>
         <UCheckbox
           v-model="drafts"
-          label="Auch Entwürfe anlegen und Eingangsrechnungen berichtigen"
-          description="Rechnungs-, Angebots- und Auftragsentwürfe, Zeiten und Kunden; dazu Angaben und Zahlvermerk erfasster Eingangsrechnungen ändern. Fertigstellen, versenden, stornieren und Zahlungen zu eigenen Rechnungen buchen geht weiterhin nur hier im Cockpit."
+          label="Auch Entwürfe anlegen, Eingangsrechnungen erfassen und berichtigen"
+          description="Rechnungs-, Angebots- und Auftragsentwürfe, Zeiten und Kunden; dazu Belege hochladen und als Eingangsrechnung erfassen, Angaben und Zahlvermerk erfasster Eingangsrechnungen ändern. Fertigstellen, versenden, stornieren und Zahlungen zu eigenen Rechnungen buchen geht weiterhin nur hier im Cockpit."
         />
         <UCheckbox
           v-model="catalog"

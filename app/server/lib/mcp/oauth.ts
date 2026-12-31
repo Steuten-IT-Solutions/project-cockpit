@@ -37,6 +37,8 @@ export const ACCESS_TOKEN_SECONDS = 3600
 /** A refresh token is replaced on every use, so this is "30 days without use". */
 export const REFRESH_TOKEN_SECONDS = 30 * 24 * 3600
 export const CODE_SECONDS = 10 * 60
+/** An upload link of the MCP tool create_upload_link: just long enough to send one file. */
+export const UPLOAD_TOKEN_SECONDS = 15 * 60
 
 /**
  * Where Claude may be sent back after the login. Claude's documentation (Authentication for

@@ -64,6 +64,8 @@ export default defineEventHandler(async (event) => {
     drafts: hasScope(owner.scope, SCOPE_DRAFT),
     // Ticked separately: the article tools appear.
     catalog: hasScope(owner.scope, SCOPE_CATALOG),
+    // For create_upload_link: the address and a one-time token for one file.
+    uploadLink: async () => ({ url: `${origin}/mcp/upload`, ...await store.createUpload(owner.grantId) }),
   }
   const answer = await handleMessage(message, {
     tools: toolList(TOOLS, context.user.roles, context.drafts, context.catalog),

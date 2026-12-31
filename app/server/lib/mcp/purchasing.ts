@@ -1,4 +1,4 @@
-import { addMonths, currencyText, euroPending, INCOMING_CATEGORIES, originalGross, pendingEuros, type PendingEuro, priceText } from '#shared/lib/erp'
+import { addMonths, CURRENCIES, currencyText, euroPending, INCOMING_CATEGORIES, originalGross, pendingEuros, type PendingEuro, priceText } from '#shared/lib/erp'
 import { expenseSummary, recurringCosts } from '#shared/lib/expenses'
 import { emptyFilter, matchesIncoming } from '#shared/lib/incomingFilter'
 import { groupBy, supplierFigures } from '#shared/lib/masterData'
@@ -7,6 +7,7 @@ import { expenseRows } from '../erp/expenses'
 import { DESCRIPTION_LENGTH, descriptionsFromBody, incomingFromBody } from '../erp/forms'
 import { IncomingRepository } from '../erp/incoming'
 import { InvoiceError } from '../erp/invoices'
+import { MailFileRepository } from '../erp/mailbox'
 import type { ErpReader } from '../erp/overview'
 import { yearReport } from '../erp/reports'
 import type { ErpWriter } from './drafts'
@@ -171,6 +172,14 @@ async function editable(repository: IncomingRepository, id: number): Promise<Inc
   return invoice
 }
 
+const PROJECT_SHARES = {
+  type: 'array', maxItems: 20, description: 'Optional: Zuordnung zu Projekten. Die Anteile ergeben zusammen 100.',
+  items: objectSchema({ projectId: { type: 'integer', description: 'ID aus list_projects.' }, share: { type: 'number', description: 'Anteil in Prozent, z. B. 33.33.' } }, ['projectId', 'share']),
+}
+
+/** Project shares as the forms expect them: the percentage as German text. */
+const sharesToForm = (shares: Record<string, unknown>[]) => shares.map(p => ({ projectId: p?.projectId, share: String(p?.share ?? '').replace('.', ',') }))
+
 const EDITABLE = ['number', 'description', 'issueDate', 'dueDate', 'category', 'note', 'projects'] as const
 
 /**
@@ -198,10 +207,7 @@ export const updateIncoming: ErpWriteTool = {
     euroGross: { type: 'number', minimum: 0, description: 'Nur bei Fremdwährung: Gesamtbetrag in Euro.' },
     category: { type: 'string', enum: Object.keys(INCOMING_CATEGORIES), description: 'Kategorie.' },
     note: { type: 'string', maxLength: 500, description: 'Notiz; "" leert das Feld.' },
-    projects: {
-      type: 'array', maxItems: 20, description: 'Ersetzt die Projektzuordnung; [] entfernt sie. Die Anteile ergeben zusammen 100.',
-      items: objectSchema({ projectId: { type: 'integer', description: 'ID aus list_projects.' }, share: { type: 'number', description: 'Anteil in Prozent, z. B. 33.33.' } }, ['projectId', 'share']),
-    },
+    projects: { ...PROJECT_SHARES, description: 'Ersetzt die Projektzuordnung; [] entfernt sie. Die Anteile ergeben zusammen 100.' },
   }, ['id']),
   run: async (args, { services }) => {
     const repository = new IncomingRepository(services.pool)
@@ -225,7 +231,7 @@ export const updateIncoming: ErpWriteTool = {
       tax: priceText(tax ?? before.originalTaxCents ?? before.taxCents),
       euroGross: euroGross === null && known === null ? '' : priceText(euroGross ?? known!),
       currency: before.currency, kind: before.kind, relatedId: before.relatedId, iban: before.iban,
-      projects: shares.map(p => ({ projectId: p?.projectId, share: String(p?.share ?? '').replace('.', ',') })),
+      projects: sharesToForm(shares),
     }, [...(await services.master.projects()).map(p => p.id), ...before.projects.map(p => p.projectId)])
     if (typeof values === 'string') throw new ToolInputError(values)
     if (!await readable(() => repository.update(before.id, values, services.now()))) throw new ToolInputError('Verworfene Rechnungen können nicht geändert werden.')
@@ -271,6 +277,79 @@ export const setIncomingPayment: ErpWriteTool = {
     const after = (await repository.find(before.id))!
     const payment = (i: IncomingInvoice) => ({ status: i.status, paidOn: i.paidOn, paidFrom: i.paidFrom, paidCents: i.status !== 'paid' ? null : i.paidCents ?? i.grossCents })
     return withEuro({ id: before.id, supplierName: before.supplierName, number: before.number, grossCents: after.grossCents, before: payment(before), after: payment(after), page: `/erp/incoming-invoice?id=${before.id}` })
+  },
+}
+
+/**
+ * Enters a waiting file (from the upload link, the Ablage or the mailbox) as an incoming invoice,
+ * like the form "Rechnung erfassen". As in update_incoming_invoice there is no field for the IBAN.
+ */
+export const recordIncoming: ErpWriteTool = {
+  name: 'record_incoming_invoice',
+  title: 'Eingangsrechnung erfassen',
+  description: 'Erfasst einen wartenden Beleg (list_waiting_files oder waitingFileId aus create_upload_link / drop_file) als Eingangsrechnung oder Gutschrift, wie das Formular „Rechnung erfassen“. '
+    + 'Lies vorher den Beleg (get_document mit kind waiting_file) und übernimm nur, was darauf steht; nichts raten. Prüfe mit list_suppliers, ob es den Lieferanten schon gibt (dann supplierId), und mit list_incoming_invoices, ob die Rechnung schon erfasst ist. Zeig dem Benutzer die Werte, bevor du erfasst. '
+    + 'Netto und Umsatzsteuer immer laut Beleg, auch wenn weniger gezahlt wurde. Die Rechnung ist danach offen; die Zahlung trägt set_incoming_payment ein. Die IBAN lässt sich nur im Cockpit eintragen. '
+    + 'Ist die Datei eine E-Rechnung, zählen Lieferant, Nummer, Datum und Beträge aus der Datei (eInvoice = true).',
+  area: 'purchasing',
+  writes: true,
+  inputSchema: objectSchema({
+    fileId: { type: 'integer', minimum: 1, description: 'ID der wartenden Datei.' },
+    kind: { type: 'string', enum: ['invoice', 'credit'], description: 'invoice = Rechnung (Standard), credit = Gutschrift/Erstattung (Beträge trotzdem positiv).' },
+    relatedId: { type: 'integer', minimum: 1, description: 'Nur bei credit: ID der ursprünglichen Eingangsrechnung, falls erfasst.' },
+    supplierId: { type: 'integer', minimum: 1, description: 'Lieferant aus list_suppliers. Entweder supplierId oder supplierName.' },
+    supplierName: { type: 'string', maxLength: 100, description: 'Name eines neuen Lieferanten, wie auf dem Beleg (bei Marktplätzen der Verkäufer). Er wird angelegt.' },
+    number: { type: 'string', maxLength: 60, description: 'Rechnungsnummer des Lieferanten.' },
+    description: { type: 'string', maxLength: DESCRIPTION_LENGTH, description: 'Was gekauft wurde, kurz, z. B. "Kaltgerätekabel deleyCON, 3 m".' },
+    issueDate: dateSchema('Rechnungsdatum'),
+    dueDate: dateSchema('Optional: fällig am'),
+    currency: { type: 'string', enum: Object.keys(CURRENCIES), description: 'Währung der Rechnung, Standard EUR.' },
+    net: { type: 'number', minimum: 0, description: 'Netto laut Beleg, in der Währung der Rechnung, z. B. 8.39.' },
+    tax: { type: 'number', minimum: 0, description: 'Umsatzsteuer laut Beleg, in der Währung der Rechnung; 0, wenn keine ausgewiesen ist.' },
+    euroGross: { type: 'number', exclusiveMinimum: 0, description: 'Nur bei Fremdwährung: abgebuchter Gesamtbetrag in Euro, falls schon bekannt; sonst weglassen.' },
+    category: { type: 'string', enum: Object.keys(INCOMING_CATEGORIES), description: `Kategorie: ${Object.entries(INCOMING_CATEGORIES).map(([k, v]) => `${k} = ${v}`).join(', ')}.` },
+    note: { type: 'string', maxLength: 500, description: 'Optionale Notiz.' },
+    projects: PROJECT_SHARES,
+  }, ['fileId', 'number', 'description', 'issueDate', 'net', 'tax', 'category']),
+  run: async (args, { services }) => {
+    const raw = args.all()
+    const files = new MailFileRepository(services.pool)
+    const fileId = args.id('fileId')
+    // Only what still waits: an ignored or already entered file is not taken by its id.
+    const file = (await files.waiting()).some(f => f.id === fileId) ? await files.file(fileId) : null
+    if (file === null) throw new ToolInputError('Diese Datei wartet nicht auf das Erfassen. list_waiting_files zeigt, was wartet.')
+    const supplierId = args.int('supplierId', { min: 1 })
+    const supplierName = args.string('supplierName')?.slice(0, 100) ?? null
+    if ((supplierId === null) === (supplierName === null)) throw new ToolInputError('Bitte entweder supplierId oder supplierName angeben.')
+    const [net, tax, euroGross] = [centsArg(raw, 'net'), centsArg(raw, 'tax'), centsArg(raw, 'euroGross')]
+    if (net === null || tax === null) throw new ToolInputError('net und tax fehlen: Beide stehen auf dem Beleg (tax 0, wenn keine Umsatzsteuer ausgewiesen ist).')
+    const currency = args.oneOf('currency', Object.keys(CURRENCIES)) ?? 'EUR'
+    if (euroGross !== null && currency === 'EUR') throw new ToolInputError('euroGross gibt es nur bei Rechnungen in Fremdwährung.')
+    const kind = args.oneOf('kind', ['invoice', 'credit'] as const) ?? 'invoice'
+    const relatedId = args.int('relatedId', { min: 1 })
+    if (relatedId !== null && kind !== 'credit') throw new ToolInputError('relatedId gibt es nur bei Gutschriften (kind = credit).')
+    for (const key of ['number', 'description', 'note']) {
+      if (raw[key] !== undefined && raw[key] !== null && typeof raw[key] !== 'string') throw new ToolInputError(`${key} muss ein Text sein.`)
+    }
+    if (raw.projects !== undefined && raw.projects !== null && !Array.isArray(raw.projects)) throw new ToolInputError('projects hat die falsche Form.')
+    const fields = incomingFromBody({
+      number: raw.number, description: raw.description, issueDate: args.date('issueDate'), dueDate: args.date('dueDate'), category: raw.category, note: raw.note,
+      net: priceText(net), tax: priceText(tax), euroGross: euroGross === null ? '' : priceText(euroGross), currency, kind, relatedId, iban: null,
+      projects: sharesToForm((raw.projects ?? []) as Record<string, unknown>[]),
+    }, (await services.master.projects()).map(p => p.id))
+    if (typeof fields === 'string') throw new ToolInputError(fields)
+    if (fields.description === null) throw new ToolInputError('description fehlt: Was wurde gekauft?')
+
+    const repository = new IncomingRepository(services.pool)
+    const suppliersBefore = new Set((await repository.suppliers()).map(s => s.id))
+    const { id, warnings, format } = await readable(() => repository.upload({ name: file.name, data: file.content }, { supplierId, supplierName, fields }, fields.category, fields.projects, services.engine, services.now()))
+    await files.booked(fileId, id, services.now())
+    const invoice = (await repository.find(id))!
+    return withEuro({
+      created: 'incoming_invoice', id, eInvoice: format !== 'other', newSupplier: !suppliersBefore.has(invoice.supplierId), warnings,
+      invoice: incomingOut(invoice, await projectMap(services)), page: `/erp/incoming-invoice?id=${id}`,
+      message: 'Erfasst und offen. Eine Zahlung trägt set_incoming_payment ein.',
+    })
   },
 }
 
@@ -374,4 +453,4 @@ export const getCompany: ErpTool = {
   },
 }
 
-export const PURCHASING_TOOLS: ErpWriteTool[] = [listIncoming, getIncoming, describeIncoming, updateIncoming, setIncomingPayment, listSuppliers, getSupplier, getCosts, getReport, getCompany]
+export const PURCHASING_TOOLS: ErpWriteTool[] = [listIncoming, getIncoming, describeIncoming, recordIncoming, updateIncoming, setIncomingPayment, listSuppliers, getSupplier, getCosts, getReport, getCompany]

@@ -4,7 +4,7 @@ import type { ContentItem, ToolInfo, ToolOutcome } from './protocol'
 // The tools of the MCP server and what they share: the definition, the check of the arguments
 // and the role check. Each tool names the area of the ERP it reads (shared/lib/access.ts), so
 // a user with the role Verkauf gets only the sales tools, exactly like the pages in the browser.
-// Most tools only read. The few that write (writes: true) create drafts or fill in what is missing, and
+// Most tools only read. The few that write (writes: true) create drafts, enter incoming invoices or fill in what is missing, and
 // only for a connection the user allowed to do so on the consent page (scope erp:draft). Two of them
 // correct incoming invoices (changes: true). The article tools
 // (catalog: true) also change existing articles and price lists; they need a box of their own
@@ -18,6 +18,8 @@ export interface ToolContext<S> {
   drafts?: boolean
   /** Whether this connection may change articles and price lists (scope erp:catalog); missing means no. */
   catalog?: boolean
+  /** Makes a one-time token to send one file to `url` (server/routes/mcp/upload.post.ts). */
+  uploadLink?: () => Promise<{ url: string, token: string, expiresAt: string }>
 }
 
 export interface ToolDef<S> extends ToolInfo {

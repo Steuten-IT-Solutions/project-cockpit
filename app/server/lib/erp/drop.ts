@@ -22,7 +22,8 @@ import { isXlsx, xlsxAsCsv } from './xlsx'
 // - an e-invoice (ZUGFeRD PDF, XRechnung CII or UBL) → entered as incoming invoice at once;
 // - any other PDF or photo → waits under Eingangsrechnungen, to be checked and entered.
 // Anything else is refused with a German reason and nothing is stored. The page (pages/erp/inbox.vue),
-// the phone's "Teilen" menu (public/sw.js) and the MCP tool drop_file all end up here.
+// the phone's "Teilen" menu (public/sw.js) and Claude (the MCP tool drop_file and
+// the upload link of create_upload_link) all end up here.
 
 /** Shown as the "sender" of a dropped file in the list of files waiting to be entered. */
 export const DROP_SENDER = 'Ablage'
@@ -205,7 +206,9 @@ async function incomingDocument(erp: DropServices, roles: Role[], file: { name: 
   const taken = await files.take(mail, { name: file.name || fallback, data: file.data, type: file.type, sender: DROP_SENDER, subject: null, date }, erp.engine, erp.now())
   const kept = await files.bySha(sha)
   const invoiceLink = kept?.incomingInvoiceId ? `/erp/incoming-invoice?id=${kept.incomingInvoiceId}` : null
-  const result = (done: boolean, link: string | null, message: string): DropResult => ({ area: 'incoming', done, next: done ? null : 'incoming-enter', link, period: null, message })
+  const result = (done: boolean, link: string | null, message: string): DropResult => ({
+    area: 'incoming', done, next: done ? null : 'incoming-enter', link, period: null, message, ...(!done && kept !== null ? { waitingFileId: kept.id } : {}),
+  })
 
   if (kept === null) throw new Error('dropped file not kept')
   if (taken === 'booked') {
