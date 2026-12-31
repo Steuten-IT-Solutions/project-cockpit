@@ -38,7 +38,7 @@ async function revoke(id: number) {
       Verbundene Apps
     </h1>
     <p class="text-sm text-muted">
-      Diese Programme dürfen über den MCP-Server die Daten des ERP mit deinen Rechten lesen und, wenn du es beim Verbinden erlaubt hast, Entwürfe anlegen und Artikel pflegen. Neu verbindest du Claude unter
+      Diese Programme dürfen über den MCP-Server die Daten des ERP mit deinen Rechten lesen und, wenn du es beim Verbinden erlaubt hast, Entwürfe anlegen, Eingangsrechnungen berichtigen und Artikel pflegen. Neu verbindest du Claude unter
       Einstellungen → Connectors mit der Adresse <code class="text-highlighted">{{ useRequestURL().origin }}/mcp</code>.
     </p>
     <UAlert v-if="error" color="error" variant="subtle" :title="error" />

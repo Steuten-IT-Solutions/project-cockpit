@@ -62,8 +62,8 @@ async function answer(allow: boolean) {
         </p>
         <UCheckbox
           v-model="drafts"
-          label="Auch Entwürfe anlegen"
-          description="Rechnungs-, Angebots- und Auftragsentwürfe, Zeiten und Kunden. Fertigstellen, versenden, stornieren und Zahlungen buchen geht weiterhin nur hier im Cockpit."
+          label="Auch Entwürfe anlegen und Eingangsrechnungen berichtigen"
+          description="Rechnungs-, Angebots- und Auftragsentwürfe, Zeiten und Kunden; dazu Angaben und Zahlvermerk erfasster Eingangsrechnungen ändern. Fertigstellen, versenden, stornieren und Zahlungen zu eigenen Rechnungen buchen geht weiterhin nur hier im Cockpit."
         />
         <UCheckbox
           v-model="catalog"
@@ -71,7 +71,7 @@ async function answer(allow: boolean) {
           description="Artikel anlegen, ändern und archivieren, Preise in Preislisten eintragen, ändern und löschen, Kundenkategorien anlegen. Bestehende Rechnungen und Angebote behalten ihre Preise."
         />
         <p class="text-sm text-muted">
-          {{ catalog ? 'Andere bestehende Daten ändern oder löschen kann das Programm nicht.' : drafts ? 'Bestehende Daten ändern oder löschen kann das Programm nicht.' : 'Ändern kann das Programm nichts.' }}
+          {{ catalog ? 'Andere bestehende Daten ändern oder löschen kann das Programm nicht.' : drafts ? 'Andere bestehende Daten ändern oder löschen kann das Programm nicht.' : 'Ändern kann das Programm nichts.' }}
           Nach dem Erlauben geht es zurück zu {{ data.client.redirectHost }}.
           Die Verbindung kannst du jederzeit unter „Mehr“ → „Verbundene Apps“ trennen.
         </p>

@@ -4,8 +4,9 @@ import type { ContentItem, ToolInfo, ToolOutcome } from './protocol'
 // The tools of the MCP server and what they share: the definition, the check of the arguments
 // and the role check. Each tool names the area of the ERP it reads (shared/lib/access.ts), so
 // a user with the role Verkauf gets only the sales tools, exactly like the pages in the browser.
-// Most tools only read. The few that write (writes: true) only create drafts, and only for a
-// connection the user allowed to do so on the consent page (scope erp:draft). The article tools
+// Most tools only read. The few that write (writes: true) create drafts or fill in what is missing, and
+// only for a connection the user allowed to do so on the consent page (scope erp:draft). Two of them
+// correct incoming invoices (changes: true). The article tools
 // (catalog: true) also change existing articles and price lists; they need a box of their own
 // on the consent page (scope erp:catalog).
 
@@ -21,8 +22,10 @@ export interface ToolContext<S> {
 
 export interface ToolDef<S> extends ToolInfo {
   area: Area
-  /** Creates something (always a draft or a new record, never a change of a finished document). */
+  /** Creates something (a draft or a new record), or changes one when `changes` is set as well. */
   writes?: true
+  /** Changes what is already entered, so Claude asks the user before each call. */
+  changes?: true
   /** Creates or changes articles and price lists: needs scope erp:catalog instead of erp:draft. */
   catalog?: true
   run: (args: Args, context: ToolContext<S>) => Promise<Record<string, unknown> | WithContent>
@@ -53,8 +56,8 @@ export function toolList<S>(tools: ToolDef<S>[], roles: Role[], drafts = false, 
     title: t.title,
     description: t.description,
     inputSchema: t.inputSchema,
-    annotations: t.catalog === true
-      // Changes or deletes existing articles and prices, so destructive: Claude asks first.
+    annotations: t.catalog === true || t.changes === true
+      // Changes or deletes existing records, so destructive: Claude asks first.
       ? { title: t.title, readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
       : t.writes === true
       // Creating twice makes two drafts, so not idempotent; nothing existing is changed, so not destructive.
