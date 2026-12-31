@@ -157,6 +157,7 @@ export const SEARCH_PAGES: SearchEntry[] = [
   { kind: 'page', title: 'Auswertung', detail: 'ERP', to: '/erp/reports', text: 'bericht euer einnahmen überschuss umsatzsteuer export steuerberater datev csv' },
   { kind: 'page', title: 'Umsatzsteuer', detail: 'ERP', to: '/erp/vat', text: 'umsatzsteuer-voranmeldung voranmeldung ustva elster finanzamt 13b reverse charge kennzahl wechselkurs bmf' },
   { kind: 'page', title: 'Fahrten', detail: 'ERP', to: '/erp/trips', text: 'fahrt fahrtkosten kilometer km kilometerpauschale auto pkw privatauto kundenbesuch reisekosten eür' },
+  { kind: 'page', title: 'Update-Schlüssel', detail: 'Betrieb', to: '/erp/update-keys', text: 'schlüssel key lizenz update updates kompanie app wartung sperren installation testinstallation version' },
   { kind: 'page', title: 'Jahresabschluss', detail: 'ERP', to: '/erp/annual', text: 'eür euer anlage einnahmenüberschussrechnung gewinn verlust entnahme einlage bezahlt von privat steuererklärung umsatzsteuererklärung jahreserklärung elster finanzamt homeoffice tagespauschale' },
   { kind: 'page', title: 'Anlagen', detail: 'ERP', to: '/erp/assets', text: 'anlagen anlagenverzeichnis abschreibung afa gwg geringwertige wirtschaftsgüter sammelposten laptop computer einlage eür aveür' },
   { kind: 'page', title: 'Einstellungen', detail: 'ERP', to: '/erp/settings', text: 'einstellungen konfiguration' },

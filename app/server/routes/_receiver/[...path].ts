@@ -1,4 +1,6 @@
+import { createReadStream } from 'node:fs'
 import type { H3Event } from 'h3'
+import { today } from '#shared/lib/erp'
 import { GitHubClient } from '../../lib/github/client'
 import { switchingMailer } from '../../lib/graph/send'
 import { GitHubWebhook, MAX_BODY as WEBHOOK_MAX_BODY } from '../../lib/releases/webhook'
@@ -10,13 +12,18 @@ import { ReleaseRepository } from '../../lib/repositories/releases'
 import { type Answer, json, MAX_BODY as STATUS_MAX_BODY, Receiver } from '../../lib/status/receiver'
 import { Notifier, sendmail } from '../../lib/status/notifier'
 import { utc } from '../../lib/time'
+import { MAX_CHUNK } from '../../lib/updates/packages'
 
 // The status subdomain (receiver/index.php in the PHP cockpit). Apache forwards
 // https://status.steuten-it-solutions.de/<path> to /_receiver/<path> here:
 // - POST /         status reports of the company apps (formats 1–3)
 // - POST /reports  bug reports of the company apps
 // - POST /github   the GitHub App's webhook (with releases.webhook_secret)
+// - /updates/…    versions and packages for the company apps (server/lib/updates/service.ts)
 // Everything else answers 404. No sessions, no pages: JSON only.
+
+/** The signed update list: up to 60 versions, far below this. */
+const LIST_MAX_BODY = 1_000_000
 
 /** Like receiver/index.php: nothing may embed, sniff or cache these answers. */
 const HEADERS: Record<string, string> = {
@@ -51,7 +58,41 @@ function afterResponse(job: () => Promise<unknown>): void {
   })
 }
 
-async function dispatch(event: H3Event, path: string): Promise<Answer> {
+/** A package to send instead of a JSON answer. */
+interface Download { path: string, size: number, name: string }
+
+async function updates(event: H3Event, path: string, header: (name: string) => string): Promise<Answer | Download> {
+  const notFound = json(404, { error: 'not found' })
+  const service = useUpdates(event)
+  if (service === null) return notFound
+  const { timezone } = cockpitConfig(event)
+  const day = today(timezone)
+  const [area, first, second, ...rest] = path.split('/').slice(2)
+  if (rest.length > 0) return notFound
+
+  if (event.method === 'GET') {
+    if (area !== 'packages' || first === undefined || second === undefined) return notFound
+    const found = await service.download(header('x-update-key'), header('x-installation'), first, second, day)
+    return 'status' in found ? found : { path: found.path, size: found.file.size, name: found.file.name }
+  }
+  if (event.method !== 'POST') return notFound
+  if (area === 'check' && first === undefined) {
+    return service.check(header('x-update-key'), await readCapped(event, STATUS_MAX_BODY), day, utc())
+  }
+  if (area === 'packages' && first !== undefined && second === undefined) {
+    const chunk = await readCapped(event, MAX_CHUNK)
+    const number = (name: string) => (/^\d{1,12}$/.test(header(name)) ? Number(header(name)) : Number.NaN)
+    return service.upload(first, number('x-size'), number('x-offset'), chunk, header('x-signature'))
+  }
+  if (area === 'list' && first === undefined) {
+    const body = await readCapped(event, LIST_MAX_BODY)
+    if (body.length > LIST_MAX_BODY) return json(413, { error: 'too large' })
+    return service.publish(body, Math.floor(Date.now() / 1000), utc())
+  }
+  return notFound
+}
+
+async function dispatch(event: H3Event, path: string): Promise<Answer | Download> {
   const runtime = useRuntimeConfig(event)
   const config = cockpitConfig(event)
   const method = event.method
@@ -63,6 +104,8 @@ async function dispatch(event: H3Event, path: string): Promise<Answer> {
   if (runtime.receiverHost !== '' && getRequestHost(event, { xForwardedHost: false }) !== runtime.receiverHost) {
     return json(404, { error: 'not found' })
   }
+
+  if (path.startsWith('/updates/')) return updates(event, path, header)
 
   if (path === '/github') {
     const secret = config.releases?.webhookSecret ?? null
@@ -114,7 +157,7 @@ export default defineEventHandler(async (event) => {
   // /_receiver/reports → /reports, /_receiver/ and /_receiver → /
   const rest = event.path.replace(/^\/_receiver/, '').split('?')[0]!
   const path = rest === '' ? '/' : rest
-  let answer: Answer
+  let answer: Answer | Download
   try {
     answer = await dispatch(event, path)
   }
@@ -122,6 +165,10 @@ export default defineEventHandler(async (event) => {
     // Details go to the server log only.
     console.error('[cockpit receiver]', e)
     answer = json(500, { error: 'internal' })
+  }
+  if (!('status' in answer)) {
+    setResponseHeaders(event, { ...HEADERS, 'Content-Type': 'application/zip', 'Content-Length': answer.size, 'Content-Disposition': `attachment; filename="${answer.name}"` })
+    return sendStream(event, createReadStream(answer.path))
   }
   setResponseStatus(event, answer.status)
   setResponseHeaders(event, { ...HEADERS, ...answer.headers })

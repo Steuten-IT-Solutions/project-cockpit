@@ -351,9 +351,9 @@ describe('ERP', () => {
     expect(january.lines[0]).toMatchObject({ periodFrom: '2026-01-01', periodTo: '2026-01-31' })
     expect((await client.request(`/api/erp/invoices/${january.id}/preview`)).headers.get('content-type')).toBe('application/pdf')
 
-    // A maintenance contract needs the app's project; without renewal no drafts are created.
+    // A maintenance contract names the app by its project or, later, by an update key; without renewal no drafts are created.
     const contract = { customerId, name: 'Wartung App', intervalMonths: 12, nextDate: '2026-01-01', maintenance: true, renews: false, lines: [LINE] }
-    expect((await send('POST', '/api/erp/subscriptions', contract)).json.statusMessage).toContain('Projekt der Kompanie-App')
+    expect((await send('POST', '/api/erp/subscriptions', { ...contract, name: 'Wartung ohne Repo' })).status).toBe(200)
     expect((await send('POST', '/api/erp/subscriptions', { ...contract, projectId: 1 })).status).toBe(200)
     expect((await send('POST', '/api/refresh', {})).status).toBe(200)
     const after = await client.json<{ subscriptions: { name: string, nextDate: string, maintenance: boolean, renews: boolean }[] }>('/api/erp/subscriptions')

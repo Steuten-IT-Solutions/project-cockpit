@@ -274,7 +274,7 @@ password once to install a dedicated SSH key, creates the encrypted repository a
 backup. Each run dumps the database to `/var/backups/cockpit/cockpit-hourly.sql.gz` first, so at
 most an hour of data is lost; restic uploads only what changed, so the runs are incremental.
 Saved: `/var/vmail`, `/srv/cockpit/app/config`, `/var/backups/cockpit`, `/etc`, `/root`,
-`/var/lib/rspamd/dkim`. The 03:15 UTC run prunes: kept are 48 hourly, 7 daily, 5 weekly and
+`/var/lib/rspamd/dkim`, `/var/lib/cockpit/updates` (packages of the company apps, if any). The 03:15 UTC run prunes: kept are 48 hourly, 7 daily, 5 weekly and
 12 monthly snapshots; on Sundays it also checks the repository. A failed run prints its log, which cron mails to root (the admin
 mailbox).
 
@@ -401,7 +401,8 @@ Setup:
 ## Maintenance contracts of the company apps
 
 The maintenance subscriptions (Wartungsabo, template `docs/RELEASE.md#wartungsabo`) are kept in the ERP as
-recurring invoices marked *Wartungsvertrag einer Kompanie-App*, with the app's repository as project. The customer
+recurring invoices marked *Wartungsvertrag einer Kompanie-App*, with the app's repository as project (or, for a company without one, chosen at its
+update key, see *Update keys*). The customer
 gets an invoice per period as usual. "Maintenance until" is the last day already invoiced (the day before the next
 invoice); *Verlängert sich automatisch* off means no further invoices, so maintenance ends after that day.
 
@@ -420,6 +421,45 @@ Setup: GitHub App → *Permissions & events* → *Repository permissions* → **
 the new permissions for the organisation's installation (Organisation → Settings → GitHub Apps → the app →
 *Review request*). Needs the `github` and `releases` sections. Without the permission the job reports
 "Recht „Variables: Read and write“ fehlt" and nothing else changes.
+
+## Update keys of the company apps
+
+All company apps will get the same package from the template repository instead of one package per company
+repository. The cockpit hands it out, and only for a valid **update key**: one per company, kept on the ERP page
+*Update-Schlüssel* (`/erp/update-keys`, super users only). Code: `app/server/lib/updates/`, rules in
+`app/shared/lib/updateKeys.ts`. The apps and the template's release workflow do not use this yet; until they do,
+updates come from the company repositories as before.
+
+- **Key:** `KA-` and 25 characters (125 random bits). Found by its SHA-256; the key itself is stored encrypted with
+  the app key, so it can be shown again. *Ersetzen* makes a new one and ends the old one at once. It is a secret:
+  never put it into a package or a repository.
+- **Identity:** `organisation/name`, as `kompanie` in status and bug reports. Companies with a repository keep its
+  name; new ones need none. It never changes. The receivers accept a company with a project card or an update key.
+- **State:** follows the maintenance contract chosen at the key. *Active*: all versions, early ones too. *Ended*:
+  only versions published until the last day. *No contract* or *blocked*: nothing. The app itself always keeps running.
+- **Installations:** one real and one test installation per key; any further one is refused until *Platz freigeben*
+  removes an old one.
+
+Protocol, on the status subdomain (errors are `{"error": …, "code": …}`):
+
+| Request | By | Answer |
+|---|---|---|
+| `POST /updates/check`, header `X-Update-Key`, body `{"installation": "<32 hex>", "version": "0.20.0.8", "test": false}` | app | `kompanie`, `name`, `state`, `offer`, `maintenance` (as in the status answer), `allowed` (versions), `list` (signed update list, null before the first release); 403 `unknown_key`, `blocked`, `no_contract`, `installation_limit` |
+| `GET /updates/packages/<version>/<file>`, headers `X-Update-Key`, `X-Installation` | app | the zip; 403 `version_not_included`, `unknown_installation` |
+| `POST /updates/packages/<sha256>`, headers `X-Size`, `X-Offset`, `X-Signature`, body: at most 3,000,000 bytes | release workflow | 200 `offset`, 201 when complete, 409 `offset` where to continue |
+| `POST /updates/list`, body: the signed list | release workflow | 200; 409 `packages_missing` with the SHA-256 of the packages to upload first; 409 `older` |
+
+- The release workflow needs no password: list and pieces are signed with the template's Ed25519 release key. A piece
+  is signed as `kompanie-app-upload\n<sha256>\n<size>\n<offset>\n<sha256 of the piece>`. The cockpit has only the public
+  key (`updates.publicKey` in `app/nuxt.config.ts`), so a break-in here cannot sign a foreign package; the apps check
+  the same signature. The list must name the template repository (`releases.repo`) as its `kompanie`, because the
+  public lists of the single companies carry the same signature.
+- Packages are files in `/var/lib/cockpit/updates` (`NUXT_UPDATES_DIR`), named by SHA-256; those the list no longer
+  names are deleted after a day. Withdrawn versions are never handed out.
+- A request holds the key, a random installation id, the version and whether it is a test system; no member data.
+
+Setup, before the first package is published: `bash server-setup.sh node` creates the folder, and
+`bash server-setup.sh backup …` (as before) adds it to the backup.
 
 ## Costs (phase 3)
 
@@ -541,7 +581,7 @@ what is described here, so change both together. For the same reason the MCP ser
   key in `report_installations`). A `key` never replaces a stored secret. `sent` within 10 minutes, new `nonce`.
 - **Limits:** body at most 3 MB (screenshot at most 2 MB decoded, PNG/JPEG/WebP, checked to be a real image with at
   most 10000 px per edge); 30 reports per hour per IP (keyed hash, never stored in clear), 10 per installation, 200 in
-  total. Only companies with a project card (or none synced yet) may register a new installation.
+  total. Only companies with a project card or an update key (or no cards synced yet) may register a new installation.
 - **Answer:** `201` once the report is stored (`200` with `duplicate` for a report id seen before); the app deletes
   it then.
 - **Notice:** an e-mail and a push like for alerts, naming only the club; open reports count on the start page.

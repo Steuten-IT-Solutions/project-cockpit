@@ -864,6 +864,9 @@ set -a
 set +a
 log="$(mktemp)"
 dump=/var/backups/cockpit/cockpit-hourly.sql.gz
+# Packages of the company apps; the folder exists once the first one was published.
+packages=""
+[ ! -d /var/lib/cockpit/updates ] || packages=/var/lib/cockpit/updates
 trap 'rm -f "$log" "$dump.tmp"' EXIT
 # Pruning and the weekly check only in the night run (03:15 UTC, after the 02:30 dump).
 nightly=""
@@ -873,7 +876,7 @@ if ! {
     mariadb-dump --single-transaction --routines cockpit | gzip --rsyncable > "$dump.tmp" \
     && mv "$dump.tmp" "$dump" \
     && restic backup --quiet --exclude-caches --exclude /root/.cache \
-        /var/vmail /srv/cockpit/app/config /var/backups/cockpit /etc /root /var/lib/rspamd/dkim \
+        /var/vmail /srv/cockpit/app/config /var/backups/cockpit /etc /root /var/lib/rspamd/dkim $packages \
     && { [ -z "$nightly" ] || restic forget --quiet --prune \
         --keep-hourly 48 --keep-daily 7 --keep-weekly 5 --keep-monthly 12; } \
     && { [ -z "$nightly" ] || [ "$(date -u +%u)" != 7 ] || restic check --quiet; }
@@ -1449,6 +1452,8 @@ node_setup() {
     install -d -m 700 "$ETC"
     write_env "$ETC/app.env"
 
+    # Packages of the company apps (app/server/lib/updates).
+    install -d -o "$USER_NAME" -g "$USER_NAME" -m 700 /var/lib/cockpit /var/lib/cockpit/updates
     node_unit "Cockpit (Nuxt)" "$ETC/app.env" > /etc/systemd/system/cockpit-app.service
     node_unit "Cockpit rehearsal on a copy of the database" "$ETC/rehearsal.env" > /etc/systemd/system/cockpit-rehearsal.service
     # A deployment rewrites $APP/.node-deployed last; then running services load the new build.
