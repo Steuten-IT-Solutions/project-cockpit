@@ -439,9 +439,9 @@ export function subscriptionFromBody(body: Body, known: { customers: number[], p
   const endDate = end === '' || end === null || end === undefined ? null : isoDate(end)
   if (endDate === null && end !== '' && end !== null && end !== undefined) return 'Das Enddatum ist ungültig.'
   if (endDate !== null && endDate < nextDate) return 'Das Enddatum liegt vor der nächsten Rechnung.'
-  // A maintenance contract names the company app through its project (the app's repository).
+  // A maintenance contract names the company app through its project (the app's repository) or, for a
+  // company without one, through its update key, which is created after the contract.
   const maintenance = field(body, 'maintenance') === true
-  if (maintenance && projectId === null) return 'Bitte bei einem Wartungsvertrag das Projekt der Kompanie-App wählen.'
   // "Free" only exists for maintenance: a plain recurring invoice that never invoices is no use.
   const free = maintenance && field(body, 'free') === true
   return {

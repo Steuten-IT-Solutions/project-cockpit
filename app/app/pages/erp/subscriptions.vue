@@ -220,7 +220,7 @@ async function remove(s: Subscription) {
           <UTextarea v-model="form.note" :rows="2" :maxlength="2000" autoresize class="w-full" />
         </UFormField>
         <USwitch v-model="form.active" label="Aktiv" />
-        <USwitch v-model="form.maintenance" label="Wartungsvertrag einer Kompanie-App" description="Projekt = Repo der Kompanie-App. Die App zeigt ihren Admins Verlängerung oder Ablauf, und nur mit laufender Wartung bekommt sie neue Versionen." />
+        <USwitch v-model="form.maintenance" label="Wartungsvertrag einer Kompanie-App" description="Projekt = Repo der Kompanie-App. Hat sie keines, den Vertrag unter „Update-Schlüssel“ auswählen. Die App zeigt ihren Admins Verlängerung oder Ablauf, und nur mit laufender Wartung bekommt sie neue Versionen." />
         <template v-if="form.maintenance">
           <USwitch v-model="form.free" label="Kostenlos und unbefristet" description="Es entstehen keine Rechnungen, und die App bekommt ohne Ende neue Versionen. In der App steht „Ablauf Wartungsvertrag: unbefristet“." />
           <USwitch v-if="!form.free" v-model="form.renews" label="Verlängert sich automatisch" description="Aus: Es entstehen keine weiteren Rechnungen, und die Wartung endet mit dem zuletzt berechneten Zeitraum." />

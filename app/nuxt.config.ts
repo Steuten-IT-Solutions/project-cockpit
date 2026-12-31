@@ -64,6 +64,10 @@ export default defineNuxtConfig({
     // Host name of the status subdomain (e.g. status.steuten-it-solutions.de). When set, the
     // receiver (server/routes/_receiver) answers only requests for that host.
     receiverHost: '',
+    // Packages of the company apps (server/lib/updates). dir: a folder the service may write to, outside
+    // the application. publicKey: the template's release key (packages/core/src/Update/TrustedKeys.php,
+    // key id aebdd356); public, so it may stand here. Only the tests change it.
+    updates: { dir: '/var/lib/cockpit/updates', publicKey: 'T6zjtb7wIuorlpwev2Z1o7XPPf/1gorAr18W2LZGLeo=' },
     // The contact and order forms of the company website (server/routes/_website). They answer
     // only for this host name; the messages go from contactFrom to contactTo (sendmail or Microsoft 365).
     website: {

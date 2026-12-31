@@ -315,7 +315,8 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
   incoming invoice file, as text plus image or embedded PDF), `assets.ts` (`list_assets`, `create_asset`: fixed
   assets, super), `vat.ts` (`get_vat_return`: the VAT return months with their payments, super; unlike the page it fetches no
   ECB rates; `record_vat_payment`: notes a transfer to the tax office, with drafts), `appOrders.ts`
-  (`list_app_orders`, `create_app_order`: orders of the club app; accepting stays in the browser), `trips.ts` (`list_trips`, `create_trip`),
+  (`list_app_orders`, `create_app_order`: orders of the club app; accepting stays in the browser), `trips.ts` (`list_trips`, `create_trip`), `updateKeys.ts` (`list_update_keys`: update keys of the company apps without the keys
+  themselves, super),
   `bank.ts` (`list_bank_transactions`: bookings of the statements with
   suggestions; assigning stays in the browser), `euer.ts` (`get_annual_returns`: state of the yearly returns; `get_euer`: the profit
   statement of a year by the lines of the official form; `set_paid_from`, `add_euer_entry`: fill in what is missing, with drafts; super) and `registry.ts` (the list). Every new ERP page gets its tools here too (read, and drafts where it fits). Amounts keep their cents

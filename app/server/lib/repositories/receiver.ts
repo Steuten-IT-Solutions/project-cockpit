@@ -4,6 +4,7 @@ import type { FormatOneStore, InstallationStore } from '../status/receiver'
 import type { Format2, StatusRow, Usage } from '../status/report'
 import type { IncomingReportStore } from '../reports/receiver'
 import { SubscriptionRepository } from '../erp/subscriptions'
+import { UpdateKeyRepository } from '../updates/keys'
 
 // The receiver's writes, statement for statement as in the PHP cockpit
 // (src/Status/StatusRepository.php, InstallationRepository.php, src/Reports/BugReportRepository.php),
@@ -35,7 +36,9 @@ async function countInHour(pool: Pool, hour: string, dayAgo: string): Promise<nu
 
 async function companyKnown(pool: Pool, kompanie: string): Promise<boolean> {
   const [row] = await rows(pool, 'SELECT COUNT(*) AS projects, SUM(LOWER(full_name) = LOWER(?)) AS matching FROM projects', [kompanie])
-  return row === undefined || Number(row.projects) === 0 || Number(row.matching) > 0
+  if (row === undefined || Number(row.projects) === 0 || Number(row.matching) > 0) return true
+  // A company without a repository of its own: known by its update key.
+  return (await rows(pool, 'SELECT 1 FROM update_keys WHERE LOWER(kompanie) = LOWER(?)', [kompanie])).length > 0
 }
 
 async function claimNonce(pool: Pool, installation: string, nonce: string, now: string): Promise<boolean> {
@@ -106,8 +109,9 @@ export class InstallationWriter implements InstallationStore {
     await run(this.pool, 'UPDATE installations SET rejected_at = ?, rejected_code = ? WHERE id = ?', [now, code, installation])
   }
 
-  contract(kompanie: string) {
-    return new SubscriptionRepository(this.pool).contractOf(kompanie)
+  /** The contract of the company's update key decides about its updates, so it comes first; else the one of its repository. */
+  async contract(kompanie: string) {
+    return await new UpdateKeyRepository(this.pool).contractOf(kompanie) ?? new SubscriptionRepository(this.pool).contractOf(kompanie)
   }
 
   async register(report: Format2, secretEnc: string, now: string) {

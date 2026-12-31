@@ -148,7 +148,7 @@ export class Receiver {
     if (known === null) {
       if (report.key === null) return json(409, { error: 'unknown installation', code: 'unknown_installation' })
       if (!hashEquals(sign(body, report.key), signature)) return json(401, { error: 'bad signature', code: 'bad_signature' })
-      // Only companies with a repository of ours: otherwise anyone could register installations.
+      // Only companies with a repository of ours or an update key: otherwise anyone could register installations.
       if (!(await store.companyKnown(report.kompanie))) return json(403, { error: 'unknown company', code: 'unknown_company' })
       if (await store.count() >= MAX_INSTALLATIONS) return json(507, { error: 'full', code: 'full' })
       if (!(await store.register(report, this.crypto.encrypt(report.key), at))) {

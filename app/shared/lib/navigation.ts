@@ -56,6 +56,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/projects', label: 'Projekte', icon: 'i-lucide-folder-git-2', also: ['/project', '/installation'] },
       { to: '/alerts', label: 'Warnungen', icon: 'i-lucide-triangle-alert' },
+      { to: '/erp/update-keys', label: 'Update-Schlüssel', icon: 'i-lucide-key-round' },
       { to: '/bug-reports', label: 'Fehlermeldungen', icon: 'i-lucide-bug' },
       { to: '/costs', label: 'Kosten', icon: 'i-lucide-wallet' },
     ],
