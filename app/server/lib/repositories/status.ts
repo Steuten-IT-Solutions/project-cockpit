@@ -140,6 +140,22 @@ export class InstallationRepository {
     await this.db.delete(installations).where(lt(installations.lastSeen, historyCutoff))
   }
 
+  /**
+   * Removes one installation by hand with everything stored about it, alerts included: an open
+   * alert just disappears, without an "all clear" message. If the app reports again, it registers
+   * as a new installation. Bug reports stay, they do not depend on this row.
+   */
+  async remove(id: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.delete(statusUsage).where(eq(statusUsage.installationId, id))
+      await tx.delete(statusHeartbeats).where(eq(statusHeartbeats.installationId, id))
+      await tx.delete(statusEvents).where(eq(statusEvents.installationId, id))
+      await tx.delete(statusNonces).where(eq(statusNonces.installationId, id))
+      await tx.delete(alerts).where(eq(alerts.installationId, id))
+      await tx.delete(installations).where(eq(installations.id, id))
+    })
+  }
+
   /** Heartbeats and events since the cutoff, newest first. */
   async history(id: string, cutoff: string, limit: number): Promise<HistoryEntry[]> {
     const beats = await this.db.select().from(statusHeartbeats)

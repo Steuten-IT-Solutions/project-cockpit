@@ -81,4 +81,27 @@ describe('costs, alerts, installations', () => {
     const response = await client.post('/api/push/subscribe', { endpoint: 'https://fcm.googleapis.com/fcm/send/x' })
     expect(response.status).toBe(400)
   })
+
+  it('removes a silent installation with its alerts, but not one that still reports', async () => {
+    const path = `/api/installations/${INSTALLATION}`
+    const other = 'd'.repeat(32)
+    await sql(`INSERT INTO installations (id, kompanie, variant, secret_enc, version, php, db_driver, cron_kind, checks, errors, features, update_check_ok, first_seen, last_seen)
+      SELECT ?, kompanie, 'standalone', secret_enc, version, php, db_driver, cron_kind, checks, errors, features, update_check_ok, first_seen, last_seen FROM installations WHERE id = ?`, [other, INSTALLATION])
+    await sql(`INSERT INTO alerts (installation_id, kompanie, variant, alert_key, detail, opened_at, last_seen_at) SELECT ?, kompanie, 'standalone', alert_key, detail, opened_at, last_seen_at FROM alerts`, [other])
+    expect((await client.request(path, { method: 'DELETE' })).status).toBe(422)
+
+    await sql('UPDATE installations SET last_seen = last_seen - INTERVAL 3 HOUR WHERE id = ?', [INSTALLATION])
+    const csrf = client.csrf
+    client.csrf = 'wrong'
+    expect((await client.request(path, { method: 'DELETE' })).status).toBe(403)
+    client.csrf = csrf
+    const response = await client.request(path, { method: 'DELETE' })
+    expect(await response.json()).toEqual({ message: 'Installation entfernt.' })
+    expect((await client.request(path)).status).toBe(404)
+    expect((await client.request(path, { method: 'DELETE' })).status).toBe(404)
+    // Only the other installation and its alert are left.
+    expect(await sql('SELECT id FROM installations')).toEqual([{ id: other }])
+    expect(await sql('SELECT installation_id AS id FROM alerts')).toEqual([{ id: other }])
+    expect(await sql('SELECT id FROM status_events')).toEqual([])
+  })
 })

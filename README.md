@@ -504,6 +504,8 @@ Signature and limits (format 2):
   per hour in total (both formats) and 2000 installations.
 - History: heartbeats, events and resolved alerts are kept 90 days, daily usage figures 400
   days; an installation that has not reported for 90 days is removed with its usage figures.
+  One that no longer exists (e.g. after a move) can be removed earlier on its page, once it has
+  sent nothing for 2 hours; if it reports again, it registers as a new installation.
 - The receiver stores no IP addresses, but the web server's access log does. Check the
   log settings of the hosting package and mention the reports in the companies' privacy
   policy (`docs/OFFENE-PUNKTE.md`, section 3, in the template).

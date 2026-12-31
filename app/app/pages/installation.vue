@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Alert, Installation } from '#shared/types/cockpit'
 import type { Tone } from '#shared/lib/projects'
-import { alertLabel, causes, checkLabel, codeLabel, companyName, cronLabel, figure, rejectionLabel, usageAreas, usageBars, variantLabel } from '#shared/lib/status'
+import { alertLabel, causes, checkLabel, codeLabel, companyName, cronLabel, figure, rejectionLabel, removable, usageAreas, usageBars, variantLabel } from '#shared/lib/status'
 
 // One installation of a company app (PHP: templates/installation.php). URL /installation?id=…
 // stays the same, because alert e-mails link to it.
@@ -22,6 +22,15 @@ if (error.value?.statusCode === 404) {
   throw createError({ statusCode: 404, statusMessage: 'Diese Seite gibt es nicht.', fatal: true })
 }
 useHead({ title: computed(() => `${data.value ? companyName(data.value.installation.kompanie) : 'Installation'} · Cockpit`) })
+
+// "Entfernen" waits for a second tap, like deleting a bug report.
+const { busy, run } = useAction()
+const confirming = ref(false)
+async function remove(id: string) {
+  if (await run('remove', () => cockpitSend('DELETE', `/api/installations/${id}`)) === null) return
+  await refreshNuxtData('nav-badges')
+  await navigateTo('/projects#installationen')
+}
 
 const LEVEL_TONES: Record<string, Tone> = { ok: 'ok', warn: 'warn', error: 'fail' }
 const bars = computed(() => data.value ? usageBars(data.value.usageDays, new Date(data.value.now * 1000).toISOString().slice(0, 10)) : [])
@@ -215,6 +224,24 @@ const sum = (errors: Record<string, number>) => Object.values(errors).reduce((a,
           <time class="text-muted">{{ time(h.receivedAt) }}</time>
         </li>
       </ul>
+    </UCard>
+
+    <!-- Only for an installation that stopped reporting, e.g. after a move or a deleted test copy. -->
+    <UCard v-if="removable(data.installation, data.now)">
+      <template #header>
+        <h2 class="font-semibold text-highlighted">
+          Installation entfernen
+        </h2>
+      </template>
+      <p class="mb-3 max-w-2xl text-sm text-muted">
+        Für eine Installation, die es nicht mehr gibt, zum Beispiel nach einem Umzug. Ihr Verlauf, ihre Nutzungszahlen und ihre Warnungen werden
+        hier im Cockpit gelöscht; die App selbst bleibt unberührt. Meldet sie sich wieder, erscheint sie neu.
+      </p>
+      <UButton v-if="!confirming" color="neutral" variant="outline" icon="i-lucide-trash-2" label="Entfernen" @click="confirming = true" />
+      <div v-else class="flex flex-wrap gap-2">
+        <UButton color="error" icon="i-lucide-trash-2" label="Endgültig entfernen" :loading="busy === 'remove'" @click="remove(data.installation.id)" />
+        <UButton color="neutral" variant="ghost" label="Abbrechen" @click="confirming = false" />
+      </div>
     </UCard>
   </div>
 </template>

@@ -7,6 +7,18 @@ import { utcSeconds, versionCompare } from './format'
 /** A format 1 report is sent daily; after this long without one the installation counts as silent. */
 export const SILENT_AFTER = 3 * 86400
 
+/** An installation can be removed by hand once it has sent nothing for this long (apps report hourly). */
+export const REMOVABLE_AFTER = 2 * 3600
+
+/**
+ * Whether the cockpit offers "Installation entfernen": only for a silent installation, e.g. after a
+ * move to another server or a deleted test copy. One that still reports would just register again.
+ */
+export function removable(installation: Pick<Installation, 'lastSeen'>, now: number): boolean {
+  const seen = utcSeconds(installation.lastSeen)
+  return seen === null || now - seen > REMOVABLE_AFTER
+}
+
 /** What looks wrong with a format 1 installation, empty if nothing. */
 export function reportProblems(report: StatusReport, now: number): string[] {
   const problems: string[] = []
