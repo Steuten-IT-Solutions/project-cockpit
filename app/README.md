@@ -310,7 +310,7 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
   2025-11-25, 2025-06-18 and 2025-03-26. Methods: `initialize`, `ping`, `tools/list`, `tools/call`.
   Logic in `server/lib/mcp/protocol.ts`, route `server/routes/mcp.ts`.
 - Tools: `server/lib/mcp/tools.ts` (shared checks, `whoami`), `sales.ts` (overview, search, projects, invoices,
-  quotes/orders, recurring invoices, customers, articles, time), `purchasing.ts` (incoming invoices, `describe_incoming_invoices`, `update_incoming_invoice` and
+  quotes/orders, recurring invoices, customers, articles, time), `purchasing.ts` (incoming invoices, `describe_incoming_invoices`, `record_incoming_invoice`, `update_incoming_invoice` and
   `set_incoming_payment` with drafts, suppliers,
   costs; year report and company data for super), `documents.ts` (`get_document`: invoice PDF/XML, quote/order PDF,
   incoming invoice file, as text plus image or embedded PDF), `assets.ts` (`list_assets`, `create_asset`: fixed
@@ -326,11 +326,17 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
   open, and `tools/call` checks again.
 - Drafts: `drafts.ts` (`create_invoice_draft`, `create_sales_draft`, `add_time_entry`, `create_customer`, role
   Verkauf) only create things that stay editable in the browser; finalizing, sending, cancelling and payments
-  have no tool. They appear only on connections whose user ticked "Auch Entwürfe anlegen und Eingangsrechnungen berichtigen" on the consent page
+  have no tool. They appear only on connections whose user ticked "Auch Entwürfe anlegen, Eingangsrechnungen erfassen und berichtigen" on the consent page
   (scope `erp:draft`; off by default, existing connections stay read-only until reconnected). Their input goes
-  through the same checks as the ERP's forms (`server/lib/erp/input.ts`). Incoming invoices need the receipt file,
-  so they stay an upload in the browser; correcting an entered one (details, payment note) has tools, marked as
-  changing (`changes: true`), so Claude asks first. The IBAN, the supplier and discarding stay in the browser.
+  through the same checks as the ERP's forms (`server/lib/erp/input.ts`). Correcting an entered
+  incoming invoice (details, payment note) has tools too, marked as changing (`changes: true`), so Claude asks
+  first. The IBAN, changing the supplier and discarding stay in the browser.
+- Files from Claude (`inbox.ts`): a model cannot write out a normal PDF as base64, so `create_upload_link` returns a
+  one-time token (15 minutes, one file, stored as `oauth_tokens.kind = 'upload'`) and Claude sends the file with
+  curl to `POST /mcp/upload` (`server/routes/mcp/upload.post.ts`, multipart field `file`, token in the
+  `Authorization` header so that it stays out of the access log). The file goes through the Ablage
+  (`server/lib/erp/drop.ts`); `record_incoming_invoice` then enters the waiting file. `drop_file` (base64) remains for
+  small files. Claude's own network must be allowed to reach the cockpit's host.
 - OAuth: the cockpit is its own authorization server (`server/lib/mcp/oauth.ts`, rows in
   `server/lib/mcp/store.ts`, migration `0036_mcp_oauth.sql`). Endpoints: `/.well-known/oauth-protected-resource[/mcp]`
   (RFC 9728) and `/.well-known/oauth-authorization-server` (RFC 8414), both in `server/mcp` and registered in
@@ -340,7 +346,7 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
   (`https://claude.ai/api/mcp/auth_callback` and `http://localhost:<port>/callback`); codes 10 minutes and once;
   access tokens 1 hour; refresh tokens 30 days and replaced on every use (a reused one revokes the connection);
   only SHA-256 hashes are stored. A disabled user's tokens stop working at once.
-- `/mcp`, `/oauth/token`, `/oauth/register` and `/.well-known/…` have no session and no CSRF check
+- `/mcp`, `/mcp/upload`, `/oauth/token`, `/oauth/register` and `/.well-known/…` have no session and no CSRF check
   (`server/middleware/session.ts`): an OAuth token or the client's credentials are the proof.
 - Every tool call is logged in `mcp_calls` (user, tool, success; not the data) and limited to 120 per user and
   minute. Old rows, expired tokens and unused clients are removed when a client registers.

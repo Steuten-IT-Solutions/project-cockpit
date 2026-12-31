@@ -255,6 +255,8 @@ export interface DropResult {
   /** The month of a tax payment ("2026-08"), else null. */
   period: string | null
   message: string
+  /** For next = incoming-enter: the id of the waiting file (for the MCP tool record_incoming_invoice). */
+  waitingFileId?: number
 }
 
 /** The mailbox settings as shown; the password is never sent back. */
