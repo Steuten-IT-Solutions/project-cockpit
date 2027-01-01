@@ -3,7 +3,7 @@ import type { Pool } from 'mysql2/promise'
 import { addDays, discountReasonOf, documentNumber, type Line, totals } from '#shared/lib/erp'
 import { DRAFT_NUMBER, languageOf, NOTES } from '#shared/lib/language'
 import type { SalesDocument } from '#shared/types/erp'
-import type { InvoiceEngine, RenderDocument } from './engine'
+import { EngineInputError, type InvoiceEngine, type RenderDocument } from './engine'
 import type { DocumentHead } from './forms'
 import { InvoiceError, type InvoiceRepository, render } from './invoices'
 import { MasterData } from './masterData'
@@ -13,6 +13,7 @@ import { exec, LINE_COLUMNS, num, one, rows, type Sql, transaction } from './sql
 // AB-2026-0001), module 5. Like invoices they are drafts until issued; issuing assigns
 // the number and stores the PDF as sent. A quote can become an order, an order (or an
 // accepted quote) an invoice draft. They are not e-invoices, so there is no XML.
+// The terms from the settings (AGB) go with both as a PDF of their own, stored on issuing.
 
 export type SalesKind = 'quote' | 'order'
 
@@ -27,12 +28,31 @@ const COLUMNS = `d.id, d.kind, d.status, d.number, d.customer_id AS customerId, 
   d.quote_id AS quoteId, q.number AS quoteNumber, d.invoice_id AS invoiceId, i.number AS invoiceNumber,
   (SELECT o.id FROM sales_documents o WHERE o.quote_id = d.id ORDER BY o.id LIMIT 1) AS orderId,
   d.net_cents AS netCents, d.tax_cents AS taxCents, d.gross_cents AS grossCents,
-  IF(d.status = 'draft', c.language, d.language) AS language`
+  IF(d.status = 'draft', c.language, d.language) AS language,
+  (SELECT t.terms_date FROM sales_terms t WHERE t.document_id = d.id) AS termsDate`
 const FROM = `FROM sales_documents d JOIN customers c ON c.id = d.customer_id
   LEFT JOIN sales_documents q ON q.id = d.quote_id LEFT JOIN invoices i ON i.id = d.invoice_id`
 
 type Row = Omit<SalesDocument, 'lines'>
 const amounts = (r: Row): Row => ({ ...r, netCents: num(r.netCents), taxCents: num(r.taxCents), grossCents: num(r.grossCents), language: languageOf(r.language) })
+
+/** The PDF of the terms in the settings, or null if there are none. */
+export async function currentTerms(engine: InvoiceEngine, master: MasterData): Promise<{ content: Buffer, date: string } | null> {
+  const [settings, logo] = await Promise.all([master.settings(), master.logo()])
+  if (settings === null || settings.termsText === null || settings.termsDate === null) return null
+  try {
+    const content = await engine.terms({ text: settings.termsText, date: settings.termsDate, seller: MasterData.seller(settings),
+      logo: logo === null ? null : { data: logo.data.toString('base64'), type: logo.type } })
+    return { content, date: settings.termsDate }
+  }
+  catch (e) {
+    if (e instanceof EngineInputError) throw new InvoiceError(`Die AGB konnten nicht erzeugt werden: ${e.message}`)
+    throw e
+  }
+}
+
+/** The attachment's file name, with the version's date. */
+export const termsFileName = (date: string): string => `AGB_${date}.pdf`
 
 export class SalesRepository {
   constructor(private readonly pool: Pool) {}
@@ -92,7 +112,7 @@ export class SalesRepository {
   }
 
   /** The PDF of a quote or order: as a draft (watermark) or for issuing. */
-  private async document(doc: SalesDocument, number: string, issueDate: string, draft: boolean, master: MasterData, db: Sql): Promise<RenderDocument> {
+  private async document(doc: SalesDocument, number: string, issueDate: string, draft: boolean, master: MasterData, db: Sql, termsDate: string | null): Promise<RenderDocument> {
     const [settings, logo, customer] = await Promise.all([master.settings(), master.logo(), new MasterData(db).customer(doc.customerId)])
     if (settings === null) throw new InvoiceError('Bitte trage zuerst deine Firmendaten unter ERP → Einstellungen ein.')
     if (customer === null) throw new InvoiceError('Der Kunde existiert nicht mehr.')
@@ -110,15 +130,35 @@ export class SalesRepository {
       deliveryDate: delivery,
       dueDate: doc.kind === 'quote' ? validUntil : (delivery >= issueDate ? delivery : issueDate),
       seller, buyer: MasterData.buyer(customer), lines: doc.lines, smallBusiness: settings.smallBusiness, iban, bic, language,
-      exemptionReason: settings.smallBusiness ? null : MasterData.exemptionReason(settings, language), note: doc.note,
+      exemptionReason: settings.smallBusiness ? null : MasterData.exemptionReason(settings, language), note: doc.note, termsDate,
       logo: logo === null ? null : { data: logo.data.toString('base64'), type: logo.type },
     }
+  }
+
+  /**
+   * The terms (AGB) that go with a document: those stored when it was issued; for a draft
+   * order from a quote exactly what the quote had (also none), since that is what the
+   * customer accepted; else the current text of the settings. Null: no terms.
+   */
+  async terms(id: number, engine: InvoiceEngine, master: MasterData, db: Sql = this.pool): Promise<{ content: Buffer, date: string } | null> {
+    const doc = await one<{ status: string, quoteId: number | null }>(db, 'SELECT status, quote_id AS quoteId FROM sales_documents WHERE id = ?', [id])
+    if (doc === null) return null
+    if (doc.status !== 'draft' || doc.quoteId !== null) {
+      return this.storedTerms(doc.status === 'draft' ? doc.quoteId! : id, db)
+    }
+    return currentTerms(engine, master)
+  }
+
+  /** The terms stored with an issued document. */
+  storedTerms(id: number, db: Sql = this.pool): Promise<{ content: Buffer, date: string } | null> {
+    return one(db, 'SELECT content, terms_date AS date FROM sales_terms WHERE document_id = ?', [id])
   }
 
   async preview(id: number, engine: InvoiceEngine, master: MasterData, today: string): Promise<Buffer> {
     const doc = await this.find(id)
     if (doc === null) throw new InvoiceError('Das Dokument existiert nicht.')
-    return (await render(engine, await this.document(doc, DRAFT_NUMBER[doc.language], today, true, master, this.pool))).pdf
+    const terms = await this.terms(id, engine, master)
+    return (await render(engine, await this.document(doc, DRAFT_NUMBER[doc.language], today, true, master, this.pool, terms?.date ?? null))).pdf
   }
 
   /** Assigns the number, renders and stores the PDF; returns the number. */
@@ -133,9 +173,14 @@ export class SalesRepository {
       const doc = (await this.find(id, db))!
       const sequence = await one<{ next: number }>(db, 'SELECT next_value AS next FROM number_sequences WHERE kind = ? AND year = ? FOR UPDATE', [head.kind, year])
       const number = documentNumber(head.kind, year, sequence!.next)
-      const rendered = await this.document(doc, number, today, false, master, db)
+      const terms = await this.terms(id, engine, master, db)
+      const rendered = await this.document(doc, number, today, false, master, db, terms?.date ?? null)
       const { pdf } = await render(engine, rendered)
       await exec(db, 'INSERT INTO sales_files (document_id, content, sha256, created_at) VALUES (?, ?, ?, ?)', [id, pdf, createHash('sha256').update(pdf).digest('hex'), now])
+      if (terms !== null) {
+        await exec(db, 'INSERT INTO sales_terms (document_id, terms_date, content, sha256, created_at) VALUES (?, ?, ?, ?, ?)',
+          [id, terms.date, terms.content, createHash('sha256').update(terms.content).digest('hex'), now])
+      }
       const validUntil = doc.kind === 'quote' ? (doc.validUntil !== null && doc.validUntil >= today ? doc.validUntil : addDays(today, 30)) : doc.validUntil
       await exec(db, `UPDATE sales_documents SET status = 'sent', language = ?, number = ?, issue_date = ?, valid_until = ?, issued_at = ?, updated_at = ? WHERE id = ?`,
         [rendered.language, number, today, validUntil, now, now, id])

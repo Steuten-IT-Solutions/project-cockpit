@@ -181,11 +181,14 @@ export function paymentTermFromBody(body: Body): PaymentTermInput | string {
   return { name, paymentDays, ...skonto, isDefault: field(body, 'isDefault') === true }
 }
 
+/** Longest text of the terms (AGB); company_settings.terms_text holds 65,535 bytes. */
+export const TERMS_LENGTH = 15_000
+
 export interface SettingsInput extends Record<MailSenderField | MailTextField, string | null> {
   name: string, ownerName: string | null, contactName: string | null, street: string, postcode: string, city: string, country: string
   email: string | null, phone: string | null, website: string | null, taxNumber: string | null, vatId: string | null
   iban: string, bic: string | null, bankName: string | null, smallBusiness: boolean, paymentDays: number
-  exemptionReason: string | null, exemptionReasonEn: string | null, mailFrom: string | null
+  exemptionReason: string | null, exemptionReasonEn: string | null, mailFrom: string | null, termsText: string | null
 }
 
 /** "Name <address>" or a bare address. */
@@ -223,6 +226,7 @@ export function settingsFromBody(body: Body): SettingsInput | string {
     email, phone: optional(body, 'phone', 50), website: optional(body, 'website', 190), taxNumber, vatId, iban, bic,
     bankName: optional(body, 'bankName', 100), smallBusiness: field(body, 'smallBusiness') === true, paymentDays,
     exemptionReason: optional(body, 'exemptionReason', 255), exemptionReasonEn: optional(body, 'exemptionReasonEn', 255), mailFrom, ...senders,
+    termsText: cleanText(field(body, 'termsText'), TERMS_LENGTH, true),
     ...Object.fromEntries(MAIL_TEXT_FIELDS.map(key => [key, cleanText(field(body, key), 2000, true)])) as Record<MailTextField, string | null>,
   }
 }

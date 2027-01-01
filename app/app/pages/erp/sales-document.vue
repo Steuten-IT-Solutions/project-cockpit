@@ -204,9 +204,17 @@ const { open: openFile, openTab, busy: fileBusy } = useOpenFile()
         </UCard>
         <div class="space-y-4">
           <UCard>
-            <UButton :loading="fileBusy" color="neutral" variant="outline" icon="i-lucide-file-text" @click="openFile(`/api/erp/sales/${doc.id}/pdf`)">
-              PDF ansehen
-            </UButton>
+            <div class="flex flex-wrap gap-2">
+              <UButton :loading="fileBusy" color="neutral" variant="outline" icon="i-lucide-file-text" @click="openFile(`/api/erp/sales/${doc.id}/pdf`)">
+                PDF ansehen
+              </UButton>
+              <UButton v-if="doc.termsDate" :loading="fileBusy" color="neutral" variant="outline" icon="i-lucide-scale" @click="openFile(`/api/erp/sales/${doc.id}/terms`)">
+                AGB ansehen
+              </UButton>
+            </div>
+            <p class="mt-2 text-xs text-muted">
+              {{ doc.termsDate ? `Die AGB (Stand: ${day(doc.termsDate)}) werden als eigene PDF mitgeschickt.` : 'Zu diesem Dokument gehören keine AGB.' }}
+            </p>
             <form class="mt-3 space-y-2" @submit.prevent="send">
               <UInput v-model="sendTo" type="email" placeholder="kunde@example.org" class="w-full" aria-label="Empfänger" />
               <UButton type="submit" icon="i-lucide-send" :loading="busy === 'send'">

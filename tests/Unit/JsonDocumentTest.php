@@ -11,6 +11,7 @@ use Cockpit\Invoicing\InvoicePdf;
 use Cockpit\Invoicing\JsonDocument;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
+use Smalot\PdfParser\Parser;
 
 /** The JSON bridge to the Nuxt cockpit (bin/invoice.php) and the reader for incoming e-invoices. */
 final class JsonDocumentTest extends TestCase
@@ -45,6 +46,30 @@ final class JsonDocumentTest extends TestCase
         // A quote not issued yet keeps the quote's heading and gets the watermark too.
         $quoteDraft = JsonDocument::options(['mode' => 'quote', 'draft' => true] + self::document(), $invoice);
         self::assertSame(['Angebot', 'ENTWURF'], [$quoteDraft['title'] ?? null, $quoteDraft['watermark'] ?? null]);
+    }
+
+    public function testPrintsTheNoticeOnlyWithTerms(): void
+    {
+        $invoice = JsonDocument::invoice(self::document());
+        $closing = static fn (array $data): string => JsonDocument::options($data + self::document(), $invoice)['closing'] ?? '';
+        self::assertStringNotContainsString('Geschäftsbedingungen', $closing(['mode' => 'quote']));
+        self::assertStringContainsString('(Stand: 01.01.2027). Mit der Annahme dieses Angebots', $closing(['mode' => 'quote', 'termsDate' => '2027-01-01']));
+        self::assertStringEndsWith('Geschäftsbedingungen (Stand: 01.01.2027).', $closing(['mode' => 'order', 'termsDate' => '2027-01-01']));
+        self::assertSame('', $closing(['termsDate' => '2027-01-01']), 'An invoice never carries the notice.');
+    }
+
+    public function testRendersTheTerms(): void
+    {
+        $data = ['text' => "# 1. Haftung\n" . str_repeat("Wir haften „unbeschränkt“ bei Vorsatz (§ 276 BGB).\n\n", 60), 'date' => '2027-01-01'] + self::document();
+        $pages = (new Parser())->parseContent(JsonDocument::terms($data))->getPages();
+        self::assertCount(2, $pages);
+        $text = $pages[0]->getText();
+        foreach (['Allgemeine Geschäftsbedingungen', 'Stand: 01.01.2027', '1. Haftung', '„unbeschränkt“', 'Seite 1 von 2'] as $part) {
+            self::assertStringContainsString($part, $text);
+        }
+        self::assertStringNotContainsString('# 1.', $text);
+        $this->expectException(InvalidArgumentException::class);
+        JsonDocument::terms(['text' => ' '] + $data);
     }
 
     public function testTakesTheCountryLineOfABuyerAbroad(): void

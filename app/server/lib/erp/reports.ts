@@ -102,6 +102,8 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
   for (const s of sales) {
     const file = await rows<{ content: Buffer }>(pool, 'SELECT content FROM sales_files WHERE document_id = ?', [s.id])
     if (file[0]) entries.push({ name: `Angebote_und_Auftraege/${s.number}.pdf`, content: file[0].content, date })
+    const terms = await rows<{ content: Buffer }>(pool, 'SELECT content FROM sales_terms WHERE document_id = ?', [s.id])
+    if (terms[0]) entries.push({ name: `Angebote_und_Auftraege/${s.number}_AGB.pdf`, content: terms[0].content, date })
   }
 
   // The Anlagenverzeichnis as of the end of the period: every asset that exists in that year.
