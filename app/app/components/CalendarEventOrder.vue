@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localParts } from '#shared/lib/calendar'
 import { appointmentLabel, contractName, maybeBeforePeriodEnds } from '#shared/lib/signatures'
 import type { CalendarEventDetail, CalendarEventOrder } from '#shared/types/calendar'
 
@@ -13,7 +14,9 @@ const { busy, run } = useAction()
 const { open: openFile, busy: fileBusy } = useOpenFile()
 
 const url = computed(() => `/api/calendar/event-order?id=${encodeURIComponent(props.event.id)}`)
-const { data, error, refresh } = useLazyFetch<CalendarEventOrder>(() => `${url.value}&series=${encodeURIComponent(props.event.seriesId ?? '')}`, { server: false })
+/** The local day of the appointment: the price list may change until then. */
+const day = computed(() => (props.event.allDay ? props.event.start.slice(0, 10) : localParts(props.event.start, timezone.value)[0]))
+const { data, error, refresh } = useLazyFetch<CalendarEventOrder>(() => `${url.value}&series=${encodeURIComponent(props.event.seriesId ?? '')}&day=${day.value}`, { server: false })
 const now = () => new Date().toISOString().slice(0, 19).replace('T', ' ')
 const past = computed(() => props.event.end <= now())
 /** A withdrawn order is over: a new one can be sent. */
@@ -104,7 +107,7 @@ async function discard() {
           Für bezahlte Termine: Der Kunde bekommt Auftrag, AGB und Widerrufsbelehrung per E-Mail und bestätigt vor dem Termin über einen Link. Nicht nötig bei kostenlosen Gesprächen und weiteren Terminen zum selben Auftrag.
         </p>
       </template>
-      <CalendarOrderForm v-else :event-id="event.id" :title="event.title" :price="data.price" :email="data.email" cancel-label="Abbrechen" @sent="sent" @cancel="formOpen = false" />
+      <CalendarOrderForm v-else :event-id="event.id" :title="event.title" :proposal="data.proposal" :email="data.email" cancel-label="Abbrechen" @sent="sent" @cancel="formOpen = false" />
     </template>
   </section>
 </template>

@@ -44,6 +44,7 @@ const showArchived = computed({ get: () => state.archived === '1', set: (v: bool
         <li v-for="c in list" :id="rowId(c.id)" :key="c.id" :class="c.archived ? 'opacity-60' : ''">
           <RecordRow :to="`/erp/article?id=${c.id}`" icon="i-lucide-package" color="primary" :highlighted="last === c.id" @click="remember(c.id)">
             <strong>{{ c.name }}</strong>
+            <UBadge v-if="c.isDefault" color="primary" variant="subtle" size="sm" label="Standard" class="ml-2" />
             <template #detail>
               {{ [c.description, c.archived ? 'archiviert' : null].filter(v => v).join(' · ') || UNITS[c.unit] }}
             </template>

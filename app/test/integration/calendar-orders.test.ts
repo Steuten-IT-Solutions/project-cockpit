@@ -74,7 +74,12 @@ describe('orders for appointments', () => {
     expect((await send('POST', '/api/calendar/event-order?id=company', ORDER)).json.statusMessage).toContain('Nur Privatkunden')
     expect((await send('POST', '/api/calendar/event-order?id=past', ORDER)).json.statusMessage).toContain('vorbei')
     expect((await send('POST', '/api/calendar/event-order?id=gone', ORDER)).json.statusMessage).toContain('nicht mehr')
-    expect(await state('soon')).toEqual({ consumer: true, email: 'erika@example.org', price: null, order: null })
+    expect(await state('soon')).toEqual({ consumer: true, email: 'erika@example.org', proposal: null, order: null })
+    // With a default article its price is proposed; only one article is the default.
+    const articles = []
+    for (const name of ['Beratung', 'IT-Support']) articles.push((await send('POST', '/api/erp/catalog', { name, unit: 'HUR', price: '160', vatRate: 0, isDefault: true })).json.id)
+    expect((await client.json<{ item: { isDefault: boolean } }>(`/api/erp/catalog/${articles[0]}`)).item.isDefault).toBe(false)
+    expect((await state('soon')).proposal).toEqual({ price: 'IT-Support: 160,00\u00a0€ je Stunde, abgerechnet auf die Minute genau', source: 'standard' })
     // A refused address leaves nothing behind.
     expect((await send('POST', '/api/calendar/event-order?id=soon', { ...ORDER, to: 'x' })).status).toBe(422)
     expect((await state('soon')).order).toBeNull()

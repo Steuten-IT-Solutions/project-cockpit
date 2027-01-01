@@ -24,7 +24,7 @@ const CUSTOMER_COLUMNS = `id, kind, name, salutation, first_name AS firstName, l
 
 const TERM_COLUMNS = `id, name, days AS paymentDays, skonto_bp AS skontoBp, skonto_days AS skontoDays, is_default AS isDefault, archived_at IS NOT NULL AS archived`
 
-const CATALOG_COLUMNS = `id, name, description, unit, unit_price_cents AS unitPriceCents, vat_rate AS vatRate, interval_months AS intervalMonths, archived_at IS NOT NULL AS archived`
+const CATALOG_COLUMNS = `id, name, description, unit, unit_price_cents AS unitPriceCents, vat_rate AS vatRate, interval_months AS intervalMonths, is_default AS isDefault, archived_at IS NOT NULL AS archived`
 
 /** TINYINT and IS NOT NULL come back as 0/1; the API answers true/false. */
 function bool<T extends object>(row: T, ...keys: (keyof T)[]): T {
@@ -137,12 +137,12 @@ export class MasterData {
 
   async catalog(includeArchived = true): Promise<CatalogItem[]> {
     const list = await rows<CatalogItem>(this.db, `SELECT ${CATALOG_COLUMNS} FROM catalog_items ${includeArchived ? '' : 'WHERE archived_at IS NULL'} ORDER BY name, id`)
-    return list.map(c => bool(c, 'archived'))
+    return list.map(c => bool(c, 'archived', 'isDefault'))
   }
 
   async catalogItem(id: number): Promise<CatalogItem | null> {
     const row = await one<CatalogItem>(this.db, `SELECT ${CATALOG_COLUMNS} FROM catalog_items WHERE id = ?`, [id])
-    return row === null ? null : bool(row, 'archived')
+    return row === null ? null : bool(row, 'archived', 'isDefault')
   }
 
   async addCatalogItem(c: CatalogInput, now: string): Promise<number> {
@@ -153,6 +153,12 @@ export class MasterData {
   async updateCatalogItem(id: number, c: CatalogInput): Promise<void> {
     await exec(this.db, 'UPDATE catalog_items SET name = ?, description = ?, unit = ?, unit_price_cents = ?, vat_rate = ?, interval_months = ? WHERE id = ?',
       [c.name, c.description, c.unit, c.unitPriceCents, c.vatRate, c.intervalMonths, id])
+  }
+
+  /** Makes an article the default one (and every other not), or takes that back. */
+  async setDefaultArticle(id: number, isDefault: boolean): Promise<void> {
+    if (isDefault) await exec(this.db, 'UPDATE catalog_items SET is_default = (id = ?)', [id])
+    else await exec(this.db, 'UPDATE catalog_items SET is_default = 0 WHERE id = ?', [id])
   }
 
   async archiveCatalogItem(id: number, archived: boolean, now: string): Promise<boolean> {

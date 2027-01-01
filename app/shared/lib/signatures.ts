@@ -1,5 +1,7 @@
-import { day } from './erp'
+import type { CatalogItem } from '../types/erp'
+import { day, euro, UNITS } from './erp'
 import { localTime } from './format'
+import { effectivePrice } from './prices'
 
 // Signing on site (ERP → Unterschriften): the customer draws the signature on the phone or tablet,
 // or confirms the same sentences on the page behind a link (app/pages/bestaetigen.vue).
@@ -147,6 +149,25 @@ export function articlePrice(a: { name: string, unit: string, unitPriceCents: nu
   const vat = a.vatRate === 0 ? '' : gross ? ` inkl. ${a.vatRate} % USt` : ` zzgl. ${a.vatRate} % USt`
   const per = a.unit === 'HUR' ? 'je Stunde, abgerechnet auf die Minute genau' : a.unit === 'LS' ? 'pauschal' : `je ${unitLabel}`
   return `${a.name}: ${money(cents)}${vat} ${per}`
+}
+
+/** What an order or agreement proposes as the price, and where it comes from (for the hint in the form). */
+export interface PriceProposal {
+  price: string
+  /** agreed: the customer's hourly rate agreement. standard: the default article's price for this customer.
+      uncategorized: the same, but the customer has no category, so a category price cannot apply. */
+  source: 'agreed' | 'standard' | 'uncategorized'
+}
+
+/** The price of the default article (Standardartikel) for a customer on a day; null without such an article. */
+export function standardPrice(catalog: CatalogItem[], customer: { id: number, kind: string, categoryId: number | null }, day: string): PriceProposal | null {
+  const article = catalog.find(a => a.isDefault && !a.archived)
+  if (article === undefined) return null
+  const prices = article.prices ?? []
+  const { unitPriceCents, source } = effectivePrice(article, prices, { customerId: customer.id, categoryId: customer.categoryId }, day)
+  // Only worth a hint if the price list has category prices this customer may be missing.
+  const missing = customer.categoryId === null && source !== 'customer' && prices.some(p => p.categoryId !== null)
+  return { price: articlePrice({ ...article, unitPriceCents }, UNITS[article.unit] ?? article.unit, euro, customer.kind === 'private'), source: missing ? 'uncategorized' : 'standard' }
 }
 
 /** When the appointment is that an order is for: "05.01.2027 um 10:00 Uhr", all-day "05.01.2027". */

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { day, euro, today, UNITS } from '#shared/lib/erp'
 import { effectivePrice, priceFor } from '#shared/lib/prices'
-import { appointmentLabel, articlePrice, contractName, RATE_SUBJECT, SIGNATURE_KINDS, type SignatureKind } from '#shared/lib/signatures'
+import { appointmentLabel, articlePrice, contractName, RATE_SUBJECT, SIGNATURE_KINDS, type SignatureKind, standardPrice } from '#shared/lib/signatures'
 import type { CatalogItem, ContractWithdrawal, Customer, SignatureSummary } from '#shared/types/erp'
 
 // Signatures: the list, and the form for one without a quote (an hourly rate agreement, an order or
@@ -44,9 +44,11 @@ watch([() => form.customerId, rate], () => {
   form.kind = rate.value === null ? 'rate' : 'job'
 }, { immediate: true })
 // The fields follow kind and customer, but never overwrite something typed.
+/** The default article's price for the customer, as long as no hourly rate is agreed. */
+const standard = computed(() => (customer.value === null || data.value === null || data.value === undefined ? null : standardPrice(data.value.catalog, customer.value, today('Europe/Berlin'))))
 const filled = { subject: '', price: '' }
 watch([() => form.kind, () => form.customerId], () => {
-  const next = { subject: form.kind === 'rate' ? RATE_SUBJECT : '', price: form.kind === 'job' ? rate.value?.price ?? '' : '' }
+  const next = { subject: form.kind === 'rate' ? RATE_SUBJECT : '', price: form.kind === 'terms' ? '' : (form.kind === 'job' ? rate.value?.price : undefined) ?? standard.value?.price ?? '' }
   for (const field of ['subject', 'price'] as const) {
     if (form[field] === filled[field]) form[field] = next[field]
     filled[field] = next[field]
@@ -118,6 +120,7 @@ v-if="rate" color="success" variant="subtle" icon="i-lucide-circle-check" :title
           :description="`${rate.price}\n${customer?.kind === 'private' ? 'Leg für jeden neuen Einsatz einen Auftrag an: Privatkunden brauchen jedes Mal die Widerrufsbelehrung.' : 'Für weitere Einsätze brauchst du keine neue Zustimmung.'}`" />
         <UAlert v-if="agreed && !rate" color="success" variant="subtle" icon="i-lucide-circle-check" :title="`Die AGB (Stand: ${day(agreed.termsDate)}) sind mit diesem Kunden seit ${time(agreed.signedAt)} für künftige Aufträge vereinbart.`" />
         <template v-if="form.kind !== 'terms'">
+          <UAlert v-if="standard?.source === 'uncategorized' && form.price === standard.price" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Bitte prüfe den Preis" description="Dieser Kunde hat noch keine Kundenkategorie (z. B. „Privat“), deshalb steht hier dein Standardpreis ohne Kategorie." />
           <UFormField :label="form.kind === 'rate' ? 'Gilt für' : 'Leistung'" required>
             <UTextarea v-model="form.subject" :rows="3" :maxlength="2000" autoresize placeholder="z. B. Neuen Laptop einrichten, Daten vom alten Gerät übernehmen" class="w-full" />
           </UFormField>
