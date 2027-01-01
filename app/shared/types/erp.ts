@@ -528,6 +528,27 @@ export interface ContractWithdrawal {
   confirmedAt: string | null
 }
 
+/** An appointment of an order, with its time in the calendar now. */
+export interface OrderAppointment {
+  key: string
+  start: string
+  allDay: boolean
+  /** unknown: Microsoft did not answer, or the appointment is from before the cockpit kept its id. */
+  state: 'there' | 'gone' | 'unknown'
+  /** The one the order names. */
+  named: boolean
+}
+
+/** What the pages "Aufträge" and "Unterschriften" need, with the choices for the form (components/AgreementForm.vue). */
+export interface SignaturePage {
+  signatures: SignatureSummary[]
+  withdrawals: ContractWithdrawal[]
+  customers: { id: number, name: string, kind: string, email: string | null, categoryId: number | null }[]
+  catalog: CatalogItem[]
+  /** Version of the current terms; null without terms. */
+  termsDate: string | null
+}
+
 /** What the page behind the link shows (/bestaetigen); only what the customer may see. */
 export interface ConfirmationView {
   kind: SignatureKind

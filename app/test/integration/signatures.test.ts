@@ -167,7 +167,7 @@ describe('signatures on site', () => {
     expect(copy).toContain(`/bestaetigen?token=${token}`)
     expect(copy).toContain('ansehen und auch widerrufen')
     expect(copy).toContain(`Anbei erhalten Sie Auftrag ${number} mit allen Anlagen`)
-    expect((await client.json<{ hits: unknown[] }>(`/api/erp/search?q=${number}`)).hits[0]).toMatchObject({ kind: 'job', title: number, to: `/erp/sign?id=${id}` })
+    expect((await client.json<{ hits: unknown[] }>(`/api/erp/search?q=${number}`)).hits[0]).toMatchObject({ kind: 'job', title: number, to: `/erp/order?id=${id}` })
     expect((await sendCopy()).status).toBe(200)
     expect(parts()).toMatch(/Hier können Sie den Vertrag widerrufen:\s+http\S+\/widerruf\s/)
     expect((await guest.request(`/widerruf?token=${token}`)).status).toBe(200)

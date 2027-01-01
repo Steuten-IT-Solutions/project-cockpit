@@ -3,7 +3,7 @@ import { day, euro, ORDER_STATES, QUOTE_STATES } from '#shared/lib/erp'
 import type { SalesDocument } from '#shared/types/erp'
 
 // Quotes and order confirmations.
-useHead({ title: 'Angebote & Aufträge · Cockpit' })
+useHead({ title: 'Angebote & Auftragsbestätigungen · Cockpit' })
 const { data } = await useFetch<{ documents: Omit<SalesDocument, 'lines'>[], today: string }>('/api/erp/sales')
 // The chosen tab lives in the address (?kind=order), so going back from a document keeps it.
 const state = useListState({ kind: 'quote' }, { kind: ['quote', 'order'] })
@@ -17,7 +17,7 @@ const label = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QUOTE_S
   <div v-if="data" class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <PageTitle>
-        Angebote & Aufträge
+        Angebote & Auftragsbestätigungen
       </PageTitle>
       <div class="flex gap-2">
         <UButton to="/erp/sales-document?id=new&kind=quote" icon="i-lucide-plus">
@@ -28,6 +28,9 @@ const label = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QUOTE_S
         </UButton>
       </div>
     </div>
+    <p class="text-sm text-muted">
+      Aufträge ohne Angebot (AU-…) stehen unter <NuxtLink to="/erp/orders" class="underline">Aufträge</NuxtLink>.
+    </p>
     <div class="flex gap-2">
       <UButton size="sm" :color="state.kind === 'quote' ? 'primary' : 'neutral'" :variant="state.kind === 'quote' ? 'solid' : 'outline'" @click="state.kind = 'quote'">
         Angebote

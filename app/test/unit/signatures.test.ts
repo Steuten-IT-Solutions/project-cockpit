@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { appointmentLabel, articlePrice, confirmLabel, contractName, EARLY_START, EMAIL_CONSENT, maybeBeforePeriodEnds, signatureSentences, type SignatureFacts, standardPrice, strokesFrom } from '../../shared/lib/signatures'
+import { appointmentLabel, articlePrice, confirmLabel, contractName, EARLY_START, EMAIL_CONSENT, maybeBeforePeriodEnds, signatureSentences, type SignatureFacts, standardPrice, strokesFrom, orderStatus } from '../../shared/lib/signatures'
 import { confirmFromBody, signatureFromBody, signedFileName, signFromBody } from '../../server/lib/erp/signatures'
 import { letterMail } from '../../server/lib/erp/documentMail'
 import type { CompanySettings } from '../../shared/types/erp'
@@ -133,5 +133,18 @@ describe('signatures', () => {
     expect(articlePrice(article, 'Std.', money, true)).toBe('Support: 119 € inkl. 19 % USt je Stunde, abgerechnet auf die Minute genau')
     expect(articlePrice(article, 'Std.', money, false)).toContain('100 € zzgl. 19 % USt')
     expect(articlePrice({ ...article, vatRate: 0 }, 'Std.', money, true)).toContain('100 € je Stunde')
+  })
+})
+
+describe('orderStatus', () => {
+  const now = '2027-01-10 12:00:00'
+  const order = { signedAt: null, withdrawnAt: null, linkSentAt: null, linkExpiresAt: null }
+  it('tells how far an order is', () => {
+    expect(orderStatus(order, now)).toMatchObject({ state: 'open', label: 'Offen' })
+    const sent = { ...order, linkSentAt: '2027-01-01 12:00:00', linkExpiresAt: '2027-01-15 12:00:00' }
+    expect(orderStatus(sent, now).label).toBe('Link gesendet')
+    expect(orderStatus({ ...sent, linkExpiresAt: now }, now).label).toBe('Link abgelaufen')
+    expect(orderStatus({ ...sent, signedAt: now }, now).state).toBe('confirmed')
+    expect(orderStatus({ ...sent, signedAt: now, withdrawnAt: now }, now).state).toBe('withdrawn')
   })
 })

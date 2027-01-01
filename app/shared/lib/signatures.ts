@@ -202,5 +202,14 @@ export function maybeBeforePeriodEnds(start: string, from: string): boolean {
 export const confirmLabel = (kind: SignatureKind): string => (ordersNothing(kind) ? 'Verbindlich vereinbaren' : 'Zahlungspflichtig bestellen')
 
 /** How the customer and we name the contract, e.g. in a withdrawal. Orders from before migration 0079 have no number of their own. */
+/** How far an order without a quote is, for its badge; `now` in UTC. */
+export type OrderState = 'open' | 'confirmed' | 'withdrawn'
+export function orderStatus(s: { signedAt: string | null, withdrawnAt: string | null, linkSentAt: string | null, linkExpiresAt: string | null }, now: string): { state: OrderState, label: string, color: 'error' | 'success' | 'warning', icon: string } {
+  if (s.withdrawnAt !== null) return { state: 'withdrawn', label: 'Widerrufen', color: 'error', icon: 'i-lucide-undo-2' }
+  if (s.signedAt !== null) return { state: 'confirmed', label: 'Bestätigt', color: 'success', icon: 'i-lucide-circle-check' }
+  const label = s.linkSentAt === null ? 'Offen' : s.linkExpiresAt !== null && s.linkExpiresAt <= now ? 'Link abgelaufen' : 'Link gesendet'
+  return { state: 'open', label, color: 'warning', icon: 'i-lucide-clock' }
+}
+
 export const contractName = (s: { id: number, kind: SignatureKind, number: string | null }): string =>
   s.number !== null ? `Auftrag ${s.number}` : `${s.kind === 'job' ? 'Auftrag' : 'Vereinbarung'} Nr. ${s.id}`

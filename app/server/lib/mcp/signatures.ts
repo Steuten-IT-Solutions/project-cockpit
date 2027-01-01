@@ -5,7 +5,7 @@ import type { ErpWriter } from './drafts'
 import { page, PAGING } from './shape'
 import { objectSchema, type ToolDef, ToolInputError } from './tools'
 
-// Signatures on site (page "Unterschriften") for Claude: read them, and prepare one. Signing
+// Orders without a quote and signatures on site (pages "Aufträge" and "Unterschriften") for Claude: read them, and prepare one. Signing
 // and sending to the customer happen only in the browser.
 
 type SignatureTool = ToolDef<ErpWriter>
@@ -13,19 +13,21 @@ const ID = { type: 'integer', minimum: 1 }
 
 const listSignatures: SignatureTool = {
   name: 'list_signatures',
-  title: 'Unterschriften auflisten',
-  description: 'Vor Ort geleistete Unterschriften, Bestätigungen per Link und beides in Vorbereitung. kind: document = Angebot oder Auftrag, job = Auftrag ohne Angebot, terms = nur AGB für künftige Aufträge, rate = Stundensatz-Vereinbarung (price = Stundensatz, subject = wofür) samt AGB für künftige Aufträge; die neueste unterschriebene gilt. number = Auftragsnummer eines job, z. B. AU-2027-0001 (null: älterer Auftrag, heißt „Auftrag Nr. <id>“). signedAt null = noch nicht zugestimmt. '
+  title: 'Aufträge und Unterschriften auflisten',
+  description: 'Aufträge ohne Angebot (Seite „Aufträge“, kind job) und Unterschriften: vor Ort geleistete Unterschriften, Bestätigungen per Link und beides in Vorbereitung. kind: document = Angebot oder Auftrag, job = Auftrag ohne Angebot, terms = nur AGB für künftige Aufträge, rate = Stundensatz-Vereinbarung (price = Stundensatz, subject = wofür) samt AGB für künftige Aufträge; die neueste unterschriebene gilt. number = Auftragsnummer eines job, z. B. AU-2027-0001 (null: älterer Auftrag, heißt „Auftrag Nr. <id>“). signedAt null = noch nicht zugestimmt. '
     + 'channel: onsite = auf dem Bildschirm unterschrieben, link = per Link bestätigt (linkSentAt, linkExpiresAt). withdrawnAt = Kunde hat online widerrufen; withdrawals = alle Online-Widerrufe, signatureId null = noch keinem Vertrag zugeordnet. '
     + 'termsFuture = AGB in der Fassung termsDate gelten auch für künftige Aufträge, withdrawal = Privatkunde mit Widerrufsrecht, earlyStart = Beginn vor Ablauf der Widerrufsfrist verlangt, appointmentStart = Termin aus „Mein Kalender“, den der Auftrag nennt (UTC; bei appointmentAllDay nur der Tag), appointmentCount = wie viele Termine zum Auftrag gehören. Das PDF liefert get_document mit kind signature_pdf.',
   area: 'sales',
   inputSchema: objectSchema({
     customerId: { ...ID, description: 'Nur Unterschriften dieses Kunden.' },
+    kind: { type: 'string', enum: ['document', 'job', 'terms', 'rate'], description: 'Nur diese Art, z. B. job für Aufträge ohne Angebot.' },
     documentId: { ...ID, description: 'Nur zu diesem Angebot oder Auftrag (id aus list_sales_documents).' },
     ...PAGING,
   }),
   run: async (args, { services }) => {
     const list = await new SignatureRepository(services.pool).list({ customerId: args.int('customerId', { min: 1 }), documentId: args.int('documentId', { min: 1 }) })
-    const { items, ...paging } = page(list, args)
+    const kind = args.all().kind
+    const { items, ...paging } = page(kind === undefined ? list : list.filter(s => s.kind === kind), args)
     return { ...paging, signatures: items, withdrawals: await new WithdrawalRepository(services.pool).list() }
   },
 }
@@ -50,7 +52,7 @@ const prepareSignature: SignatureTool = {
     try {
       const signatures = new SignatureRepository(services.pool)
       const id = await signatures.prepare(input, services, user.id)
-      return { created: 'signature', id, number: (await signatures.find(id, services.master))?.number ?? null, page: `/erp/sign?id=${id}`, message: 'Vorbereitet. Unterschreiben lassen oder den Link senden kannst du im Cockpit unter „Unterschriften“.' }
+      return { created: 'signature', id, number: (await signatures.find(id, services.master))?.number ?? null, page: input.kind === 'job' ? `/erp/order?id=${id}` : `/erp/sign?id=${id}`, message: `Vorbereitet. Unterschreiben lassen oder den Link senden kannst du im Cockpit unter „${input.kind === 'job' ? 'Aufträge' : 'Unterschriften'}“.` }
     }
     catch (e) {
       if (e instanceof InvoiceError) throw new ToolInputError(e.message)

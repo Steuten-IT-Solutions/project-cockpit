@@ -63,7 +63,7 @@ describe('pages', () => {
   it('filter the navigation, the quick actions and the search', () => {
     const labels = (roles: Parameters<typeof navFor>[0]) => navFor(roles).flatMap(g => g.items.map(i => i.label))
     expect(labels(['super'])).toEqual(NAV_GROUPS.flatMap(g => g.items.map(i => i.label)))
-    expect(labels(['sales'])).toEqual(['Start', 'Rechnungen', 'Angebote & Aufträge', 'Unterschriften', 'Bestellungen', 'Wiederkehrend', 'Kunden', 'Artikel', 'Zahlungsbedingungen', 'Kundenkategorien', 'Zeiten'])
+    expect(labels(['sales'])).toEqual(['Start', 'Rechnungen', 'Angebote & AB', 'Aufträge', 'Unterschriften', 'Bestellungen', 'Wiederkehrend', 'Kunden', 'Artikel', 'Zahlungsbedingungen', 'Kundenkategorien', 'Zeiten'])
     expect(labels(['purchasing'])).toEqual(['Start', 'Ablage', 'Eingangsrechnungen', 'Lieferanten', 'Kosten'])
     expect(canOpen(['sales', 'purchasing'], SETTINGS_ITEM.to)).toBe(false)
     expect(quickActionsFor(['super'])).toEqual(QUICK_ACTIONS)

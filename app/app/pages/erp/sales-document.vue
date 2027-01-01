@@ -139,7 +139,7 @@ const { open: openFile, openTab, busy: fileBusy } = useOpenFile()
 <template>
   <div v-if="data" class="space-y-4">
     <NuxtLink to="/erp/sales" class="text-sm text-muted hover:underline">
-      ← Angebote & Aufträge
+      ← Angebote & AB
     </NuxtLink>
     <div class="flex flex-wrap items-center gap-3">
       <PageTitle>
