@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { appointmentLabel, articlePrice, confirmLabel, EARLY_START, EMAIL_CONSENT, maybeBeforePeriodEnds, signatureSentences, type SignatureFacts, standardPrice, strokesFrom } from '../../shared/lib/signatures'
-import { confirmFromBody, signatureFromBody, signFromBody } from '../../server/lib/erp/signatures'
+import { appointmentLabel, articlePrice, confirmLabel, contractName, EARLY_START, EMAIL_CONSENT, maybeBeforePeriodEnds, signatureSentences, type SignatureFacts, standardPrice, strokesFrom } from '../../shared/lib/signatures'
+import { confirmFromBody, signatureFromBody, signedFileName, signFromBody } from '../../server/lib/erp/signatures'
 import { letterMail } from '../../server/lib/erp/documentMail'
 import type { CompanySettings } from '../../shared/types/erp'
 import { withdrawalFromBody, withdrawalReceipt } from '../../server/lib/erp/withdrawals'
@@ -90,6 +90,15 @@ describe('signatures', () => {
     expect(receipt).toEqual([])
     // § 312j Abs. 3 BGB: without these words a consumer's order does not count.
     expect(confirmLabel('job')).toBe('Zahlungspflichtig bestellen')
+  })
+
+  it('names an order by its number, and older ones as the customer knows them', () => {
+    expect(contractName({ id: 12, kind: 'job', number: 'AU-2027-0001' })).toBe('Auftrag AU-2027-0001')
+    expect(contractName({ id: 9, kind: 'job', number: null })).toBe('Auftrag Nr. 9')
+    expect(contractName({ id: 10, kind: 'rate', number: null })).toBe('Vereinbarung Nr. 10')
+    const job = { id: 9, kind: 'job' as const, documentNumber: null }
+    expect(signedFileName({ ...job, number: 'AU-2027-0001' })).toBe('AU-2027-0001_unterschrieben.pdf')
+    expect(signedFileName({ ...job, number: null })).toBe('Auftrag_unterschrieben_9.pdf')
   })
 
   it('takes a withdrawal and acknowledges it with content, date and time', () => {

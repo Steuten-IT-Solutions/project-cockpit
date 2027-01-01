@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { day, euro, percentText, quantity, UNITS } from '#shared/lib/erp'
-import { appointmentLabel, type Delivery, EARLY_START, EMAIL_CONSENT, futureSentence, orderSentence, ordersNothing, RATE_BILLING, rateSentences, receiptSentence, type Stroke, strokesFrom, termsSentence } from '#shared/lib/signatures'
+import { appointmentLabel, contractName, type Delivery, EARLY_START, EMAIL_CONSENT, futureSentence, orderSentence, ordersNothing, RATE_BILLING, rateSentences, receiptSentence, type Stroke, strokesFrom, termsSentence } from '#shared/lib/signatures'
 import { localParts } from '#shared/lib/calendar'
 import type { SignatureDetail } from '#shared/types/erp'
 
@@ -22,7 +22,7 @@ const timezone = computed(() => session.value?.timezone ?? 'Europe/Berlin')
 const title = computed(() => {
   const d = s.value.facts.document
   if (d !== null) return `${d.kind === 'quote' ? 'Angebot' : 'Auftrag'} ${d.number}`
-  return s.value.kind === 'job' ? 'Auftrag' : s.value.kind === 'rate' ? 'Stundensatz-Vereinbarung' : 'Allgemeine Geschäftsbedingungen'
+  return s.value.kind === 'job' ? contractName(s.value) : s.value.kind === 'rate' ? 'Stundensatz-Vereinbarung' : 'Allgemeine Geschäftsbedingungen'
 })
 useHead({ title: computed(() => `${title.value} unterschreiben`) })
 

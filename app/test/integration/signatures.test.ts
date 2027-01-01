@@ -76,17 +76,20 @@ describe('signatures on site', () => {
   it('gives a private customer the papers before an order without a quote', async () => {
     const id = (await send('POST', '/api/erp/signatures', { customerId: person, kind: 'job', subject: 'Laptop einrichten', price: '90,00 € je Stunde' })).json.id
     expect(await find(id)).toMatchObject({ withdrawal: true, papersSentAt: null })
+    // The range of its own; the order discarded in the test before used up the first number.
+    const { number } = await find(id)
+    expect(number).toMatch(/^AU-\d{4}-0002$/)
     const order = await pdfText(`/api/erp/signatures/${id}/file?part=order`)
-    expect(order).toMatch(/Laptop einrichten.*90,00 € je Stunde.*§ 19 UStG.*14 Tagen/)
+    expect(order).toMatch(/Auftrag AU-\d{4}-0002.*Laptop einrichten.*90,00 € je Stunde.*§ 19 UStG.*14 Tagen/)
     expect(order).not.toContain('nicht verlangt')
     expect((await send('POST', `/api/erp/signatures/${id}/sign`, { ...SIGN, delivery: 'email' })).json.statusMessage).toContain('zuerst per E-Mail')
     expect((await send('POST', `/api/erp/signatures/${id}/send`, { to: 'erika@example.org' })).json.message).toBe('Unterlagen an erika@example.org gesendet.')
     const papers = readFileSync(mails, 'utf8').split('----\n').at(-2)!
-    for (const name of ['Auftrag.pdf', 'AGB_', 'Widerrufsbelehrung.pdf']) expect(papers).toContain(name)
+    for (const name of [`${number}.pdf`, 'AGB_', 'Widerrufsbelehrung.pdf']) expect(papers).toContain(name)
     expect((await send('POST', `/api/erp/signatures/${id}/sign`, { ...SIGN, delivery: 'email', receiptStrokes: [] })).status).toBe(422)
     const signed = await send('POST', `/api/erp/signatures/${id}/sign`, { ...SIGN, delivery: 'email', earlyStart: true })
     expect(signed.json.message).toBe('Unterschrieben. Die Kopie ging an erika@example.org.')
-    expect(readFileSync(mails, 'utf8').split('----\n').at(-2)!).toContain(`Auftrag_unterschrieben_${id}.pdf`)
+    expect(readFileSync(mails, 'utf8').split('----\n').at(-2)!).toContain(`${number}_unterschrieben.pdf`)
     const text = await pdfText(`/api/erp/signatures/${id}/file?part=signed`)
     expect(text).toMatch(/Ich verlange ausdrücklich.*Empfang der Widerrufsbelehrung.*per E-Mail erhalten.*Muster-Widerrufsformular/)
     expect(await find(id)).toMatchObject({ earlyStart: true, termsFuture: false, delivery: 'email' })
@@ -146,9 +149,10 @@ describe('signatures on site', () => {
 
   it('lets a private customer order by link and withdraw online', async () => {
     const id = (await send('POST', '/api/erp/signatures', { customerId: person, kind: 'job', subject: 'Drucker einrichten', price: '90,00 € je Stunde' })).json.id
+    const { number } = await find(id)
     expect((await send('POST', `/api/erp/signatures/${id}/link`, { to: 'erika@example.org' })).status).toBe(200)
     const papers = lastMail().at(-2)!
-    for (const name of ['Auftrag.pdf', 'AGB_', 'Widerrufsbelehrung.pdf']) expect(papers).toContain(name)
+    for (const name of [`${number}.pdf`, 'AGB_', 'Widerrufsbelehrung.pdf']) expect(papers).toContain(name)
     const token = linkToken()
     const guest = new Client()
     await guest.session()
@@ -162,11 +166,13 @@ describe('signatures on site', () => {
     const copy = lastMail().map(mail => mail.split(/\r?\n\r?\n/).map(part => Buffer.from(part, 'base64').toString()).join('\n')).find(mail => mail.includes('vielen Dank für Ihre Bestätigung') && mail.includes('Ihren Auftrag jederzeit ansehen'))!
     expect(copy).toContain(`/bestaetigen?token=${token}`)
     expect(copy).toContain('ansehen und auch widerrufen')
+    expect(copy).toContain(`Anbei erhalten Sie Auftrag ${number} mit allen Anlagen`)
+    expect((await client.json<{ hits: unknown[] }>(`/api/erp/search?q=${number}`)).hits[0]).toMatchObject({ kind: 'job', title: number, to: `/erp/sign?id=${id}` })
     expect((await sendCopy()).status).toBe(200)
     expect(parts()).toMatch(/Hier können Sie den Vertrag widerrufen:\s+http\S+\/widerruf\s/)
     expect((await guest.request(`/widerruf?token=${token}`)).status).toBe(200)
     expect((await guest.post('/api/withdrawal', { token, name: 'Erika Muster', contract: 'Auftrag', email: 'x' })).status).toBe(422)
-    const done = await guest.post('/api/withdrawal', { token, name: 'Erika Muster', contract: `Auftrag Nr. ${id}`, email: 'erika@example.org' })
+    const done = await guest.post('/api/withdrawal', { token, name: 'Erika Muster', contract: `Auftrag ${number}`, email: 'erika@example.org' })
     expect(await done.json()).toMatchObject({ receipt: true })
     expect((await find(id)).withdrawnAt).not.toBeNull()
     expect((await sendCopy()).status).toBe(200)

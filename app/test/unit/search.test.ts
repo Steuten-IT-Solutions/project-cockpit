@@ -26,7 +26,7 @@ const incoming = {
 } as IncomingInvoice
 
 const data = (over: Partial<SearchData> = {}): SearchData => ({
-  customers: [customer], suppliers: [], articles: [], invoices: [invoice], sales: [quote], incoming: [incoming], subscriptions: [], time: [],
+  customers: [customer], suppliers: [], articles: [], invoices: [invoice], sales: [quote], signatures: [], incoming: [incoming], subscriptions: [], time: [],
   projects: [{ id: 1, name: 'kompanie-app' }], invoiceText: new Map([[7, 'Webseite Relaunch Wartung']]), salesText: new Map(), ...over,
 })
 

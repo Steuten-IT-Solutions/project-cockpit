@@ -348,8 +348,8 @@ export function today(timezone: string, now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
 }
 
-/** Document numbers: R-2026-0001 (invoices), A-2026-0001 (quotes), AB-2026-0001 (orders). */
-export const NUMBER_PREFIX: Record<string, string> = { invoice: 'R', quote: 'A', order: 'AB' }
+/** Document numbers: R-2026-0001 (invoices), A-2026-0001 (quotes), AB-2026-0001 (order confirmations), AU-2027-0001 (orders without a quote, see signatures). */
+export const NUMBER_PREFIX: Record<string, string> = { invoice: 'R', quote: 'A', order: 'AB', job: 'AU' }
 
 export function documentNumber(kind: string, year: number, value: number): string {
   return `${NUMBER_PREFIX[kind] ?? kind}-${year}-${String(value).padStart(4, '0')}`

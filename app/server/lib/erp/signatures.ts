@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Pool } from 'mysql2/promise'
-import { cleanText, day, isEmail, SMALL_BUSINESS_NOTE } from '#shared/lib/erp'
+import { cleanText, day, documentNumber, isEmail, SMALL_BUSINESS_NOTE, today } from '#shared/lib/erp'
 import { localTime } from '#shared/lib/format'
 import { addressee, greeting } from '#shared/lib/personName'
 import { appointmentLabel, contractName, type Delivery, futureSentence, maybeBeforePeriodEnds, orderSentence, ordersNothing, RATE_BILLING, RATE_SUBJECT, rateSentences, type SignatureChoices, type SignatureFacts, type SignatureKind, signatureSentences, type Stroke, strokesFrom, termsSentence } from '#shared/lib/signatures'
@@ -97,7 +97,7 @@ const eventKey = (eventId: string): string => createHash('sha256').update(eventI
 const tokenHash = (token: string): string => createHash('sha256').update(token).digest('hex')
 const INVALID_LINK = 'Dieser Link gilt nicht mehr. Bitte fordern Sie einen neuen an.'
 
-const COLUMNS = `s.id, s.customer_id AS customerId, c.name AS customerName, s.document_id AS documentId, d.number AS documentNumber, d.kind AS documentKind,
+const COLUMNS = `s.id, s.number, s.customer_id AS customerId, c.name AS customerName, s.document_id AS documentId, d.number AS documentNumber, d.kind AS documentKind,
   s.kind, s.subject, s.price, s.withdrawal IS NOT NULL AS withdrawal, s.terms_date AS termsDate, s.created_at AS createdAt, s.signed_at AS signedAt,
   s.signer_name AS signerName, s.place, s.delivery, s.terms_future AS termsFuture, s.early_start AS earlyStart,
   (SELECT MAX(m.sent_at) FROM signature_mails m WHERE m.signature_id = s.id AND m.purpose = 'papers') AS papersSentAt,
@@ -180,10 +180,20 @@ export class SignatureRepository {
     const consumer = customer.kind === 'private'
     // Agreeing on terms or a rate alone is no order, so there is nothing to withdraw from.
     const withdrawal = !consumer || ordersNothing(input.kind) ? null : (document === null ? null : await sales.storedWithdrawal(document.id)) ?? await withdrawalNotice(engine, master)
-    return (await exec(this.pool, `INSERT INTO signatures (customer_id, document_id, kind, subject, price, consumer, terms_date, terms, withdrawal, created_by, created_at, appointment_key, appointment_start, appointment_all_day)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [customer.id, document?.id ?? null, input.kind, input.subject, input.price, consumer ? 1 : 0, terms?.date ?? null, terms?.content ?? null, withdrawal, userId, services.now(),
+    const now = services.now()
+    const insert = async (db: Sql, number: string | null) => (await exec(db, `INSERT INTO signatures (number, customer_id, document_id, kind, subject, price, consumer, terms_date, terms, withdrawal, created_by, created_at, appointment_key, appointment_start, appointment_all_day)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [number, customer.id, document?.id ?? null, input.kind, input.subject, input.price, consumer ? 1 : 0, terms?.date ?? null, terms?.content ?? null, withdrawal, userId, now,
       input.appointment ? eventKey(input.appointment.eventId) : null, input.appointment?.start ?? null, input.appointment?.allDay ? 1 : 0])).insertId
+    if (input.kind !== 'job') return insert(this.pool, null)
+    // The year of the local day, like the other documents.
+    const year = Number(today(services.timezone, new Date(`${now.replace(' ', 'T')}Z`)).slice(0, 4))
+    await exec(this.pool, `INSERT IGNORE INTO number_sequences (kind, year, next_value) VALUES ('job', ?, 1)`, [year])
+    return transaction(this.pool, async (db) => {
+      const sequence = await one<{ next: number }>(db, `SELECT next_value AS next FROM number_sequences WHERE kind = 'job' AND year = ? FOR UPDATE`, [year])
+      await exec(db, `UPDATE number_sequences SET next_value = next_value + 1 WHERE kind = 'job' AND year = ?`, [year])
+      return insert(db, documentNumber('job', year, sequence!.next))
+    })
   }
 
   /** Only as long as nobody signed. */
@@ -203,8 +213,8 @@ export class SignatureRepository {
 
   /** The signed PDF; null while nobody signed. */
   async signedFile(id: number): Promise<{ name: string, content: Buffer } | null> {
-    const row = await one<{ kind: SignatureKind, documentNumber: string | null, content: Buffer | null }>(this.pool,
-      'SELECT s.kind, d.number AS documentNumber, s.content FROM signatures s LEFT JOIN sales_documents d ON d.id = s.document_id WHERE s.id = ?', [id])
+    const row = await one<{ kind: SignatureKind, number: string | null, documentNumber: string | null, content: Buffer | null }>(this.pool,
+      'SELECT s.kind, s.number, d.number AS documentNumber, s.content FROM signatures s LEFT JOIN sales_documents d ON d.id = s.document_id WHERE s.id = ?', [id])
     return row === null || row.content === null ? null : { name: signedFileName({ id, ...row }), content: row.content }
   }
 
@@ -219,7 +229,7 @@ export class SignatureRepository {
     }
     if (part === 'order') {
       if (s.kind !== 'job' && s.kind !== 'rate') return null
-      return { name: s.kind === 'job' ? 'Auftrag.pdf' : 'Stundensatz-Vereinbarung.pdf', content: await services.engine.signature(await this.page(s, null, services)) }
+      return { name: s.kind === 'job' ? `${s.number ?? 'Auftrag'}.pdf` : 'Stundensatz-Vereinbarung.pdf', content: await services.engine.signature(await this.page(s, null, services)) }
     }
     const content = await this.stored(id, part)
     if (content === null) return null
@@ -373,8 +383,9 @@ function customerText(c: Customer): string {
   return [c.name, c.kind === 'private' ? null : c.contactName, c.street, `${c.postcode} ${c.city}`].filter(v => v).join('\n')
 }
 
-export function signedFileName(s: Pick<SignatureSummary, 'id' | 'kind' | 'documentNumber'>): string {
-  return s.documentNumber !== null ? `${s.documentNumber}_unterschrieben.pdf` : s.kind === 'terms' ? `AGB_unterschrieben_${s.id}.pdf` : s.kind === 'rate' ? `Stundensatz-Vereinbarung_${s.id}.pdf` : `Auftrag_unterschrieben_${s.id}.pdf`
+export function signedFileName(s: Pick<SignatureSummary, 'id' | 'kind' | 'number' | 'documentNumber'>): string {
+  const number = s.documentNumber ?? s.number
+  return number !== null ? `${number}_unterschrieben.pdf` : s.kind === 'terms' ? `AGB_unterschrieben_${s.id}.pdf` : s.kind === 'rate' ? `Stundensatz-Vereinbarung_${s.id}.pdf` : `Auftrag_unterschrieben_${s.id}.pdf`
 }
 
 /** until: when the link ends; null for the withdrawal page, which needs no token and stays open. */
@@ -400,11 +411,14 @@ function linkLabel(s: SignatureDetail, purpose: 'papers' | 'copy', link: MailLin
 /** The page of the online withdrawal function; also named in the withdrawal notice. */
 export const withdrawalUrl = (origin: string): string => `${origin}/widerruf`
 
+/** " AU-2027-0001" to follow the word "Auftrag"; empty without a number. */
+const jobNumber = (s: Pick<SignatureSummary, 'number'>): string => (s.number === null ? '' : ` ${s.number}`)
+
 /** German like the papers themselves: terms, notice and declarations exist only in German. */
 export function signatureMail(s: SignatureDetail, purpose: 'papers' | 'copy', customer: Customer | null, settings: CompanySettings | null, link: MailLink | null = null, appointment: AppointmentFacts = NO_APPOINTMENT): { subject: string, text: string, html: HtmlBody | null } {
   const what = s.facts.document !== null
     ? `${s.facts.document.kind === 'quote' ? 'Angebot' : 'Auftrag'} ${s.facts.document.number} vom ${day(s.facts.document.issueDate)}`
-    : s.kind === 'job' ? 'Ihr Auftrag' : s.kind === 'rate' ? 'Stundensatz-Vereinbarung' : 'Unsere AGB'
+    : s.kind === 'job' ? `Ihr Auftrag${jobNumber(s)}` : s.kind === 'rate' ? 'Stundensatz-Vereinbarung' : 'Unsere AGB'
   const body = purpose === 'copy' && s.channel === 'link'
     ? `vielen Dank für Ihre Bestätigung. Anbei erhalten Sie ${contractName(s)} mit allen Anlagen für Ihre Unterlagen.${link === null ? '' : `\n\n${copyLinkText(s, link)}`}`
     : link !== null && purpose === 'papers'
@@ -438,7 +452,7 @@ function linkText(s: SignatureDetail, link: MailLink, { appointment, appointment
     ? 'anbei erhalten Sie die Vereinbarung über unseren Stundensatz und unsere AGB. Der Stundensatz gilt für künftige Aufträge; die Vereinbarung verpflichtet Sie nicht, uns Aufträge zu erteilen.'
     : s.kind === 'terms'
       ? 'anbei erhalten Sie unsere AGB. Wir möchten mit Ihnen vereinbaren, dass sie für künftige Aufträge gelten.'
-      : `anbei erhalten Sie die Unterlagen zu Ihrem Auftrag${s.withdrawal ? ' und die Belehrung über Ihr Widerrufsrecht mit dem Muster-Widerrufsformular' : ''}.`
+      : `anbei erhalten Sie die Unterlagen zu Ihrem Auftrag${jobNumber(s)}${s.withdrawal ? ' und die Belehrung über Ihr Widerrufsrecht mit dem Muster-Widerrufsformular' : ''}.`
   const early = appointmentEarly ? ' Zum Termin kann die Widerrufsfrist noch laufen. Damit wir dann schon arbeiten, kreuzen Sie dort bitte auch an, dass wir vor ihrem Ablauf beginnen sollen.' : s.withdrawal ? ' Dort können Sie auch wählen, ob wir sofort beginnen sollen.' : ''
   return `${reserved}${reserved === '' ? papers : papers.replace(/^a/, 'A')} Bitte lesen Sie die Unterlagen und bestätigen Sie sie dann hier:\n\n${link.url}\n\nDer Link gilt bis ${link.until} Uhr.${early} Haben Sie Fragen? Dann antworten Sie einfach auf diese E-Mail.`
 }

@@ -474,6 +474,8 @@ export interface BankFile {
 /** A signature on site or a confirmation by link (ERP → Unterschriften): prepared, or signed when signedAt is set. */
 export interface SignatureSummary {
   id: number
+  /** Only orders without a quote (kind "job"), e.g. "AU-2027-0001"; null for older ones too. */
+  number: string | null
   customerId: number
   customerName: string
   documentId: number | null
@@ -526,7 +528,7 @@ export interface ContractWithdrawal {
 /** What the page behind the link shows (/bestaetigen); only what the customer may see. */
 export interface ConfirmationView {
   kind: SignatureKind
-  /** e.g. "Auftrag Nr. 12". */
+  /** e.g. "Auftrag AU-2027-0001". */
   name: string
   customerName: string
   subject: string | null

@@ -6,6 +6,7 @@ import { IncomingRepository } from './incoming'
 import { InvoiceRepository } from './invoices'
 import type { MasterData } from './masterData'
 import { SalesRepository } from './sales'
+import { SignatureRepository } from './signatures'
 import { documentTexts, searchEntries } from './search'
 import { SubscriptionRepository } from './subscriptions'
 import { TimeRepository } from './timeEntries'
@@ -58,14 +59,14 @@ export async function erpOverview(erp: ErpReader, roles: Role[]) {
 export async function searchRecords(erp: ErpReader, roles: Role[], q: string): Promise<SearchHit[]> {
   if (q.trim() === '') return []
   const incoming = new IncomingRepository(erp.pool)
-  const [customers, suppliers, articles, invoices, sales, incomingInvoices, subscriptions, time, projects, texts] = await Promise.all([
+  const [customers, suppliers, articles, invoices, sales, incomingInvoices, subscriptions, time, projects, texts, signatures] = await Promise.all([
     erp.master.customers(), incoming.suppliers(), erp.master.catalog(), new InvoiceRepository(erp.pool).list(erp.today()),
     new SalesRepository(erp.pool).list(), incoming.list(), new SubscriptionRepository(erp.pool).list(),
     // Like the time page: the last year.
-    new TimeRepository(erp.pool).list(addDays(erp.today(), -365)), erp.master.projects(), documentTexts(erp.pool),
+    new TimeRepository(erp.pool).list(addDays(erp.today(), -365)), erp.master.projects(), documentTexts(erp.pool), new SignatureRepository(erp.pool).list(),
   ])
   // Only the records the user's roles open (the pages they lead to would refuse anyway).
-  const entries = searchEntries({ customers, suppliers, articles, invoices, sales, incoming: incomingInvoices, subscriptions, time, projects, ...texts })
+  const entries = searchEntries({ customers, suppliers, articles, invoices, sales, signatures, incoming: incomingInvoices, subscriptions, time, projects, ...texts })
     .filter(e => canAccess(roles, SEARCH_KIND_AREA[e.kind] ?? 'super'))
   // Master data (customers, suppliers …) before documents, each group best first.
   return limitByGroup(search(entries, q, Number.MAX_SAFE_INTEGER))
