@@ -2,6 +2,7 @@ import type { Line } from '../lib/erp'
 import type { Language } from '../lib/language'
 import type { Salutation } from '../lib/personName'
 import type { Channel, Delivery, SignatureFacts, SignatureKind } from '../lib/signatures'
+import type { AppointmentState } from './calendar'
 
 // What the ERP's API answers (server/api/erp) and the pages show. Amounts in cents,
 // quantities in thousandths, dates 'YYYY-MM-DD', timestamps UTC 'YYYY-MM-DD HH:MM:SS'.
@@ -510,6 +511,8 @@ export interface SignatureSummary {
   /** The appointment the order is for, if sent from "Mein Kalender": its start (UTC) as the customer read it. */
   appointmentStart: string | null
   appointmentAllDay: boolean
+  /** How many appointments belong to the order. */
+  appointmentCount: number
 }
 
 /** A withdrawal sent with the online function (page /widerruf). */
@@ -547,6 +550,8 @@ export interface ConfirmationView {
   appointment: string | null
   /** The appointment may lie within the withdrawal period, so the work needs the early start. */
   appointmentEarly: boolean
+  /** Whether the appointment still stands; otherwise the order cannot be confirmed. */
+  appointmentState: AppointmentState
 }
 
 export interface SignatureDetail extends SignatureSummary {

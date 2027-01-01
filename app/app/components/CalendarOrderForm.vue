@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RATE_SUBJECT } from '#shared/lib/signatures'
+import { contractName, RATE_SUBJECT } from '#shared/lib/signatures'
 import type { CalendarEventOrder } from '#shared/types/calendar'
 
 // The order a private customer confirms before a paid appointment: what is done, the price and
@@ -13,9 +13,19 @@ const props = defineProps<{
   state: CalendarEventOrder
   /** Label of the button that sends nothing. */
   cancelLabel: string
+  /** Starts with the customer's newest order chosen instead of a new one. */
+  existing?: boolean
 }>()
 const emit = defineEmits<{ sent: [], cancel: [] }>()
 const { busy, run } = useAction()
+
+// A follow-up appointment for the same work belongs to the order the customer already has: then
+// nothing is sent and the fields below are not needed.
+const NEW_ORDER = 'new'
+const status = (o: CalendarEventOrder['orders'][number]) => (o.signedAt !== null ? 'bestätigt' : 'noch nicht bestätigt')
+const orderItems = computed(() => [{ value: NEW_ORDER, label: 'Neuer Auftrag' }, ...props.state.orders.map(o => ({ value: String(o.id), label: `Gehört zu ${contractName(o)}, ${status(o)}` }))])
+const orderId = ref(props.existing && props.state.orders[0] ? String(props.state.orders[0].id) : NEW_ORDER)
+const belongsTo = computed(() => props.state.orders.find(o => String(o.id) === orderId.value) ?? null)
 
 // The user picks the article; its price for this customer is written into the price field, where it
 // can still be changed. Proposed first: the agreed hourly rate, else the default article.
@@ -38,6 +48,10 @@ watch(chosen, (c) => {
   if (c !== null) form.price = c.price
 })
 async function send() {
+  if (belongsTo.value !== null) {
+    if (await run('assign', () => cockpitSend('PUT', `/api/calendar/event-order?id=${encodeURIComponent(props.eventId)}`, { orderId: belongsTo.value!.id })) !== null) emit('sent')
+    return
+  }
   if (await run('send', () => cockpitPost(`/api/calendar/event-order?id=${encodeURIComponent(props.eventId)}`, { ...form })) !== null) emit('sent')
 }
 /** Stores the order and opens the page on which the customer reads and signs it. */
@@ -51,6 +65,18 @@ async function signHere() {
 
 <template>
   <form class="space-y-3" @submit.prevent="send">
+    <UFormField v-if="state.orders.length > 0" label="Auftrag" :help="belongsTo ? 'Für weitere Termine zur selben Arbeit. Der Kunde bekommt keine neue Mail.' : undefined">
+      <USelect v-model="orderId" :items="orderItems" value-key="value" class="w-full" />
+    </UFormField>
+    <div v-if="belongsTo" class="rounded-md bg-elevated p-3 text-sm">
+      <p class="whitespace-pre-line break-words text-highlighted">
+        {{ belongsTo.subject }}
+      </p>
+      <p class="whitespace-pre-line break-words text-muted">
+        {{ belongsTo.price }}
+      </p>
+    </div>
+    <template v-else>
     <UFormField label="Leistung" required help="Das liest der Kunde. Den Termin trägt das Cockpit ein.">
       <UTextarea v-model="form.subject" :rows="2" :maxlength="2000" autoresize class="w-full" />
     </UFormField>
@@ -63,11 +89,15 @@ async function signHere() {
     <UFormField label="E-Mail" help="Für den Link. Beim Unterschreiben vor Ort nicht nötig.">
       <UInput v-model="form.to" type="email" required class="w-full" />
     </UFormField>
+    </template>
     <div class="flex flex-wrap gap-2">
-      <UButton type="submit" icon="i-lucide-send" :loading="busy === 'send'" :disabled="busy === 'onsite'">
+      <UButton v-if="belongsTo" type="submit" icon="i-lucide-link-2" :loading="busy === 'assign'">
+        Zuordnen
+      </UButton>
+      <UButton v-else type="submit" icon="i-lucide-send" :loading="busy === 'send'" :disabled="busy === 'onsite'">
         Link senden
       </UButton>
-      <UButton icon="i-lucide-signature" color="neutral" variant="outline" :loading="busy === 'onsite'" :disabled="busy === 'send'" @click="signHere">
+      <UButton v-if="!belongsTo" icon="i-lucide-signature" color="neutral" variant="outline" :loading="busy === 'onsite'" :disabled="busy === 'send'" @click="signHere">
         Vor Ort unterschreiben
       </UButton>
       <UButton color="neutral" variant="ghost" :disabled="busy !== null" @click="emit('cancel')">

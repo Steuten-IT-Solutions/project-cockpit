@@ -96,6 +96,15 @@ async function confirm() {
       </UCard>
     </div>
 
+    <UCard v-else-if="c.appointmentState !== 'ok'">
+      <h1 class="mb-2 text-lg font-semibold text-highlighted">
+        {{ c.appointmentState === 'gone' ? 'Termin entfallen' : 'Termin geändert' }}
+      </h1>
+      <p class="text-sm">
+        {{ c.name }}: Der Termin am {{ c.appointment }} {{ c.appointmentState === 'gone' ? 'findet nicht statt' : 'wurde verschoben' }}. Deshalb können Sie diesen Auftrag nicht mehr bestätigen, und es entstehen Ihnen keine Kosten. Wenn Sie Fragen haben, antworten Sie einfach auf unsere E-Mail.
+      </p>
+    </UCard>
+
     <form v-else class="space-y-4" @submit.prevent="confirm">
       <div>
         <h1 class="text-xl font-semibold text-highlighted">

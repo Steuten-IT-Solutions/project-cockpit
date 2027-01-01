@@ -6,5 +6,5 @@ import { SignatureRepository } from '../../lib/erp/signatures'
 export default defineEventHandler(async (event) => {
   const s = await signatureOfLink(event, getQuery(event).token)
   if (s === null) throw createError({ statusCode: 404, statusMessage: 'Dieser Link gilt nicht mehr. Bitte fordern Sie einen neuen an.' })
-  return { confirmation: await new SignatureRepository(useErp(event).pool).view(s, signatureServices(event)) }
+  return { confirmation: await new SignatureRepository(useErp(event).pool).view(s, signatureServices(event), await appointmentState(event, s)) }
 })

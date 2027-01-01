@@ -89,8 +89,25 @@ export interface CalendarEventOrder {
   /** The articles to choose from with their price for this customer, and the one proposed without an agreed rate. */
   articles: ArticleProposal[]
   defaultArticleId: number | null
-  /** The newest order sent for this appointment. */
+  /** The order this appointment belongs to. */
   order: SignatureSummary | null
+  /** The order names this appointment (and not another one it belongs to as well). */
+  named: boolean
+  /** The other appointments of the order. */
+  others: { start: string, allDay: boolean }[]
+  /** Orders of the customer this appointment can belong to instead of a new one. */
+  orders: SignatureSummary[]
+}
+
+/** The appointment an unconfirmed order names, compared with the calendar. */
+export type AppointmentState = 'ok' | 'moved' | 'gone'
+
+/** What happens to an order when an appointment is deleted (server/lib/erp/orderAppointments.ts). */
+export interface CalendarOrderEffect {
+  id: number
+  name: string
+  customerName: string
+  effect: 'none' | 'discard' | 'contract' | 'rename'
 }
 
 /** One day of the view (local date), with its appointments and their local times. */

@@ -23,12 +23,18 @@ const past = computed(() => props.event.end <= now())
 const order = computed(() => data.value?.order ?? null)
 const canSend = computed(() => !past.value && (order.value === null || order.value.withdrawnAt !== null))
 const expired = computed(() => order.value?.linkExpiresAt != null && order.value.linkExpiresAt <= now())
-/** The customer read another time than the calendar has now. */
-const moved = computed(() => order.value !== null && order.value.withdrawnAt === null && (order.value.appointmentStart !== props.event.start || order.value.appointmentAllDay !== props.event.allDay))
+/** The order names this appointment, but with another time than the calendar has now. */
+const moved = computed(() => order.value !== null && data.value?.named === true && order.value.withdrawnAt === null && (order.value.appointmentStart !== props.event.start || order.value.appointmentAllDay !== props.event.allDay))
 /** Confirmed, but without asking for an early start, and the withdrawal period may still run then. */
 const tooEarly = computed(() => order.value?.signedAt != null && !order.value.earlyStart && order.value.withdrawnAt === null && maybeBeforePeriodEnds(props.event.start, order.value.signedAt))
 
 const formOpen = ref(false)
+/** The form starts with "Gehört zu Auftrag …". */
+const existing = ref(false)
+function openForm(belongs: boolean) {
+  existing.value = belongs
+  formOpen.value = true
+}
 async function sent() {
   formOpen.value = false
   await refresh()
@@ -36,6 +42,14 @@ async function sent() {
 async function newLink() {
   const s = order.value!
   if (await run('link', () => cockpitPost(`/api/erp/signatures/${s.id}/link`, { to: s.linkSentTo ?? data.value?.email ?? '' })) !== null) await refresh()
+}
+/** The unconfirmed order takes over the appointment's new time. */
+async function takeTime() {
+  if (await run('time', () => cockpitSend('PUT', url.value, { orderId: order.value!.id })) !== null) await refresh()
+}
+/** The appointment no longer belongs to the order; the order stays with its other appointments. */
+async function unassign() {
+  if (await run('unassign', () => cockpitSend('DELETE', url.value)) !== null) await refresh()
 }
 async function discard() {
   if (await run('discard', () => cockpitSend('DELETE', `/api/erp/signatures/${order.value!.id}`)) !== null) await refresh()
@@ -77,14 +91,20 @@ async function discard() {
       <UAlert v-if="tooEarly" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Zum Termin kann die Widerrufsfrist noch laufen" description="Der Kunde hat keinen früheren Beginn verlangt. Arbeitest du trotzdem und er widerruft, bekommst du dafür kein Geld. Verschiebe den Termin oder kläre es vorher mit ihm." />
       <p v-if="moved && order.appointmentStart" class="text-xs text-warning">
         Im Auftrag steht noch der Termin am {{ appointmentLabel(order.appointmentStart, order.appointmentAllDay, timezone) }}.<template v-if="!order.signedAt">
-          Verwirf ihn und sende einen neuen, damit der Kunde den richtigen Termin liest.
+          So kann der Kunde ihn nicht mehr bestätigen. Übernimm den neuen Termin und sende ihm einen neuen Link.
         </template>
+      </p>
+      <p v-if="data.others.length > 0" class="text-xs text-muted">
+        Zu diesem Auftrag {{ data.others.length === 1 ? 'gehört auch der Termin am' : 'gehören auch die Termine am' }} {{ data.others.map(o => appointmentLabel(o.start, o.allDay, timezone)).join(', ') }}.
       </p>
       <div class="flex flex-wrap gap-2">
         <UButton v-if="order.signedAt" size="sm" color="neutral" variant="outline" icon="i-lucide-file-check" :loading="fileBusy" @click="openFile(`/api/erp/signatures/${order.id}/file?part=signed`)">
           PDF
         </UButton>
         <template v-else>
+          <UButton v-if="moved" size="sm" icon="i-lucide-calendar-check" :loading="busy === 'time'" @click="takeTime">
+            Neuen Termin übernehmen
+          </UButton>
           <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-link" :loading="busy === 'link'" @click="newLink">
             {{ order.linkSentAt === null ? 'Link senden' : 'Neuen Link senden' }}
           </UButton>
@@ -95,19 +115,27 @@ async function discard() {
             Verwerfen
           </UButton>
         </template>
+        <UButton v-if="data.others.length > 0 && !order.withdrawnAt" size="sm" color="neutral" variant="ghost" icon="i-lucide-unlink" :loading="busy === 'unassign'" @click="unassign">
+          Zuordnung lösen
+        </UButton>
       </div>
     </template>
 
     <template v-if="canSend">
       <template v-if="!formOpen">
-        <UButton icon="i-lucide-file-pen-line" variant="soft" @click="formOpen = true">
-          Auftrag bestätigen lassen
-        </UButton>
+        <div class="flex flex-wrap gap-2">
+          <UButton icon="i-lucide-file-pen-line" variant="soft" @click="openForm(false)">
+            Auftrag bestätigen lassen
+          </UButton>
+          <UButton v-if="data.orders.length > 0" icon="i-lucide-link-2" color="neutral" variant="outline" @click="openForm(true)">
+            Gehört zu einem Auftrag
+          </UButton>
+        </div>
         <p class="text-xs text-muted">
-          Für bezahlte Termine: Der Kunde liest Auftrag, AGB und Widerrufsbelehrung und bestätigt über einen Link oder unterschreibt auf deinem Gerät. Nicht nötig bei kostenlosen Gesprächen und weiteren Terminen zum selben Auftrag.
+          Für bezahlte Termine: Der Kunde liest Auftrag, AGB und Widerrufsbelehrung und bestätigt über einen Link oder unterschreibt auf deinem Gerät. Nicht nötig bei kostenlosen Gesprächen. Weitere Termine zur selben Arbeit ordnest du dem bestehenden Auftrag zu.
         </p>
       </template>
-      <CalendarOrderForm v-else :event-id="event.id" :title="event.title" :state="data" cancel-label="Abbrechen" @sent="sent" @cancel="formOpen = false" />
+      <CalendarOrderForm v-else :event-id="event.id" :title="event.title" :state="data" cancel-label="Abbrechen" :existing="existing" @sent="sent" @cancel="formOpen = false" />
     </template>
   </section>
 </template>

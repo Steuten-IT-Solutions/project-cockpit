@@ -10,6 +10,7 @@ import type { InvoiceEngine, SignatureDocument } from './engine'
 import { InvoiceError } from './invoices'
 import type { Attachment, HtmlBody, MailSender } from './mail'
 import { MasterData } from './masterData'
+import { type Appointment, eventKey, linkAppointment } from './orderAppointments'
 import { currentTerms, SalesRepository, termsFileName, WITHDRAWAL_FILE_NAME, withdrawalNotice } from './sales'
 import { sendDocument } from './sending'
 import { exec, one, rows, type Sql, transaction } from './sql'
@@ -23,10 +24,10 @@ import { exec, one, rows, type Sql, transaction } from './sql'
 // link, confirm() stores the same PDF with the confirmation in place of the drawing.
 // The sentences are in shared/lib/signatures.ts.
 
-export interface SignatureInput { customerId: number, kind: SignatureKind, documentId: number | null, subject: string | null, price: string | null, appointment?: Appointment | null }
+export interface SignatureInput { customerId: number, kind: SignatureKind, documentId: number | null, subject: string | null, price: string | null, /** Only the calendar sets it (server/api/calendar/event-order.post.ts). */ appointment?: Appointment | null }
 
-/** The appointment an order is for; only the calendar sets it (server/api/calendar/event-order.post.ts). */
-export interface Appointment { eventId: string, start: string, allDay: boolean }
+/** The appointment an order names, as the customer reads it. */
+export interface NamedAppointment { key: string, start: string, allDay: boolean }
 
 export interface SignInput extends SignatureChoices { signerName: string, place: string | null, strokes: Stroke[], receiptStrokes: Stroke[] | null }
 
@@ -92,8 +93,6 @@ export function confirmFromBody(body: Record<string, unknown>, facts: SignatureF
 export const LINK_DAYS = 14
 const SHOWN_DAYS = 30
 const addDaysUtc = (at: string, days: number): string => new Date(Date.parse(`${at.replace(' ', 'T')}Z`) + days * 86_400_000).toISOString().slice(0, 19).replace('T', ' ')
-/** Like the links between appointments and customers (server/lib/calendar/customers.ts). */
-const eventKey = (eventId: string): string => createHash('sha256').update(eventId).digest('hex')
 const tokenHash = (token: string): string => createHash('sha256').update(token).digest('hex')
 const INVALID_LINK = 'Dieser Link gilt nicht mehr. Bitte fordern Sie einen neuen an.'
 
@@ -105,7 +104,8 @@ const COLUMNS = `s.id, s.number, s.customer_id AS customerId, c.name AS customer
   (SELECT MAX(m.sent_at) FROM signature_mails m WHERE m.signature_id = s.id AND m.purpose = 'copy') AS copySentAt,
   s.consumer, s.channel, s.link_sent_at AS linkSentAt, s.link_sent_to AS linkSentTo, s.link_expires_at AS linkExpiresAt,
   (SELECT MIN(w.received_at) FROM contract_withdrawals w WHERE w.signature_id = s.id) AS withdrawnAt,
-  s.appointment_start AS appointmentStart, s.appointment_all_day AS appointmentAllDay`
+  s.appointment_start AS appointmentStart, s.appointment_all_day AS appointmentAllDay,
+  (SELECT COUNT(*) FROM signature_appointments a WHERE a.signature_id = s.id) AS appointmentCount`
 const FROM = 'FROM signatures s JOIN customers c ON c.id = s.customer_id LEFT JOIN sales_documents d ON d.id = s.document_id'
 
 type Row = SignatureSummary & { consumer: number }
@@ -132,10 +132,36 @@ export class SignatureRepository {
     return (await rows<Row>(this.pool, `SELECT ${COLUMNS} ${FROM} ${where.length === 0 ? '' : `WHERE ${where.join(' AND ')}`} ORDER BY s.signed_at IS NULL DESC, s.id DESC`, params)).map(clean)
   }
 
-  /** The newest order of a customer for an appointment of the calendar. */
+  /** The order of a customer an appointment of the calendar belongs to: the one linked last. */
   async forAppointment(eventId: string, customerId: number): Promise<SignatureSummary | null> {
-    const row = await one<Row>(this.pool, `SELECT ${COLUMNS} ${FROM} WHERE s.appointment_key = ? AND s.customer_id = ? ORDER BY s.id DESC LIMIT 1`, [eventKey(eventId), customerId])
+    const row = await one<Row>(this.pool, `SELECT ${COLUMNS} ${FROM} JOIN signature_appointments l ON l.signature_id = s.id WHERE l.event_key = ? AND s.customer_id = ? ORDER BY l.id DESC LIMIT 1`, [eventKey(eventId), customerId])
     return row === null ? null : clean(row)
+  }
+
+  /** Orders without a quote that a further appointment of the customer can belong to, newest first. */
+  async openOrders(customerId: number, limit = 10): Promise<SignatureSummary[]> {
+    return (await this.list({ customerId })).filter(s => s.kind === 'job' && s.withdrawnAt === null).sort((a, b) => b.id - a.id).slice(0, limit)
+  }
+
+  /** The key of the appointment an order names (see eventKey). */
+  async namedKey(id: number): Promise<string | null> {
+    return (await one<{ value: string | null }>(this.pool, 'SELECT appointment_key AS value FROM signatures WHERE id = ?', [id]))?.value ?? null
+  }
+
+  /**
+   * Lets an order nobody confirmed name another appointment or time. What the customer got so far
+   * names the old one, so link and papers no longer count; false if it was confirmed meanwhile.
+   */
+  async nameAppointment(id: number, a: NamedAppointment): Promise<boolean> {
+    return transaction(this.pool, async (db) => {
+      const row = await one<{ signedAt: string | null }>(db, 'SELECT signed_at AS signedAt FROM signatures WHERE id = ? FOR UPDATE', [id])
+      if (row === null || row.signedAt !== null) return false
+      await exec(db, 'DELETE FROM signature_mails WHERE signature_id = ?', [id])
+      await exec(db, `UPDATE signatures SET appointment_key = ?, appointment_start = ?, appointment_all_day = ?, link_token_hash = NULL, link_sent_to = NULL, link_sent_at = NULL, link_expires_at = NULL WHERE id = ?`,
+        [a.key, a.start, a.allDay ? 1 : 0, id])
+      await exec(db, 'UPDATE signature_appointments SET start_at = ?, all_day = ? WHERE signature_id = ? AND event_key = ?', [a.start, a.allDay ? 1 : 0, id, a.key])
+      return true
+    })
   }
 
   /** The hourly rate agreed with a customer: the newest agreement. */
@@ -192,7 +218,9 @@ export class SignatureRepository {
     return transaction(this.pool, async (db) => {
       const sequence = await one<{ next: number }>(db, `SELECT next_value AS next FROM number_sequences WHERE kind = 'job' AND year = ? FOR UPDATE`, [year])
       await exec(db, `UPDATE number_sequences SET next_value = next_value + 1 WHERE kind = 'job' AND year = ?`, [year])
-      return insert(db, documentNumber('job', year, sequence!.next))
+      const id = await insert(db, documentNumber('job', year, sequence!.next))
+      if (input.appointment) await linkAppointment(db, id, input.appointment, now)
+      return id
     })
   }
 
@@ -341,12 +369,12 @@ export class SignatureRepository {
   }
 
   /** What the customer sees behind the link. */
-  async view(s: SignatureDetail, services: SignatureServices): Promise<ConfirmationView> {
+  async view(s: SignatureDetail, services: SignatureServices, appointmentState: ConfirmationView['appointmentState'] = 'ok'): Promise<ConfirmationView> {
     const settings = await services.master.settings()
     return {
       kind: s.kind, name: contractName(s), customerName: s.customerName, subject: s.subject, price: s.price, smallBusiness: settings?.smallBusiness ?? false,
       paymentDays: s.paymentDays, facts: s.facts, termsAgreed: s.termsAgreedAt !== null, expiresAt: s.linkExpiresAt!, signedAt: s.signedAt, signerName: s.signerName,
-      earlyStart: s.earlyStart, sentTo: s.linkSentTo!, withdrawnAt: s.withdrawnAt,
+      earlyStart: s.earlyStart, sentTo: s.linkSentTo!, withdrawnAt: s.withdrawnAt, appointmentState,
       ...appointmentFacts(s, s.signedAt ?? services.now(), services.timezone),
     }
   }
