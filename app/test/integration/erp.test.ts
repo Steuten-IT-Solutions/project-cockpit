@@ -319,6 +319,46 @@ describe('ERP', () => {
     expect((await client.json<{ document: { status: string } }>(`/api/erp/sales/${orderId}`)).document.status).toBe('sent')
   })
 
+  it('sends the terms (AGB) as a file of their own with quotes and orders', async () => {
+    const pdfText = async (path: string) => execFileSync('pdftotext', ['-layout', '-', '-'], { input: Buffer.from(await (await client.request(path)).arrayBuffer()) }).toString().replace(/\s+/g, ' ')
+    const created = async () => (await send('POST', '/api/erp/sales', { kind: 'quote', customerId, lines: [LINE] })).json.id as number
+    const terms = async (id: number) => (await client.json<{ document: { termsDate: string | null } }>(`/api/erp/sales/${id}`)).document.termsDate
+    // Without a text nothing is attached and the document does not mention terms.
+    const before = await created()
+    await send('POST', `/api/erp/sales/${before}/issue`)
+    expect(await terms(before)).toBeNull()
+    expect((await client.request(`/api/erp/sales/${before}/terms`)).status).toBe(404)
+    expect(await pdfText(`/api/erp/sales/${before}/pdf`)).not.toContain('Geschäftsbedingungen')
+
+    expect((await send('PUT', '/api/erp/settings', { ...SETTINGS, termsText: '# 1. Haftung\nErste Fassung.' })).status).toBe(200)
+    await sql(`UPDATE company_settings SET terms_date = '2026-05-04'`)
+    // Saving something else keeps the date of the text.
+    await send('PUT', '/api/erp/settings', { ...SETTINGS, phone: '0123', termsText: '# 1. Haftung\nErste Fassung.' })
+    const quote = await created()
+    expect(await pdfText(`/api/erp/sales/${quote}/preview`)).toContain('Mit der Annahme dieses Angebots')
+    await send('POST', `/api/erp/sales/${quote}/issue`)
+    expect(await terms(quote)).toBe('2026-05-04')
+    expect(await pdfText(`/api/erp/sales/${quote}/pdf`)).toContain('Geschäftsbedingungen (Stand: 04.05.2026)')
+    expect((await send('POST', `/api/erp/sales/${quote}/send`, {})).json.message).toContain('(mit AGB)')
+    const mail = readFileSync(mails, 'utf8').split('----').at(-2)!
+    expect(mail.match(/filename="[^"]+"/g)).toEqual([expect.stringMatching(/A-\d{4}-\d{4}\.pdf/), 'filename="AGB_2026-05-04.pdf"'])
+
+    // A new text gets today's date; the issued quote and the order made from it keep the old one.
+    await send('PUT', '/api/erp/settings', { ...SETTINGS, termsText: 'Zweite Fassung.' })
+    expect((await send('GET', '/api/erp/settings')).json.settings).not.toMatchObject({ termsDate: '2026-05-04' })
+    expect(await pdfText('/api/erp/terms')).toContain('Zweite Fassung.')
+    const orderId = (await send('POST', `/api/erp/sales/${quote}/order`)).json.id as number
+    await send('POST', `/api/erp/sales/${orderId}/issue`)
+    expect(await pdfText(`/api/erp/sales/${orderId}/terms`)).toContain('Erste Fassung.')
+    expect(await terms(orderId)).toBe('2026-05-04')
+    // An order from a quote without terms does not get any afterwards.
+    const plain = (await send('POST', `/api/erp/sales/${before}/order`)).json.id as number
+    await send('POST', `/api/erp/sales/${plain}/issue`)
+    expect(await terms(plain)).toBeNull()
+    await expect(sql('DELETE FROM sales_terms')).rejects.toThrow()
+    expect((await send('PUT', '/api/erp/settings', SETTINGS)).status).toBe(200)
+  })
+
   it('bills time entries and recurring invoices as drafts', async () => {
     // One entry with typed hours (as before), one from start and end: 1:50 h are billed as 2 h.
     // The first one is recorded for an article: its name becomes the invoice position.

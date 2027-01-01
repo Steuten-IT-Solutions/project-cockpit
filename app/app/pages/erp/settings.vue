@@ -26,7 +26,7 @@ const form = reactive({
   taxNumber: '', vatId: '', iban: '', bic: '', bankName: '', smallBusiness: true, paymentDays: '14',
   exemptionReason: '', exemptionReasonEn: '', mailFrom: '', mailFromInvoice: '', mailFromCancellation: '', mailFromReminder: '', mailFromQuote: '',
   mailFromOrder: '', mailText: '', mailTextInvoice: '', mailTextCancellation: '', mailTextQuote: '', mailTextOrder: '',
-  mailTextEn: '', mailTextInvoiceEn: '', mailTextCancellationEn: '', mailTextQuoteEn: '', mailTextOrderEn: '',
+  mailTextEn: '', mailTextInvoiceEn: '', mailTextCancellationEn: '', mailTextQuoteEn: '', mailTextOrderEn: '', termsText: '',
 })
 // The e-mail texts exist once per language (the customer's language decides which one is
 // sent); this switch only chooses which set is shown for editing.
@@ -144,6 +144,14 @@ async function testGraph() {
 }
 async function createCertificate() {
   if (await run('graph-cert', () => cockpitSend('POST', '/api/erp/graph/certificate')) !== null) await refreshGraph()
+}
+
+// The terms (AGB) as customers get them; unsaved changes are saved first.
+const { open: openFile, openTab, busy: fileBusy } = useOpenFile()
+async function previewTerms() {
+  const tab = openTab()
+  if (await auto.flush()) await openFile('/api/erp/terms', tab)
+  else tab?.close()
 }
 
 async function removeLogo() {
@@ -345,6 +353,26 @@ async function removeLogo() {
               <UTextarea v-model="form[textLanguage === 'en' ? text.fieldEn : text.field]" :rows="3" :maxlength="2000" autoresize placeholder="Standardtext" class="w-full" />
             </UFormField>
           </fieldset>
+        </div>
+      </UCard>
+
+      <UCard id="belege-agb" class="lg:col-span-2">
+        <template #header>
+          <h2 class="font-semibold text-highlighted">
+            AGB
+          </h2>
+        </template>
+        <div class="space-y-3">
+          <p class="text-xs text-muted">
+            Gehen als eigene PDF mit jedem Angebot und jeder Auftragsbestätigung an den Kunden. Auf dem Dokument steht dann der Hinweis, dass sie gelten. Leer lassen, dann wird nichts angehängt.
+            Eine Zeile, die mit „# “ beginnt, wird zur Überschrift. Bereits ausgestellte Dokumente behalten ihre Fassung.
+          </p>
+          <UFormField label="Text" :help="data.settings?.termsDate ? `Stand: ${day(data.settings.termsDate)} (wird beim Ändern automatisch gesetzt)` : undefined">
+            <UTextarea v-model="form.termsText" :rows="12" :maxlength="15000" class="w-full" />
+          </UFormField>
+          <UButton v-if="data.settings?.termsText" color="neutral" variant="outline" icon="i-lucide-eye" :loading="fileBusy" @click="previewTerms">
+            Vorschau (PDF)
+          </UButton>
         </div>
       </UCard>
 

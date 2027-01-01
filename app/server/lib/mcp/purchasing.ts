@@ -439,7 +439,7 @@ export const getReport: ErpTool = {
 export const getCompany: ErpTool = {
   name: 'get_company_settings',
   title: 'Firmendaten',
-  description: 'Die Firmendaten aus den Einstellungen: Name, Anschrift, Kontakt, Steuernummer, USt-IdNr., Bankverbindung, Kleinunternehmerregelung, Zahlungsziel.',
+  description: 'Die Firmendaten aus den Einstellungen: Name, Anschrift, Kontakt, Steuernummer, USt-IdNr., Bankverbindung, Kleinunternehmerregelung, Zahlungsziel und die AGB (termsText, Stand termsDate), die mit Angeboten und Aufträgen verschickt werden.',
   area: 'super',
   inputSchema: objectSchema(),
   run: async (_args, { services }) => {
@@ -448,7 +448,7 @@ export const getCompany: ErpTool = {
     return {
       configured: true, name: s.name, ownerName: s.ownerName, contactName: s.contactName, street: s.street, postcode: s.postcode, city: s.city, country: s.country,
       email: s.email, phone: s.phone, website: s.website, taxNumber: s.taxNumber, vatId: s.vatId, iban: s.iban, bic: s.bic, bankName: s.bankName,
-      smallBusiness: s.smallBusiness, paymentDays: s.paymentDays, exemptionReason: s.exemptionReason,
+      smallBusiness: s.smallBusiness, paymentDays: s.paymentDays, exemptionReason: s.exemptionReason, termsText: s.termsText, termsDate: s.termsDate,
     }
   },
 }

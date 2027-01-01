@@ -52,6 +52,16 @@ export interface RenderDocument {
   /** Skonto in basis points for payment within skontoDays of the issue date (invoices only). */
   skontoBp?: number
   skontoDays?: number
+  /** Quotes and orders: date of the terms (AGB) attached; prints the notice that they apply. */
+  termsDate?: string | null
+}
+
+/** The terms (AGB) as a PDF of their own, see src/Invoicing/TermsPdf.php. */
+export interface TermsDocument {
+  text: string
+  date: string
+  seller: PartyDocument
+  logo?: { data: string, type: string } | null
 }
 
 /** The fields of an incoming e-invoice, see src/Invoicing/IncomingReader.php. */
@@ -90,12 +100,17 @@ export class InvoiceEngine {
     return { pdf: Buffer.from(out.pdf, 'base64'), xml: out.xml }
   }
 
+  async terms(terms: TermsDocument): Promise<Buffer> {
+    const out = await this.run('terms', Buffer.from(JSON.stringify(terms), 'utf8')) as { pdf: string }
+    return Buffer.from(out.pdf, 'base64')
+  }
+
   /** The structured data of an incoming ZUGFeRD PDF, CII or UBL XML; EngineInputError if there is none. */
   async read(bytes: Buffer): Promise<IncomingFields> {
     return await this.run('read', bytes) as IncomingFields
   }
 
-  private run(command: 'render' | 'read', input: Buffer): Promise<unknown> {
+  private run(command: 'render' | 'terms' | 'read', input: Buffer): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const child = spawn(this.phpBinary, [join(this.phpDir, 'bin/invoice.php'), command], { stdio: ['pipe', 'pipe', 'pipe'] })
       const out: Buffer[] = []

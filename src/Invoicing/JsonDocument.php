@@ -72,13 +72,9 @@ final class JsonDocument
     {
         $options = [];
         $words = $invoice->texts();
-        $logo = $data['logo'] ?? null;
-        if (is_array($logo)) {
-            $bytes = base64_decode(self::string($logo, 'data'), true);
-            if ($bytes === false) {
-                throw new InvalidArgumentException('The logo is not valid base64.');
-            }
-            $options['logo'] = ['data' => $bytes, 'type' => self::string($logo, 'type')];
+        $logo = self::logo($data);
+        if ($logo !== null) {
+            $options['logo'] = $logo;
         }
         $mode = self::mode($data);
         if ($mode === 'draft' || ($data['draft'] ?? null) === true) {
@@ -117,7 +113,32 @@ final class JsonDocument
             $options['closing'] = $words->get('orderClosing');
         }
 
+        // The notice that the attached terms (AGB) apply, in a paragraph of its own so it is seen.
+        if (isset($options['closing']) && ($mode === 'quote' || $mode === 'order') && self::optional($data, 'termsDate') !== null) {
+            $options['closing'] .= "\n\n" . $words->get($mode === 'quote' ? 'quoteTerms' : 'orderTerms', $words->date(self::date($data, 'termsDate')));
+        }
+
         return $options;
+    }
+
+    /**
+     * The PDF of the terms (AGB): text, date, seller and optionally the logo.
+     *
+     * @param array<mixed> $data
+     */
+    public static function terms(array $data): string
+    {
+        $seller = self::party(self::map($data, 'seller'), true);
+
+        return TermsPdf::render(
+            self::string($data, 'text'),
+            self::date($data, 'date'),
+            $seller->name,
+            $seller->separateOwner(),
+            "{$seller->street}, {$seller->postcode} {$seller->city}",
+            HybridInvoice::fontDir(),
+            self::logo($data),
+        );
     }
 
     /** @param array<mixed> $data */
@@ -129,6 +150,24 @@ final class JsonDocument
         }
 
         return $mode;
+    }
+
+    /**
+     * @param array<mixed> $data
+     * @return array{data: string, type: string}|null
+     */
+    private static function logo(array $data): ?array
+    {
+        $logo = $data['logo'] ?? null;
+        if (!is_array($logo)) {
+            return null;
+        }
+        $bytes = base64_decode(self::string($logo, 'data'), true);
+        if ($bytes === false) {
+            throw new InvalidArgumentException('The logo is not valid base64.');
+        }
+
+        return ['data' => $bytes, 'type' => self::string($logo, 'type')];
     }
 
     /**

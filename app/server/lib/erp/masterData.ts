@@ -16,7 +16,7 @@ const SETTINGS_COLUMNS = `name, owner_name AS ownerName, contact_name AS contact
   mail_text_invoice AS mailTextInvoice, mail_text_cancellation AS mailTextCancellation, mail_text_quote AS mailTextQuote, mail_text_order AS mailTextOrder,
   mail_text_en AS mailTextEn, mail_text_invoice_en AS mailTextInvoiceEn, mail_text_cancellation_en AS mailTextCancellationEn,
   mail_text_quote_en AS mailTextQuoteEn, mail_text_order_en AS mailTextOrderEn, exemption_reason_en AS exemptionReasonEn,
-  logo IS NOT NULL AS hasLogo`
+  terms_text AS termsText, terms_date AS termsDate, logo IS NOT NULL AS hasLogo`
 
 const CUSTOMER_COLUMNS = `id, kind, name, salutation, first_name AS firstName, last_name AS lastName, contact_name AS contactName,
   contact_salutation AS contactSalutation, contact_first_name AS contactFirstName, contact_last_name AS contactLastName, street, postcode, city, country, language, email,
@@ -40,17 +40,21 @@ export class MasterData {
     return row === null ? null : bool(row, 'smallBusiness', 'hasLogo')
   }
 
-  async saveSettings(s: SettingsInput, now: string): Promise<void> {
+  async saveSettings(s: SettingsInput, now: string, today: string): Promise<void> {
     const values = [s.name, s.ownerName, s.contactName, s.street, s.postcode, s.city, s.country, s.email, s.phone, s.website, s.taxNumber, s.vatId,
       s.iban, s.bic, s.bankName, s.smallBusiness ? 1 : 0, s.paymentDays, s.exemptionReason, s.mailFrom,
       s.mailFromInvoice, s.mailFromCancellation, s.mailFromReminder, s.mailFromQuote, s.mailFromOrder, s.mailText,
       s.mailTextInvoice, s.mailTextCancellation, s.mailTextQuote, s.mailTextOrder,
-      s.mailTextEn, s.mailTextInvoiceEn, s.mailTextCancellationEn, s.mailTextQuoteEn, s.mailTextOrderEn, s.exemptionReasonEn, now]
+      s.mailTextEn, s.mailTextInvoiceEn, s.mailTextCancellationEn, s.mailTextQuoteEn, s.mailTextOrderEn, s.exemptionReasonEn,
+      s.termsText === null ? null : today, s.termsText, now]
+    // terms_date comes before terms_text: MariaDB assigns from left to right, and the date only
+    // changes if the text differs from the one stored so far.
     await exec(this.db, `INSERT INTO company_settings (id, name, owner_name, contact_name, street, postcode, city, country, email, phone, website,
       tax_number, vat_id, iban, bic, bank_name, small_business, payment_days, exemption_reason, mail_from,
       mail_from_invoice, mail_from_cancellation, mail_from_reminder, mail_from_quote, mail_from_order, mail_text,
       mail_text_invoice, mail_text_cancellation, mail_text_quote, mail_text_order,
-      mail_text_en, mail_text_invoice_en, mail_text_cancellation_en, mail_text_quote_en, mail_text_order_en, exemption_reason_en, updated_at)
+      mail_text_en, mail_text_invoice_en, mail_text_cancellation_en, mail_text_quote_en, mail_text_order_en, exemption_reason_en,
+      terms_date, terms_text, updated_at)
       VALUES (1, ${values.map(() => '?').join(', ')})
       ON DUPLICATE KEY UPDATE name = VALUES(name), owner_name = VALUES(owner_name), contact_name = VALUES(contact_name), street = VALUES(street),
       postcode = VALUES(postcode), city = VALUES(city), country = VALUES(country), email = VALUES(email), phone = VALUES(phone),
@@ -63,7 +67,8 @@ export class MasterData {
       mail_text_quote = VALUES(mail_text_quote), mail_text_order = VALUES(mail_text_order),
       mail_text_en = VALUES(mail_text_en), mail_text_invoice_en = VALUES(mail_text_invoice_en),
       mail_text_cancellation_en = VALUES(mail_text_cancellation_en), mail_text_quote_en = VALUES(mail_text_quote_en),
-      mail_text_order_en = VALUES(mail_text_order_en), exemption_reason_en = VALUES(exemption_reason_en), updated_at = VALUES(updated_at)`, values)
+      mail_text_order_en = VALUES(mail_text_order_en), exemption_reason_en = VALUES(exemption_reason_en),
+      terms_date = IF(terms_text <=> VALUES(terms_text), terms_date, VALUES(terms_date)), terms_text = VALUES(terms_text), updated_at = VALUES(updated_at)`, values)
   }
 
   async logo(): Promise<{ data: Buffer, type: string } | null> {

@@ -65,7 +65,7 @@ final class InvoicePdf
             $pdf->SetFont('DejaVu', 'B', 60);
             $pdf->SetTextColor(225, 225, 225);
             $pdf->SetXY(self::LEFT, 140);
-            $pdf->Cell(self::WIDTH, 30, self::t($options['watermark']), 0, 0, 'C');
+            $pdf->Cell(self::WIDTH, 30, self::encode($options['watermark']), 0, 0, 'C');
             $pdf->SetTextColor(0, 0, 0);
         }
         if (isset($options['logo'])) {
@@ -75,7 +75,7 @@ final class InvoicePdf
         // Sender line and address block (DIN 5008 window position).
         $pdf->SetFont('DejaVu', '', 7.5);
         $pdf->SetXY(self::LEFT, 47);
-        $pdf->Cell(85, 4, self::t("{$seller->name} · {$seller->street} · {$seller->postcode} {$seller->city}"));
+        $pdf->Cell(85, 4, self::encode("{$seller->name} · {$seller->street} · {$seller->postcode} {$seller->city}"));
         $pdf->SetFont('DejaVu', '', 10);
         $pdf->SetXY(self::LEFT, 53);
         // The customer's contact person goes below the name (DIN 5008, without "z. Hd.").
@@ -89,18 +89,18 @@ final class InvoicePdf
             $address[] = $buyer->countryLine;
         }
         // Left-aligned: MultiCell justifies by default, which spreads a long name over the line.
-        $pdf->MultiCell(85, 5, self::t(implode("\n", $address)), 0, 'L');
+        $pdf->MultiCell(85, 5, self::encode(implode("\n", $address)), 0, 'L');
 
         // Seller block on the right.
         $pdf->SetXY(125, 20);
         $pdf->SetFont('DejaVu', 'B', 11);
-        $pdf->Cell(65, 6, self::t($seller->name), 0, 2);
+        $pdf->Cell(65, 6, self::encode($seller->name), 0, 2);
         $pdf->SetFont('DejaVu', '', 9);
         // A sole proprietorship trades under a business name that is not a legal name, so the
         // owner's full name goes right below it (§ 14 Abs. 4 Nr. 1 UStG: the supplier's full name).
         $owner = $seller->separateOwner();
         $contact = array_filter([$owner !== null ? $words->get('owner', $owner) : null, $seller->street, "{$seller->postcode} {$seller->city}", $seller->email, $seller->phone]);
-        $pdf->MultiCell(65, 4.5, self::t(implode("\n", $contact)));
+        $pdf->MultiCell(65, 4.5, self::encode(implode("\n", $contact)));
 
         // Document information.
         $meta = [
@@ -121,17 +121,17 @@ final class InvoicePdf
         foreach ($meta as $label => $value) {
             $pdf->SetX(125);
             $pdf->SetFont('DejaVu', '', 9);
-            $pdf->Cell(30, 5, self::t($label));
+            $pdf->Cell(30, 5, self::encode($label));
             $pdf->SetFont('DejaVu', 'B', 9);
-            $pdf->Cell(35, 5, self::t($value), 0, 1, 'R');
+            $pdf->Cell(35, 5, self::encode($value), 0, 1, 'R');
         }
 
         $pdf->SetXY(self::LEFT, 95);
         $pdf->SetFont('DejaVu', 'B', 15);
-        $pdf->Cell(self::WIDTH, 8, self::t($title . ' ' . $invoice->number), 0, 1);
+        $pdf->Cell(self::WIDTH, 8, self::encode($title . ' ' . $invoice->number), 0, 1);
         if ($invoice->note !== null && trim($invoice->note) !== '') {
             $pdf->SetFont('DejaVu', '', 10);
-            $pdf->MultiCell(self::WIDTH, 5, self::t($invoice->note), 0, 'L');
+            $pdf->MultiCell(self::WIDTH, 5, self::encode($invoice->note), 0, 'L');
         }
         $pdf->Ln(3);
 
@@ -143,7 +143,7 @@ final class InvoicePdf
         }
         $pdf->SetFont('DejaVu', 'B', 9);
         foreach ($cols as [$label, $w, $align]) {
-            $pdf->Cell($w, 7, self::t($label), 'B', 0, $align);
+            $pdf->Cell($w, 7, self::encode($label), 'B', 0, $align);
         }
         $pdf->Ln();
         $pdf->SetFont('DejaVu', '', 9);
@@ -184,8 +184,8 @@ final class InvoicePdf
         }
         foreach ($totals as [$label, $value, $bold]) {
             $pdf->SetFont('DejaVu', $bold ? 'B' : '', $bold ? 10 : 9);
-            $pdf->Cell(self::WIDTH - 35, 6, self::t($label), 0, 0, 'R');
-            $pdf->Cell(35, 6, self::t($value), 0, 1, 'R');
+            $pdf->Cell(self::WIDTH - 35, 6, self::encode($label), 0, 0, 'R');
+            $pdf->Cell(35, 6, self::encode($value), 0, 1, 'R');
         }
         $pdf->Ln(4);
 
@@ -200,7 +200,7 @@ final class InvoicePdf
                 ? $words->get('payBySkonto', $words->date($invoice->skontoDate()), $words->percent((int)$invoice->skontoBp),
                     $words->money($invoice->grossTotal() - $invoice->skontoCents()), $words->date($invoice->dueDate))
                 : $words->get('payBy', $words->date($invoice->dueDate)))));
-        $pdf->MultiCell(self::WIDTH, 5, self::t(implode("\n", $notes)), 0, 'L');
+        $pdf->MultiCell(self::WIDTH, 5, self::encode(implode("\n", $notes)), 0, 'L');
 
         // Footer with the seller's mandatory details, on the last page.
         $pdf->SetAutoPageBreak(false);
@@ -212,7 +212,7 @@ final class InvoicePdf
         ]);
         $bank = 'IBAN ' . trim(chunk_split(strtoupper(str_replace(' ', '', $invoice->iban)), 4, ' '))
             . ($invoice->bic !== null ? ' · BIC ' . $invoice->bic : '');
-        $pdf->MultiCell(self::WIDTH, 3.8, self::t(implode("\n", [
+        $pdf->MultiCell(self::WIDTH, 3.8, self::encode(implode("\n", [
             implode(' · ', array_filter([$seller->name, $owner !== null ? $words->get('owner', $owner) : null, $seller->street, "{$seller->postcode} {$seller->city}"])),
             implode(' · ', $ids),
             $bank,
@@ -239,20 +239,20 @@ final class InvoicePdf
         // follows as the position's last sub-line with its deduction in the amount column.
         $cells[] = [$words->money($line->amountBeforeDiscountCents()), 28, 'R'];
         foreach ($cells as [$value, $w, $align]) {
-            $pdf->Cell($w, 6, self::t($value), 0, 0, $align);
+            $pdf->Cell($w, 6, self::encode($value), 0, 0, $align);
         }
         $pdf->Ln();
         $period = self::periodText($line, $words);
         if ($period !== null) {
             $pdf->SetX(self::LEFT + 12);
             $pdf->SetFont('DejaVu', '', 8);
-            $pdf->MultiCell($nameWidth, 4, self::t($period), 0, 'L');
+            $pdf->MultiCell($nameWidth, 4, self::encode($period), 0, 'L');
             $pdf->SetFont('DejaVu', '', 9);
         }
         if ($line->description !== null && trim($line->description) !== '') {
             $pdf->SetX(self::LEFT + 12);
             $pdf->SetFont('DejaVu', '', 8);
-            $pdf->MultiCell($nameWidth, 4, self::t($line->description), 0, 'L');
+            $pdf->MultiCell($nameWidth, 4, self::encode($line->description), 0, 'L');
             $pdf->SetFont('DejaVu', '', 9);
         }
         if ($line->discountBp > 0) {
@@ -265,13 +265,13 @@ final class InvoicePdf
                 ? $words->get('discount', $words->percent($line->discountBp))
                 : $words->get('discountWithReason', $words->percent($line->discountBp), $reason);
             $top = $pdf->GetY();
-            $pdf->MultiCell($nameWidth, 4, self::t($text), 0, 'L');
+            $pdf->MultiCell($nameWidth, 4, self::encode($text), 0, 'L');
             $bottom = $pdf->GetY();
             // The deduction stands in the amount column on the sub-line's first row. A page break
             // inside the text would leave $top on the previous page, so then it goes on the last row.
             $pdf->SetXY(self::LEFT + self::WIDTH - 28, $bottom > $top ? $top : $bottom - 4);
             $pdf->SetFont('DejaVu', '', 9);
-            $pdf->Cell(28, 4, self::t($words->money(-$line->discountCents())), 0, 0, 'R');
+            $pdf->Cell(28, 4, self::encode($words->money(-$line->discountCents())), 0, 0, 'R');
             $pdf->SetY($bottom);
         }
     }
@@ -299,7 +299,7 @@ final class InvoicePdf
      *
      * @param array{data: string, type: string} $logo
      */
-    private static function logo(FPDF $pdf, array $logo): void
+    public static function logo(FPDF $pdf, array $logo): void
     {
         $type = match ($logo['type']) {
             'image/png' => 'png',
@@ -330,7 +330,7 @@ final class InvoicePdf
     }
 
     /** FPDF's core encoding is Windows-1252; characters outside it become "?". */
-    private static function t(string $utf8): string
+    public static function encode(string $utf8): string
     {
         return (string)mb_convert_encoding($utf8, 'Windows-1252', 'UTF-8');
     }

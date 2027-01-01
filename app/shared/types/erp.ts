@@ -43,6 +43,9 @@ export interface CompanySettings {
   mailTextQuoteEn: string | null
   mailTextOrderEn: string | null
   exemptionReasonEn: string | null
+  /** Terms (AGB) attached to quotes and orders; null: none. termsDate is the day the text last changed. */
+  termsText: string | null
+  termsDate: string | null
   hasLogo: boolean
 }
 
@@ -354,6 +357,8 @@ export interface SalesDocument {
   grossCents: number
   /** The document's language: as issued, or for a draft the customer's current one. */
   language: Language
+  /** Date of the terms (AGB) stored and sent with the issued document; null: none. */
+  termsDate: string | null
   lines: Line[]
 }
 

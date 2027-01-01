@@ -5,6 +5,6 @@ export default defineEventHandler(async (event) => {
   const erp = useErp(event)
   const settings = settingsFromBody(await readObject(event))
   if (typeof settings === 'string') refuse(settings)
-  await erp.master.saveSettings(settings, erp.now())
+  await erp.master.saveSettings(settings, erp.now(), erp.today())
   return { message: 'Firmendaten gespeichert.' }
 })
