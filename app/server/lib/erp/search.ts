@@ -57,7 +57,7 @@ export function searchEntries(d: SearchData): SearchEntry[] {
     const state = INVOICE_STATES[i.state]?.label ?? ''
     const type = i.type === '381' ? (i.correction ? 'Rechnungskorrektur' : 'Stornorechnung') : 'Rechnung'
     entries.push({
-      kind: 'invoice', title: i.number ?? `${type}sentwurf`, to: `/erp/invoice?id=${i.id}`,
+      kind: 'invoice', title: i.number ?? (i.type === '381' ? `${type} (Entwurf)` : 'Rechnungsentwurf'), to: `/erp/invoice?id=${i.id}`,
       detail: join(i.customerName, i.issueDate !== null ? dateText(i.issueDate).split(' ')[1] : null, euro(i.grossCents), state),
       text: words(type, i.customerName, state, dateText(i.issueDate), dateText(i.dueDate), amountText(i.grossCents), amountText(i.netCents),
         i.precedingNumber, i.cancelledBy, projectName(i.projectId), d.invoiceText.get(i.id)),

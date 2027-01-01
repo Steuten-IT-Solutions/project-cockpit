@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Client, loggedIn } from './client'
 import { accessToken, callTool, toolNames } from './mcp-tools'
@@ -19,11 +20,11 @@ describe('MCP draft tools', () => {
 
   beforeAll(async () => {
     await resetDatabase()
-    await startServer()
+    await startServer({ NUXT_ERP_PHP_DIR: join(import.meta.dirname, '../../..') })
     client = await loggedIn()
     await send('PUT', '/api/erp/settings', {
       name: 'Steuten IT Solutions', street: 'Musterweg 1', postcode: '48143', city: 'Münster', country: 'DE', email: 'info@example.org',
-      iban: 'DE89 3704 0044 0532 0130 00', smallBusiness: true, paymentDays: 14,
+      vatId: 'DE463748776', iban: 'DE89 3704 0044 0532 0130 00', smallBusiness: true, paymentDays: 14,
     })
     customerId = (await send('POST', '/api/erp/customers', { kind: 'business', name: 'Kunde GmbH', street: 'Weg 2', postcode: '10115', city: 'Berlin' })).id as number
     const [user] = await sql("SELECT id FROM users WHERE username = 'christian'") as { id: number }[]
@@ -49,6 +50,19 @@ describe('MCP draft tools', () => {
     expect(taxed.isError).toBe(true)
     expect(taxed.content[0]!.text).toContain('Kleinunternehmer')
     expect((await callTool(writer, 'create_invoice_draft', { customerId: 999, deliveryDate: '2026-12-01', lines: [LINE] })).content[0]!.text).toBe('Bitte einen Kunden wählen.')
+  })
+
+  it('drafts corrections and cancellations of a finalized invoice', async () => {
+    const invoiceId = (await send('POST', '/api/erp/invoices', { customerId, deliveryDate: '2026-12-01', lines: [{ name: 'Support', quantity: '2', unit: 'HUR', price: '90', vatRate: 0 }] })).id as number
+    const draft = (args: Record<string, unknown>) => callTool(writer, 'create_credit_draft', { invoiceId, ...args })
+    expect((await draft({ kind: 'cancellation' })).content[0]!.text).toContain('Nur festgeschriebene')
+    await send('POST', `/api/erp/invoices/${invoiceId}/finalize`)
+    expect((await draft({ kind: 'correction' })).content[0]!.text).toContain('lines fehlt')
+    expect((await draft({ kind: 'correction', lines: [{ ...LINE, quantity: 3 }] })).content[0]!.text).toContain('höher als')
+    const correction = (await draft({ kind: 'correction', reason: 'zu viel', lines: [{ ...LINE, quantity: 0.5 }] })).structuredContent!
+    expect(correction).toMatchObject({ created: 'correction_draft', grossCents: 4500 })
+    expect((await callTool(writer, 'get_invoice', { id: correction.id })).structuredContent).toMatchObject({ state: 'draft', type: '381', correction: true, precedingNumber: expect.stringMatching(/^R-/), note: 'zu viel' })
+    expect((await draft({ kind: 'cancellation' })).structuredContent).toMatchObject({ created: 'cancellation_draft' })
   })
 
   it('creates quotes, orders, time entries and customers', async () => {

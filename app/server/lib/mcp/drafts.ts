@@ -1,10 +1,10 @@
-import { CUSTOMER_KINDS, type Line, priceText, SUBSCRIPTION_INTERVALS, totals, UNITS, VAT_RATES } from '#shared/lib/erp'
+import { cleanText, CUSTOMER_KINDS, type Line, linesFromForm, priceText, SUBSCRIPTION_INTERVALS, totals, UNITS, VAT_RATES } from '#shared/lib/erp'
 import { LANGUAGES } from '#shared/lib/language'
 import { SALUTATIONS } from '#shared/lib/personName'
 import { catalogFromBody, categoryFromBody, priceFromBody } from '../erp/forms'
 import { customerInput, draftInput, salesInput, timeInput } from '../erp/input'
 import type { InvoiceEngine } from '../erp/engine'
-import { InvoiceRepository } from '../erp/invoices'
+import { InvoiceError, InvoiceRepository } from '../erp/invoices'
 import type { ErpReader } from '../erp/overview'
 import { SalesRepository } from '../erp/sales'
 import { TimeRepository } from '../erp/timeEntries'
@@ -119,6 +119,38 @@ const createInvoiceDraft: DraftTool = {
     const draft = checked(await draftInput(services.master, { ...body, lines: linesToForm(body.lines) }))
     const id = await new InvoiceRepository(services.pool).createDraft(draft, services.now())
     return created('invoice_draft', id, '/erp/invoice', sums(draft.lines))
+  },
+}
+
+const createCreditDraft: DraftTool = {
+  name: 'create_credit_draft',
+  title: 'Korrektur oder Storno anlegen',
+  description: 'Legt zu einer festgeschriebenen Rechnung einen Entwurf an: kind correction = Rechnungskorrektur (schreibt einen Teil gut), cancellation = Stornorechnung (hebt die ganze Rechnung auf). '
+    + 'lines enthält nur, was gutgeschrieben wird, mit positiven Mengen und Preisen (das Minus setzt das Cockpit), nicht die berichtigten Werte. Festschreiben und versenden kann nur der Benutzer im Browser.',
+  area: 'sales',
+  writes: true,
+  inputSchema: objectSchema({
+    invoiceId: { ...ID, description: 'Rechnung (id aus list_invoices).' },
+    kind: { type: 'string', enum: ['correction', 'cancellation'], description: 'correction = Rechnungskorrektur, cancellation = Stornorechnung.' },
+    reason: { type: 'string', maxLength: 300, description: 'Optional: Grund, steht auf dem Dokument.' },
+    lines: { ...LINES, description: 'Nur bei correction und dort Pflicht: was gutgeschrieben wird. Preise netto in Euro.' },
+  }, ['invoiceId', 'kind']),
+  run: async (args, { services }) => {
+    const kind = args.oneOf('kind', ['correction', 'cancellation'] as const)
+    const invoiceId = args.id('invoiceId')
+    if (kind === null || invoiceId === null) throw new ToolInputError('invoiceId und kind (correction oder cancellation) sind Pflicht.')
+    const body = args.all()
+    if (kind === 'correction' && body.lines === undefined) throw new ToolInputError('lines fehlt: die Positionen, die gutgeschrieben werden.')
+    const lines = kind === 'correction' ? checked(linesFromForm(linesToForm(body.lines), false)) : null
+    const invoices = new InvoiceRepository(services.pool)
+    try {
+      const id = await invoices.draftCredit(invoiceId, kind === 'correction', lines, cleanText(body.reason, 300), services.now())
+      return created(`${kind}_draft`, id, '/erp/invoice', lines === null ? {} : sums(lines))
+    }
+    catch (e) {
+      if (e instanceof InvoiceError) throw new ToolInputError(e.message)
+      throw e
+    }
   },
 }
 
@@ -366,5 +398,5 @@ const createCustomerCategory: DraftTool = {
 }
 
 export const DRAFT_TOOLS: DraftTool[] = [
-  createInvoiceDraft, createSalesDraft, addTimeEntry, createCustomer, createArticle, updateArticle, addArticlePrice, updateArticlePrice, deleteArticlePrice, createCustomerCategory,
+  createInvoiceDraft, createCreditDraft, createSalesDraft, addTimeEntry, createCustomer, createArticle, updateArticle, addArticlePrice, updateArticlePrice, deleteArticlePrice, createCustomerCategory,
 ]
