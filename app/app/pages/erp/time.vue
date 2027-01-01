@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { day, euro, lineNet, parsePercent, percentText, priceText, quantity, today, UNITS } from '#shared/lib/erp'
 import { effectivePrice, PRICE_HINTS, priceFor } from '#shared/lib/prices'
-import type { CatalogItem, Choice, TimeEntry } from '#shared/types/erp'
+import type { CatalogItem, Choice, Customer, TimeEntry } from '#shared/types/erp'
 import { clockDuration, hoursFromClock, prefillFromQuery } from '#shared/lib/workTime'
 
 // Time and services to bill later. Tick the open entries of one customer and turn them
@@ -47,6 +47,11 @@ const clock = computed(() => {
 })
 
 const customerItems = computed(() => (data.value?.customers ?? []).map(c => ({ value: String(c.id), label: c.name })))
+/** A customer just created in the select: added to the choices (without reloading the form) and chosen. */
+function customerCreated(c: Customer) {
+  if (data.value) data.value = { ...data.value, customers: [c, ...data.value.customers] }
+  form.customerId = String(c.id)
+}
 const projectItems = computed(() => [{ value: NONE, label: '– kein Projekt –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
 const orderItems = computed(() => [{ value: NONE, label: '– kein Auftrag –' }, ...(data.value?.orders ?? []).filter(o => String(o.customerId) === form.customerId).map(o => ({ value: String(o.id), label: o.name }))])
 const unitItems = Object.entries(UNITS).map(([value, label]) => ({ value, label }))
@@ -202,7 +207,7 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
             <UInput v-model="form.workDate" type="date" class="w-full" />
           </UFormField>
           <UFormField label="Kunde" required>
-            <USelect v-model="form.customerId" :items="customerItems" placeholder="Kunde wählen" class="w-full" />
+            <CustomerPicker v-model="form.customerId" :items="customerItems" @created="customerCreated" />
           </UFormField>
           <UFormField label="Projekt">
             <USelect v-model="form.projectId" :items="projectItems" class="w-full" />

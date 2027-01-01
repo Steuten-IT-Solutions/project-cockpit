@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { CUSTOMER_KINDS, day, euro, INVOICE_STATES, ORDER_STATES, QUOTE_STATES, SUBSCRIPTION_INTERVALS } from '#shared/lib/erp'
-import { LANGUAGES } from '#shared/lib/language'
+import { customerForm, customerFormBody } from '#shared/lib/customerForm'
+import { day, euro, INVOICE_STATES, ORDER_STATES, QUOTE_STATES, SUBSCRIPTION_INTERVALS } from '#shared/lib/erp'
 import type { PartnerFigures } from '#shared/lib/masterData'
 import { conditionsText } from '#shared/lib/paymentTerms'
-import { SALUTATIONS } from '#shared/lib/personName'
 import type { Choice, Customer, CustomerCategory, InvoiceSummary, PaymentTerm, SalesDocument, Subscription, VatIdCheck } from '#shared/types/erp'
 
 // One customer: its master data (editable), key figures, and everything that refers to it.
@@ -36,13 +35,11 @@ useHead({ title: computed(() => `${customer.value?.name ?? 'Neuer Kunde'} · Coc
 const { busy, run } = useAction()
 
 const NONE = 'none'
-const form = reactive({ kind: 'business', name: '', salutation: NONE, firstName: '', lastName: '', contactSalutation: NONE, contactFirstName: '', contactLastName: '', street: '', postcode: '', city: '', country: 'DE', language: 'de', email: '', vatId: '', projectId: NONE, note: '', paymentTermId: NONE, categoryId: NONE })
+const form = reactive({ ...customerForm(), projectId: NONE, note: '', paymentTermId: NONE, categoryId: NONE })
 function fill() {
   const c = customer.value
   Object.assign(form, {
-    kind: c?.kind ?? 'business', name: c?.kind === 'private' ? '' : c?.name ?? '', salutation: c?.salutation ?? NONE, firstName: c?.firstName ?? '', lastName: c?.lastName ?? '',
-    contactSalutation: c?.contactSalutation ?? NONE, contactFirstName: c?.contactFirstName ?? '', contactLastName: c?.contactLastName ?? '', street: c?.street ?? '', postcode: c?.postcode ?? '', city: c?.city ?? '',
-    country: c?.country ?? 'DE', language: c?.language ?? 'de', email: c?.email ?? '', vatId: c?.vatId ?? '',
+    ...customerForm(c),
     projectId: c?.projectId != null ? String(c.projectId) : NONE, note: c?.note ?? '',
     paymentTermId: c?.paymentTermId != null ? String(c.paymentTermId) : NONE,
     categoryId: c?.categoryId != null ? String(c.categoryId) : NONE,
@@ -55,10 +52,6 @@ watch(() => customer.value?.id, () => {
   auto.reset()
 })
 
-// Anrede: NONE = none given (e-mails then greet with the name, or "Sehr geehrte Damen und Herren").
-const salutationItems = [{ value: NONE, label: '– keine –' }, ...Object.entries(SALUTATIONS).map(([value, label]) => ({ value, label }))]
-const kindItems = Object.entries(CUSTOMER_KINDS).map(([value, label]) => ({ value, label }))
-const languageItems = Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }))
 const projectItems = computed(() => [{ value: NONE, label: '– keins –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
 // Payment terms: NONE = the default term. Archived terms are offered only if the customer has one.
 const termItems = computed(() => {
@@ -77,9 +70,8 @@ const categoryItems = computed(() => [
 const formError = ref<string | null>(null)
 
 function body() {
-  return { ...form, salutation: form.salutation === NONE ? '' : form.salutation, contactSalutation: form.contactSalutation === NONE ? '' : form.contactSalutation,
-    projectId: form.projectId === NONE ? '' : form.projectId, paymentTermId: form.paymentTermId === NONE ? '' : form.paymentTermId,
-    categoryId: form.categoryId === NONE ? '' : form.categoryId }
+  return { ...customerFormBody(form), projectId: form.projectId === NONE ? '' : form.projectId,
+    paymentTermId: form.paymentTermId === NONE ? '' : form.paymentTermId, categoryId: form.categoryId === NONE ? '' : form.categoryId }
 }
 
 // An existing customer saves itself shortly after each change (no button); reloading the
@@ -187,65 +179,7 @@ const salesLabel = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QU
         </template>
         <UAlert v-if="formError" color="error" variant="subtle" :title="formError" class="mb-4" role="alert" />
         <form class="space-y-3" @submit.prevent="submit">
-          <UFormField label="Art">
-            <USelect v-model="form.kind" :items="kindItems" class="w-full" />
-          </UFormField>
-          <template v-if="form.kind === 'business'">
-            <UFormField label="Firma" required>
-              <UInput v-model="form.name" :maxlength="100" class="w-full" />
-            </UFormField>
-            <!-- The contact person: printed in the address block and greeted in e-mails ({anrede}). -->
-            <fieldset class="space-y-3">
-              <legend class="mb-1 text-sm font-medium text-default">
-                Ansprechpartner <span class="font-normal text-muted">(optional)</span>
-              </legend>
-              <div class="grid gap-3 sm:grid-cols-[8rem_1fr_1fr]">
-                <UFormField label="Anrede">
-                  <USelect v-model="form.contactSalutation" :items="salutationItems" class="w-full" />
-                </UFormField>
-                <UFormField label="Vorname">
-                  <UInput v-model="form.contactFirstName" :maxlength="100" autocomplete="off" class="w-full" />
-                </UFormField>
-                <UFormField label="Nachname">
-                  <UInput v-model="form.contactLastName" :maxlength="100" autocomplete="off" class="w-full" />
-                </UFormField>
-              </div>
-            </fieldset>
-          </template>
-          <div v-else class="grid gap-3 sm:grid-cols-[8rem_1fr_1fr]">
-            <UFormField label="Anrede">
-              <USelect v-model="form.salutation" :items="salutationItems" class="w-full" />
-            </UFormField>
-            <UFormField label="Vorname">
-              <UInput v-model="form.firstName" :maxlength="100" autocomplete="off" class="w-full" />
-            </UFormField>
-            <UFormField label="Nachname" required>
-              <UInput v-model="form.lastName" :maxlength="100" autocomplete="off" class="w-full" />
-            </UFormField>
-          </div>
-          <UFormField label="Straße und Hausnummer" required>
-            <UInput v-model="form.street" :maxlength="100" class="w-full" />
-          </UFormField>
-          <div class="grid grid-cols-3 gap-3">
-            <UFormField label="PLZ" required>
-              <UInput v-model="form.postcode" :maxlength="10" :inputmode="form.country === 'DE' ? 'numeric' : 'text'" class="w-full" />
-            </UFormField>
-            <UFormField label="Ort" required class="col-span-2">
-              <UInput v-model="form.city" :maxlength="100" class="w-full" />
-            </UFormField>
-          </div>
-          <UFormField label="Land">
-            <CountrySelect v-model="form.country" />
-          </UFormField>
-          <UFormField label="E-Mail für Rechnungen" hint="optional">
-            <UInput v-model="form.email" type="email" :maxlength="190" class="w-full" />
-          </UFormField>
-          <UFormField label="Sprache" help="Sprache der Belege (Rechnung, Angebot, Auftragsbestätigung, Storno, Mahnungen) und der E-Mails an diesen Kunden. Bereits ausgestellte Belege bleiben in ihrer Sprache.">
-            <USelect v-model="form.language" :items="languageItems" class="w-full" />
-          </UFormField>
-          <UFormField v-if="form.kind === 'business'" label="USt-IdNr." hint="optional">
-            <UInput v-model="form.vatId" :maxlength="20" placeholder="DE123456789" class="w-full" />
-          </UFormField>
+          <CustomerFields :model-value="form" />
           <UFormField label="Projekt" hint="optional, wird bei neuen Rechnungen vorgeschlagen">
             <USelect v-model="form.projectId" :items="projectItems" class="w-full" />
           </UFormField>

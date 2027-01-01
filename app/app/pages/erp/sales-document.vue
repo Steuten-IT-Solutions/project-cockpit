@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { addDays, day, euro, type LineForm, lineToForm, ORDER_STATES, percentText, QUOTE_STATES, QUOTE_VALID_DAYS, quantity, UNITS } from '#shared/lib/erp'
-import type { CatalogItem, Choice, SalesDocument, SignatureSummary } from '#shared/types/erp'
+import type { CatalogItem, Choice, Customer, SalesDocument, SignatureSummary } from '#shared/types/erp'
 
 // One quote or order confirmation: edit the draft, issue it (number and PDF), send it,
 // record the customer's answer and turn it into an order or an invoice.
@@ -45,6 +45,11 @@ watch(() => data.value?.document?.id, () => {
 // The customer's contact person, printed below its name in the address.
 const contactName = computed(() => data.value?.customers.find(c => String(c.id) === form.customerId)?.contactName ?? null)
 const customerItems = computed(() => (data.value?.customers ?? []).map(c => ({ value: String(c.id), label: c.name })))
+/** A customer just created in the select: added to the choices (without reloading the form) and chosen. */
+function customerCreated(c: Customer) {
+  if (data.value) data.value = { ...data.value, customers: [c, ...data.value.customers] }
+  form.customerId = String(c.id)
+}
 const projectItems = computed(() => [{ value: NONE, label: '– kein Projekt –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
 const formError = ref<string | null>(null)
 
@@ -154,7 +159,7 @@ const { open: openFile, openTab, busy: fileBusy } = useOpenFile()
       <form class="space-y-4" @submit.prevent="save()">
         <div class="grid gap-3 md:grid-cols-3">
           <UFormField label="Kunde" required :help="form.customerId === '' ? undefined : contactName ? `Ansprechpartner: ${contactName}` : 'Kein Ansprechpartner hinterlegt (beim Kunden eintragen).'">
-            <USelect v-model="form.customerId" :items="customerItems" placeholder="Kunde wählen" class="w-full" />
+            <CustomerPicker v-model="form.customerId" :items="customerItems" @created="customerCreated" />
           </UFormField>
           <UFormField label="Projekt" hint="optional">
             <USelect v-model="form.projectId" :items="projectItems" class="w-full" />

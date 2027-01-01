@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { addDays, APPOINTMENT_KINDS, KIND_ICONS, localParts, locationLabel, locationLink, periodLabel } from '#shared/lib/calendar'
+import { addressLine } from '#shared/lib/customerForm'
 import type { CalendarCustomer, CalendarEvent, CalendarEventDetail } from '#shared/types/calendar'
+import type { Customer } from '#shared/types/erp'
 
 // The card and the form of one appointment of the user's own Microsoft 365 calendar, used by
 // "Mein Kalender" (components/CalendarView.vue) and by the customer page (upcoming appointments
@@ -62,6 +64,11 @@ function customerItems(current: CalendarCustomer | null) {
   const list = customerChoices.value ?? []
   const all = current !== null && !list.some(c => c.id === current.id) ? [current, ...list] : list
   return all.map(c => ({ label: c.name, value: c.id }))
+}
+/** Adds a customer just created in the select to the choices; gives its id, to choose it. */
+function addChoice(c: Customer): number {
+  customerChoices.value = [{ id: c.id, name: c.name, address: addressLine(c) }, ...(customerChoices.value ?? [])]
+  return c.id
 }
 /** Chooses or removes the customer of the open card right away (also for invitations of others). */
 async function setCardCustomer(value: number | null | undefined) {
@@ -283,18 +290,17 @@ defineExpose({ openCard, openNew })
                 Kunde
               </dt>
               <dd class="flex min-w-0 items-center gap-1">
-                <USelectMenu
-                  :model-value="detail.customer?.id ?? undefined"
+                <CustomerPicker
+                  :model-value="detail.customer?.id ?? null"
                   :items="customerItems(detail.customer)"
-                  value-key="value"
                   placeholder="Kunde zuordnen"
-                  :search-input="{ placeholder: 'Kunde suchen …' }"
                   :clear="detail.customer !== null"
                   :loading="busy === 'card-customer' || customerChoices === null"
                   aria-label="Kunde"
                   class="min-w-0 flex-1"
-                  @update:model-value="setCardCustomer($event as number | null | undefined)"
+                  @update:model-value="setCardCustomer($event)"
                   @clear="setCardCustomer(null)"
+                  @created="setCardCustomer(addChoice($event))"
                 />
                 <UTooltip v-if="detail.customer" text="Kunde öffnen">
                   <UButton :to="`/erp/customer?id=${detail.customer.id}`" color="neutral" variant="ghost" icon="i-lucide-arrow-up-right" aria-label="Kunde öffnen" />
@@ -432,16 +438,14 @@ defineExpose({ openCard, openNew })
             />
           </UFormField>
           <UFormField v-if="linksCustomers" label="Kunde" :help="editInSeries || form.repeat !== 'none' ? 'Gilt für die ganze Serie. Bleibt im Cockpit, Outlook sieht ihn nicht.' : 'Bleibt im Cockpit, Outlook sieht ihn nicht.'">
-            <USelectMenu
+            <CustomerPicker
               v-model="form.customerId"
               :items="customerItems(editCustomer)"
-              value-key="value"
               placeholder="Kein Kunde"
-              :search-input="{ placeholder: 'Kunde suchen …' }"
               :clear="form.customerId !== null"
               :loading="customerChoices === null"
-              class="w-full"
               @clear="form.customerId = null"
+              @created="form.customerId = addChoice($event)"
             />
           </UFormField>
           <UFormField label="Teilnehmer" help="E-Mail-Adressen, mit Komma getrennt. Microsoft schickt ihnen die Einladung (bzw. beim Ändern eine Aktualisierung).">

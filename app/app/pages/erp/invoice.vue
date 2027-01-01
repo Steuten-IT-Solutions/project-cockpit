@@ -2,7 +2,7 @@
 import { day, euro, INVOICE_STATES, type LineForm, lineToForm, openAmount, percentText, quantity, REMINDER_LEVELS, UNITS } from '#shared/lib/erp'
 import { periodText } from '#shared/lib/language'
 import { conditionsFor, conditionsText, type PaymentConditions, skontoCents, skontoDate, skontoPercentText } from '#shared/lib/paymentTerms'
-import type { CatalogItem, InvoiceDetail, PaymentTerm } from '#shared/types/erp'
+import type { CatalogItem, Customer, InvoiceDetail, PaymentTerm } from '#shared/types/erp'
 
 // One invoice. A draft is edited here (customer, dates, positions) and finalized;
 // a finalized invoice shows its files, can be sent, cancelled, marked as paid and
@@ -67,6 +67,11 @@ watch(() => data.value?.invoice?.id, () => {
 // The customer's contact person, printed below its name in the address.
 const contactName = computed(() => data.value?.customers.find(c => String(c.id) === form.customerId)?.contactName ?? null)
 const customerItems = computed(() => (data.value?.customers ?? []).map(c => ({ value: String(c.id), label: c.name })))
+/** A customer just created in the select: added to the choices (without reloading the form) and chosen. */
+function customerCreated(c: Customer) {
+  if (data.value) data.value = { ...data.value, customers: [c, ...data.value.customers] }
+  form.customerId = String(c.id)
+}
 const projectItems = computed(() => [{ value: NONE, label: '– kein Projekt –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
 // Choosing a customer suggests the project linked to it and takes its payment term (not when
 // the form is only being filled with the saved draft's own customer).
@@ -264,7 +269,7 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
         <form class="space-y-4" @submit.prevent="save()">
           <div class="grid gap-3 md:grid-cols-2">
             <UFormField label="Kunde" required :help="form.customerId === '' ? undefined : contactName ? `Ansprechpartner: ${contactName}` : 'Kein Ansprechpartner hinterlegt (beim Kunden eintragen).'">
-              <USelect v-model="form.customerId" :items="customerItems" placeholder="Kunde wählen" class="w-full" />
+              <CustomerPicker v-model="form.customerId" :items="customerItems" @created="customerCreated" />
             </UFormField>
             <UFormField label="Projekt" hint="optional">
               <USelect v-model="form.projectId" :items="projectItems" class="w-full" />

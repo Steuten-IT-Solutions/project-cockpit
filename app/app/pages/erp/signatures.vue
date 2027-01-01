@@ -2,7 +2,7 @@
 import { day, euro, today, UNITS } from '#shared/lib/erp'
 import { effectivePrice, priceFor } from '#shared/lib/prices'
 import { appointmentLabel, articlePrice, contractName, RATE_SUBJECT, SIGNATURE_KINDS, type SignatureKind } from '#shared/lib/signatures'
-import type { CatalogItem, ContractWithdrawal, SignatureSummary } from '#shared/types/erp'
+import type { CatalogItem, ContractWithdrawal, Customer, SignatureSummary } from '#shared/types/erp'
 
 // Signatures: the list, and the form for one without a quote (an hourly rate agreement, an order or
 // only the terms). Signed on site on pages/erp/sign.vue, or confirmed by the customer on
@@ -27,6 +27,11 @@ const ALL = 'all'
 const form = reactive({ customerId: typeof route.query.customer === 'string' ? route.query.customer : '', kind: 'rate' as Exclude<SignatureKind, 'document'>, subject: '', price: '', article: '' })
 const filter = ref(form.customerId === '' ? ALL : form.customerId)
 const customerItems = computed(() => (data.value?.customers ?? []).map(c => ({ value: String(c.id), label: c.name })))
+/** A customer just created in the select: added to the choices (without reloading the form) and chosen. */
+function customerCreated(c: Customer) {
+  if (data.value) data.value = { ...data.value, customers: [c, ...data.value.customers] }
+  form.customerId = String(c.id)
+}
 const customer = computed(() => data.value?.customers.find(c => String(c.id) === form.customerId) ?? null)
 const list = computed(() => (data.value?.signatures ?? []).filter(s => filter.value === ALL || String(s.customerId) === filter.value))
 /** The customer's agreement to the current terms for future orders, if there is one. */
@@ -102,7 +107,7 @@ const label = (s: SignatureSummary) => (s.documentNumber ?? (s.kind === 'job' ? 
       <form class="space-y-4" @submit.prevent="create('onsite')">
         <div class="grid gap-3 md:grid-cols-2">
           <UFormField label="Kunde" required>
-            <USelect v-model="form.customerId" :items="customerItems" placeholder="Kunde wählen" class="w-full" />
+            <CustomerPicker v-model="form.customerId" :items="customerItems" @created="customerCreated" />
           </UFormField>
           <UFormField label="Was wird vereinbart?">
             <USelect v-model="form.kind" :items="[{ value: 'rate', label: 'Stundensatz (einmal je Kunde, mit AGB)' }, { value: 'job', label: 'Auftrag ohne Angebot' }, { value: 'terms', label: 'Nur AGB für künftige Aufträge' }]" class="w-full" />
