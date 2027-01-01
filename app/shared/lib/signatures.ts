@@ -1,4 +1,5 @@
 import { day } from './erp'
+import { localTime } from './format'
 
 // Signing on site (ERP → Unterschriften): the customer draws the signature on the phone or tablet,
 // or confirms the same sentences on the page behind a link (app/pages/bestaetigen.vue).
@@ -146,6 +147,22 @@ export function articlePrice(a: { name: string, unit: string, unitPriceCents: nu
   const vat = a.vatRate === 0 ? '' : gross ? ` inkl. ${a.vatRate} % USt` : ` zzgl. ${a.vatRate} % USt`
   const per = a.unit === 'HUR' ? 'je Stunde, abgerechnet auf die Minute genau' : a.unit === 'LS' ? 'pauschal' : `je ${unitLabel}`
   return `${a.name}: ${money(cents)}${vat} ${per}`
+}
+
+/** When the appointment is that an order is for: "05.01.2027 um 10:00 Uhr", all-day "05.01.2027". */
+export function appointmentLabel(start: string, allDay: boolean, timezone: string): string {
+  return allDay ? day(start.slice(0, 10)) : `${localTime(start, timezone).replace(' ', ' um ')} Uhr`
+}
+
+/**
+ * Whether the withdrawal period may still run at an appointment if the contract is concluded at
+ * `from` (both UTC). The period ends 14 days later, but on a weekend or holiday only with the next
+ * working day (§ 193 BGB), which over Easter or Christmas can take up to four days more. So this
+ * rather says yes once too often: a "no" must be safe to work on.
+ */
+export function maybeBeforePeriodEnds(start: string, from: string): boolean {
+  const ms = (utc: string) => Date.parse(`${utc.replace(' ', 'T')}Z`)
+  return ms(start) < ms(from) + 19 * 86_400_000
 }
 
 /** The button that closes the contract by link; for orders the wording § 312j Abs. 3 BGB asks for. */

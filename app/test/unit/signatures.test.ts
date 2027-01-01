@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { articlePrice, confirmLabel, EARLY_START, EMAIL_CONSENT, signatureSentences, type SignatureFacts, strokesFrom } from '../../shared/lib/signatures'
+import { appointmentLabel, articlePrice, confirmLabel, EARLY_START, EMAIL_CONSENT, maybeBeforePeriodEnds, signatureSentences, type SignatureFacts, strokesFrom } from '../../shared/lib/signatures'
 import { confirmFromBody, signatureFromBody, signFromBody } from '../../server/lib/erp/signatures'
 import { withdrawalFromBody, withdrawalReceipt } from '../../server/lib/erp/withdrawals'
 
@@ -82,6 +82,14 @@ describe('signatures', () => {
     const input = withdrawalFromBody({ name: 'Erika', contract: 'Auftrag Nr. 3', email: 'e@example.org' })
     if (typeof input === 'string') throw new Error(input)
     expect(withdrawalReceipt(input, '2027-01-02 11:30:00', 'Europe/Berlin', null).text).toMatch(/widerrufe ich.*Auftrag Nr\. 3\nName: Erika\n.*\nEingegangen am: 02\.01\.2027 12:30 Uhr/)
+  })
+
+  it('names the appointment and knows when the withdrawal period may still run', () => {
+    expect(appointmentLabel('2027-01-05 09:00:00', false, 'Europe/Berlin')).toBe('05.01.2027 um 10:00 Uhr')
+    expect(appointmentLabel('2027-01-05 00:00:00', true, 'Europe/Berlin')).toBe('05.01.2027')
+    // Confirmed on 12.03.2027: day 14 is Good Friday, so the period ends on Tuesday 30.03.
+    expect(maybeBeforePeriodEnds('2027-03-30 09:00:00', '2027-03-12 10:00:00')).toBe(true)
+    expect(maybeBeforePeriodEnds('2027-04-01 09:00:00', '2027-03-12 10:00:00')).toBe(false)
   })
 
   it('shows consumers prices with VAT', () => {

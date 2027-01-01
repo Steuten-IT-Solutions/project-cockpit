@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { day, euro, today, UNITS } from '#shared/lib/erp'
 import { effectivePrice, priceFor } from '#shared/lib/prices'
-import { articlePrice, contractName, RATE_SUBJECT, SIGNATURE_KINDS, type SignatureKind } from '#shared/lib/signatures'
+import { appointmentLabel, articlePrice, contractName, RATE_SUBJECT, SIGNATURE_KINDS, type SignatureKind } from '#shared/lib/signatures'
 import type { CatalogItem, ContractWithdrawal, SignatureSummary } from '#shared/types/erp'
 
 // Signatures: the list, and the form for one without a quote (an hourly rate agreement, an order or
@@ -20,6 +20,8 @@ const { data, refresh } = await useFetch<Page>('/api/erp/signatures')
 const { busy, run } = useAction()
 const { open: openFile, busy: fileBusy } = useOpenFile()
 const { time } = useFormat()
+const session = useCockpitSession()
+const timezone = computed(() => session.value?.timezone ?? 'Europe/Berlin')
 
 const ALL = 'all'
 const form = reactive({ customerId: typeof route.query.customer === 'string' ? route.query.customer : '', kind: 'rate' as Exclude<SignatureKind, 'document'>, subject: '', price: '', article: '' })
@@ -165,7 +167,7 @@ v-if="rate" color="success" variant="subtle" icon="i-lucide-circle-check" :title
       <ul v-else class="divide-y divide-default">
         <li v-for="s in list" :key="s.id" class="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
           <div class="min-w-0">
-            <p><strong class="text-highlighted">{{ label(s) }}</strong> · {{ s.customerName }}</p>
+            <p><strong class="text-highlighted">{{ label(s) }}</strong> · {{ s.customerName }}<span v-if="s.appointmentStart" class="text-muted"> · Termin {{ appointmentLabel(s.appointmentStart, s.appointmentAllDay, timezone) }}</span></p>
             <p v-if="s.signedAt" class="text-xs text-muted">
               {{ s.signerName }}, {{ time(s.signedAt) }}<span v-if="s.termsFuture"> · AGB auch für künftige Aufträge</span><span v-if="s.withdrawal"> · {{ s.earlyStart ? 'Beginn sofort erlaubt' : 'Beginn erst nach der Widerrufsfrist' }}</span><span v-if="s.channel === 'link'"> · per Link</span>
             </p>

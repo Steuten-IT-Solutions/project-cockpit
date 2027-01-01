@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { day, euro, percentText, quantity, UNITS } from '#shared/lib/erp'
-import { type Delivery, EARLY_START, EMAIL_CONSENT, futureSentence, orderSentence, ordersNothing, RATE_BILLING, rateSentences, receiptSentence, type Stroke, strokesFrom, termsSentence } from '#shared/lib/signatures'
+import { appointmentLabel, type Delivery, EARLY_START, EMAIL_CONSENT, futureSentence, orderSentence, ordersNothing, RATE_BILLING, rateSentences, receiptSentence, type Stroke, strokesFrom, termsSentence } from '#shared/lib/signatures'
 import type { SignatureDetail } from '#shared/types/erp'
 
 // The customer reads and signs here, on the user's phone or tablet. The page talks to the
@@ -16,6 +16,8 @@ const s = computed(() => data.value!.signature)
 const { busy, run } = useAction()
 const { open: openFile, busy: fileBusy } = useOpenFile()
 const { time } = useFormat()
+const session = useCockpitSession()
+const timezone = computed(() => session.value?.timezone ?? 'Europe/Berlin')
 const title = computed(() => {
   const d = s.value.facts.document
   if (d !== null) return `${d.kind === 'quote' ? 'Angebot' : 'Auftrag'} ${d.number}`
@@ -139,6 +141,12 @@ const back = computed(() => (s.value.documentId !== null ? `/erp/sales-document?
           <dd class="whitespace-pre-line">
             {{ s.subject }}
           </dd>
+        </div>
+        <div v-if="s.appointmentStart">
+          <dt class="font-semibold text-highlighted">
+            Termin
+          </dt>
+          <dd>{{ appointmentLabel(s.appointmentStart, s.appointmentAllDay, timezone) }}</dd>
         </div>
         <div>
           <dt class="font-semibold text-highlighted">

@@ -503,6 +503,9 @@ export interface SignatureSummary {
   linkExpiresAt: string | null
   /** The consumer withdrew with the online function, opened from this contract. */
   withdrawnAt: string | null
+  /** The appointment the order is for, if sent from "Mein Kalender": its start (UTC) as the customer read it. */
+  appointmentStart: string | null
+  appointmentAllDay: boolean
 }
 
 /** A withdrawal sent with the online function (page /widerruf). */
@@ -536,6 +539,10 @@ export interface ConfirmationView {
   earlyStart: boolean
   sentTo: string
   withdrawnAt: string | null
+  /** The appointment the order is for, e.g. "05.01.2027 um 10:00 Uhr". */
+  appointment: string | null
+  /** The appointment may lie within the withdrawal period, so the work needs the early start. */
+  appointmentEarly: boolean
 }
 
 export interface SignatureDetail extends SignatureSummary {

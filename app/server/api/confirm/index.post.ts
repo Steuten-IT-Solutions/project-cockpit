@@ -1,5 +1,5 @@
 import { contractName } from '#shared/lib/signatures'
-import { SignatureRepository } from '../../lib/erp/signatures'
+import { appointmentFacts, SignatureRepository } from '../../lib/erp/signatures'
 
 // The customer confirms. The confirmed PDF goes to them right away (§ 312f, § 312i BGB) and a note
 // to the company, because a consumer's work may only start as they chose.
@@ -9,6 +9,7 @@ export default defineEventHandler(async (event) => {
   const services = signatureServices(event)
   const body = await readObject(event)
   const s = await erpAction(() => repository.confirm(bodyString(body, 'token'), body, services))
+  const { appointment, appointmentEarly } = appointmentFacts(s, s.signedAt!, services.timezone)
   let copy = true
   try {
     await repository.sendMail(s.id, s.linkSentTo!, erp.mail, services)
@@ -21,6 +22,7 @@ export default defineEventHandler(async (event) => {
     subject: `Bestätigt: ${contractName(s)}, ${s.customerName.replace(/\s+/g, ' ')}`,
     text: [`${s.signerName} hat per Link bestätigt: ${contractName(s)} (${s.customerName}).`,
       s.withdrawal ? (s.earlyStart ? 'Du darfst sofort beginnen.' : 'Der Kunde hat keinen sofortigen Beginn verlangt. Beginne erst nach Ablauf der Widerrufsfrist von 14 Tagen.') : null,
+      appointment === null ? null : `Termin: ${appointment}.${appointmentEarly && !s.earlyStart ? ' Zu diesem Termin kann die Widerrufsfrist noch laufen. Verschiebe ihn oder kläre das mit dem Kunden.' : ''}`,
       copy ? null : 'Die Kopie an den Kunden konnte nicht gesendet werden. Bitte sende sie im ERP unter „Unterschriften“.'].filter(l => l !== null).join('\n\n'),
   }, s.linkSentTo!)
   return { copy }

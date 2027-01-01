@@ -336,6 +336,8 @@ defineExpose({ openCard, openNew })
               </dd>
             </template>
           </dl>
+          <!-- Private customers confirm the order before a paid appointment. -->
+          <CalendarEventOrder v-if="linksCustomers && detail && detail.customer && !detail.blockerOf" :key="`${detail.id}-${detail.customer.id}`" :event="detail" />
           <!-- Opens the Teams app where it is installed (Teams links are app links), else Teams in the browser. -->
           <UButton v-if="detail?.joinUrl" :to="detail.joinUrl" target="_blank" rel="noopener" icon="i-lucide-video" color="primary" variant="soft">
             In Teams beitreten
