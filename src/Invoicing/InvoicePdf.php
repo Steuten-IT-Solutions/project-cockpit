@@ -15,6 +15,10 @@ final class InvoicePdf
 {
     private const LEFT = 20.0;
     private const WIDTH = 170.0;
+    /** Bottom margin in mm; the footer on the last page stands there. */
+    private const BOTTOM = 30.0;
+    /** Space in mm a position longer than a page needs to start on the current page. */
+    private const MIN_START = 20.0;
 
     /**
      * @param array{logo?: array{data: string, type: string}, title?: string, meta?: array<string, string>, closing?: string, watermark?: string} $options
@@ -45,7 +49,7 @@ final class InvoicePdf
         $pdf->AddFont('DejaVu', '', 'DejaVuSans.json', $fontDir);
         $pdf->AddFont('DejaVu', 'B', 'DejaVuSans-Bold.json', $fontDir);
         $pdf->SetMargins(self::LEFT, 20, 20);
-        $pdf->SetAutoPageBreak(true, 30);
+        $pdf->SetAutoPageBreak(true, self::BOTTOM);
         $words = $invoice->texts();
         $title = $options['title'] ?? self::title($invoice);
         $pdf->SetTitle($title . ' ' . $invoice->number, true);
@@ -144,53 +148,22 @@ final class InvoicePdf
         $pdf->Ln();
         $pdf->SetFont('DejaVu', '', 9);
         foreach ($invoice->lines as $i => $line) {
-            $cells = [
-                [(string)($i + 1), 12, 'L'],
-                [$line->name, $invoice->smallBusiness ? 78 : 66, 'L'],
-                [$words->quantity($line->quantityMilli) . ' ' . $words->unit($line->unit), 25, 'R'],
-                [$words->money($line->unitPriceCents), $invoice->smallBusiness ? 27 : 25, 'R'],
-            ];
-            if (!$invoice->smallBusiness) {
-                $cells[] = [$words->percent($line->vatRate * 100), 14, 'R'];
+            // Cloning draws the position on a copy first, which tells exactly where it would end.
+            $trial = clone $pdf;
+            self::line($trial, $invoice, $line, $i + 1);
+            if ($trial->PageNo() > $pdf->PageNo()) {
+                $trial = clone $pdf;
+                $trial->AddPage();
+                $fresh = $trial->PageNo();
+                self::line($trial, $invoice, $line, $i + 1);
+                $left = $pdf->GetPageHeight() - self::BOTTOM - $pdf->GetY();
+                // A position longer than a whole page has to be split anyway, so it starts right
+                // here, unless only its first rows would still fit.
+                if ($trial->PageNo() === $fresh || $left < self::MIN_START) {
+                    $pdf->AddPage();
+                }
             }
-            // The position shows quantity times price, so the customer can check it; a discount
-            // follows as the position's last sub-line with its deduction in the amount column.
-            $cells[] = [$words->money($line->amountBeforeDiscountCents()), 28, 'R'];
-            foreach ($cells as [$value, $w, $align]) {
-                $pdf->Cell($w, 6, self::t($value), 0, 0, $align);
-            }
-            $pdf->Ln();
-            if ($line->periodFrom !== null && $line->periodTo !== null) {
-                $pdf->SetX(self::LEFT + 12);
-                $pdf->SetFont('DejaVu', '', 8);
-                $pdf->MultiCell($cols[1][1], 4, self::t($words->get('servicePeriod', $words->date($line->periodFrom), $words->date($line->periodTo))), 0, 'L');
-                $pdf->SetFont('DejaVu', '', 9);
-            }
-            if ($line->description !== null && trim($line->description) !== '') {
-                $pdf->SetX(self::LEFT + 12);
-                $pdf->SetFont('DejaVu', '', 8);
-                $pdf->MultiCell($cols[1][1], 4, self::t($line->description), 0, 'L');
-                $pdf->SetFont('DejaVu', '', 9);
-            }
-            if ($line->discountBp > 0) {
-                // A small gap sets the discount apart from the description above it.
-                $pdf->Ln(2);
-                $pdf->SetX(self::LEFT + 12);
-                $pdf->SetFont('DejaVu', '', 8);
-                $reason = $line->discountReasonText();
-                $text = $reason === null
-                    ? $words->get('discount', $words->percent($line->discountBp))
-                    : $words->get('discountWithReason', $words->percent($line->discountBp), $reason);
-                $top = $pdf->GetY();
-                $pdf->MultiCell($cols[1][1], 4, self::t($text), 0, 'L');
-                $bottom = $pdf->GetY();
-                // The deduction stands in the amount column on the sub-line's first row. A page break
-                // inside the text would leave $top on the previous page, so then it goes on the last row.
-                $pdf->SetXY(self::LEFT + self::WIDTH - 28, $bottom > $top ? $top : $bottom - 4);
-                $pdf->SetFont('DejaVu', '', 9);
-                $pdf->Cell(28, 4, self::t($words->money(-$line->discountCents())), 0, 0, 'R');
-                $pdf->SetY($bottom);
-            }
+            self::line($pdf, $invoice, $line, $i + 1);
         }
         $pdf->Cell(self::WIDTH, 2, '', 'B', 1);
         $pdf->Ln(2);
@@ -231,7 +204,7 @@ final class InvoicePdf
 
         // Footer with the seller's mandatory details, on the last page.
         $pdf->SetAutoPageBreak(false);
-        $pdf->SetY(-30);
+        $pdf->SetY(-self::BOTTOM);
         $pdf->SetFont('DejaVu', '', 7.5);
         $ids = array_filter([
             $seller->taxNumber !== null ? $words->get('taxNumber', $seller->taxNumber) : null,
@@ -246,6 +219,60 @@ final class InvoicePdf
         ])), 'T', 'C');
 
         return $pdf->Output('S');
+    }
+
+    /** Draws one position: its row, then service period, description and discount below the name. */
+    private static function line(FPDF $pdf, Invoice $invoice, InvoiceLine $line, int $number): void
+    {
+        $words = $invoice->texts();
+        $nameWidth = $invoice->smallBusiness ? 78 : 66;
+        $cells = [
+            [(string)$number, 12, 'L'],
+            [$line->name, $nameWidth, 'L'],
+            [$words->quantity($line->quantityMilli) . ' ' . $words->unit($line->unit), 25, 'R'],
+            [$words->money($line->unitPriceCents), $invoice->smallBusiness ? 27 : 25, 'R'],
+        ];
+        if (!$invoice->smallBusiness) {
+            $cells[] = [$words->percent($line->vatRate * 100), 14, 'R'];
+        }
+        // The position shows quantity times price, so the customer can check it; a discount
+        // follows as the position's last sub-line with its deduction in the amount column.
+        $cells[] = [$words->money($line->amountBeforeDiscountCents()), 28, 'R'];
+        foreach ($cells as [$value, $w, $align]) {
+            $pdf->Cell($w, 6, self::t($value), 0, 0, $align);
+        }
+        $pdf->Ln();
+        if ($line->periodFrom !== null && $line->periodTo !== null) {
+            $pdf->SetX(self::LEFT + 12);
+            $pdf->SetFont('DejaVu', '', 8);
+            $pdf->MultiCell($nameWidth, 4, self::t($words->get('servicePeriod', $words->date($line->periodFrom), $words->date($line->periodTo))), 0, 'L');
+            $pdf->SetFont('DejaVu', '', 9);
+        }
+        if ($line->description !== null && trim($line->description) !== '') {
+            $pdf->SetX(self::LEFT + 12);
+            $pdf->SetFont('DejaVu', '', 8);
+            $pdf->MultiCell($nameWidth, 4, self::t($line->description), 0, 'L');
+            $pdf->SetFont('DejaVu', '', 9);
+        }
+        if ($line->discountBp > 0) {
+            // A small gap sets the discount apart from the description above it.
+            $pdf->Ln(2);
+            $pdf->SetX(self::LEFT + 12);
+            $pdf->SetFont('DejaVu', '', 8);
+            $reason = $line->discountReasonText();
+            $text = $reason === null
+                ? $words->get('discount', $words->percent($line->discountBp))
+                : $words->get('discountWithReason', $words->percent($line->discountBp), $reason);
+            $top = $pdf->GetY();
+            $pdf->MultiCell($nameWidth, 4, self::t($text), 0, 'L');
+            $bottom = $pdf->GetY();
+            // The deduction stands in the amount column on the sub-line's first row. A page break
+            // inside the text would leave $top on the previous page, so then it goes on the last row.
+            $pdf->SetXY(self::LEFT + self::WIDTH - 28, $bottom > $top ? $top : $bottom - 4);
+            $pdf->SetFont('DejaVu', '', 9);
+            $pdf->Cell(28, 4, self::t($words->money(-$line->discountCents())), 0, 0, 'R');
+            $pdf->SetY($bottom);
+        }
     }
 
     /**
