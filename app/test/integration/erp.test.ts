@@ -39,6 +39,16 @@ describe('ERP', () => {
     const json = await response.json() as Record<string, unknown>
     return { status: response.status, json }
   }
+  /** Drafts a cancellation or correction and finalizes it; answers the finalizing with the document's id. */
+  const finalCredit = async (id: number, action: 'cancel' | 'correct', body: { lines?: unknown[], reason?: string } = {}) => {
+    const draft = await send('POST', `/api/erp/invoices/${id}/${action}`)
+    if (draft.status !== 200) return draft
+    const draftId = draft.json.id as number
+    await send('PUT', `/api/erp/invoices/${draftId}/credit`, { lines: [LINE], ...body })
+    const final = await send('POST', `/api/erp/invoices/${draftId}/finalize`)
+    if (final.status !== 200) await send('DELETE', `/api/erp/invoices/${draftId}`)
+    return { ...final, json: { ...final.json, id: draftId } as Record<string, unknown> }
+  }
   const upload = async (path: string, form: FormData) => {
     const response = await fetch(`${BASE}${path}`, { method: 'POST', body: form, headers: { 'cookie': client.cookie, 'x-csrf-token': client.csrf } })
     return { status: response.status, json: await response.json() as Record<string, unknown> }
@@ -160,9 +170,9 @@ describe('ERP', () => {
     const second = await send('POST', '/api/erp/invoices', { customerId, deliveryDate: '2026-11-21', lines: [LINE, { ...LINE, name: 'Fahrt', quantity: '1', unit: 'LS', price: '20' }] })
     const id = second.json.id as number
     await send('POST', `/api/erp/invoices/${id}/finalize`)
-    const cancelled = await send('POST', `/api/erp/invoices/${id}/cancel`, { reason: 'falscher Kunde' })
+    const cancelled = await finalCredit(id, 'cancel', { reason: 'falscher Kunde' })
     expect(cancelled.json.number).toMatch(/-0003$/)
-    expect((await send('POST', `/api/erp/invoices/${id}/cancel`, {})).json.statusMessage).toBe('Die Rechnung ist bereits storniert.')
+    expect((await finalCredit(id, 'cancel', {})).json.statusMessage).toBe('Die Rechnung ist bereits storniert.')
     const { invoices } = await client.json<{ invoices: InvoiceSummary[] }>('/api/erp/invoices')
     expect(invoices.find(i => i.id === id)).toMatchObject({ state: 'cancelled', cancelledBy: cancelled.json.number })
     expect(invoices.find(i => i.id === cancelled.json.id)).toMatchObject({ type: '381', state: 'cancellation', grossCents: 15500 })
@@ -497,10 +507,10 @@ describe('ERP', () => {
     expect(xml).toContain('<ram:LineTotalAmount>315.00</ram:LineTotalAmount>')
 
     // Credit one of the four hours (78,75 € after the discount), then try to credit too much.
-    const correction = await send('POST', `/api/erp/invoices/${id}/correct`, { lines: [{ ...LINE, quantity: '1', discount: '12,5' }], reason: 'eine Stunde zu viel' })
+    const correction = await finalCredit(id, 'correct', { lines: [{ ...LINE, quantity: '1', discount: '12,5' }], reason: 'eine Stunde zu viel' })
     expect(correction.json.message).toMatch(/^Rechnungskorrektur R-/)
-    expect((await send('POST', `/api/erp/invoices/${id}/correct`, { lines: [{ ...LINE, quantity: '4' }] })).json.statusMessage).toContain('höher als')
-    expect((await send('POST', `/api/erp/invoices/${id}/cancel`, {})).json.statusMessage).toContain('Rechnungskorrektur')
+    expect((await finalCredit(id, 'correct', { lines: [{ ...LINE, quantity: '4' }] })).json.statusMessage).toContain('höher als')
+    expect((await finalCredit(id, 'cancel', {})).json.statusMessage).toContain('Rechnungskorrektur')
     ;({ invoice } = await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${id}`))
     expect(invoice).toMatchObject({ state: 'open', creditedCents: 7875, cancelledBy: null, related: [{ correction: true, grossCents: 7875 }] })
     const credit = await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${correction.json.id as number}`)
@@ -511,8 +521,18 @@ describe('ERP', () => {
     const creditPdf = Buffer.from(await (await client.request(`/api/erp/invoices/${correction.json.id as number}/pdf`)).arrayBuffer())
     expect(execFileSync('pdftotext', ['-layout', '-', '-'], { input: creditPdf }).toString()).toMatch(/Neuer Rechnungsbetrag\s+236,25/)
     expect(creditXml).toContain(`<ram:IssuerAssignedID>${invoice.number}</ram:IssuerAssignedID>`)
+    // The draft can be looked at and changed first; nothing counts until it is finalized.
+    const draftId = (await send('POST', `/api/erp/invoices/${id}/correct`)).json.id as number
+    expect((await send('POST', `/api/erp/invoices/${id}/correct`)).json.id).toBe(draftId)
+    expect((await client.request(`/api/erp/invoices/${draftId}/preview`)).status).toBe(422)
+    expect((await send('PUT', `/api/erp/invoices/${draftId}/credit`, { lines: [{ ...LINE, quantity: '0,5' }], reason: 'Entwurf' })).status).toBe(200)
+    expect((await client.request(`/api/erp/invoices/${draftId}/preview`)).headers.get('content-type')).toBe('application/pdf')
+    expect((await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${draftId}`)).invoice).toMatchObject({ state: 'draft', number: null, previousGrossCents: 23625, note: 'Entwurf', related: [{ id }] })
+    expect((await send('PUT', `/api/erp/invoices/${draftId}`, { customerId, deliveryDate: '2026-11-25', lines: [LINE] })).status).toBe(422)
+    expect((await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${id}`)).invoice.creditedCents).toBe(7875)
+    expect((await send('DELETE', `/api/erp/invoices/${draftId}`)).status).toBe(200)
     // A correction never sent can be taken back: it stays stored but no longer counts.
-    const second = (await send('POST', `/api/erp/invoices/${id}/correct`, { lines: [{ ...LINE, quantity: '1', discount: '12,5' }] })).json.id as number
+    const second = (await finalCredit(id, 'correct', { lines: [{ ...LINE, quantity: '1', discount: '12,5' }] })).json.id as number
     const year = new Date().getFullYear()
     const invoiced = async () => client.json<unknown>(`/api/erp/report?year=${year}`)
     const before = JSON.stringify(await invoiced())
@@ -727,7 +747,7 @@ describe('ERP', () => {
     expect(Buffer.from(mail.split('\r\n\r\n')[2]!.split('\r\n--')[0]!.replaceAll('\r\n', ''), 'base64').toString()).toContain('Please find attached our invoice R-')
 
     // A cancellation follows the invoice's language, including the reason's label.
-    const cancelled = await send('POST', `/api/erp/invoices/${id}/cancel`, { reason: 'wrong address' })
+    const cancelled = await finalCredit(id, 'cancel', { reason: 'wrong address' })
     const storno = text(Buffer.from(await (await client.request(`/api/erp/invoices/${cancelled.json.id as number}/pdf`)).arrayBuffer()))
     expect(storno).toContain('Cancellation invoice')
     expect(storno).toContain('Reason for cancellation: wrong address')

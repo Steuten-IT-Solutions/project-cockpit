@@ -110,6 +110,20 @@ export function correctionProblem(invoiceLines: Line[], lines: Line[], remaining
   return null
 }
 
+/** An invoice about to be cancelled or corrected (InvoiceRepository.credited()). */
+interface Credited {
+  id: number
+  number: string
+  customerId: number
+  projectId: number | null
+  deliveryDate: string
+  buyer: PartyDocument
+  smallBusiness: boolean
+  exemptionReason: string | null
+  language: Language
+  previousGrossCents: number
+}
+
 export class InvoiceRepository {
   constructor(private readonly pool: Pool) {}
 
@@ -137,12 +151,20 @@ export class InvoiceRepository {
       ...summary(row, today), lines, events, reminders,
       payments: payments.map(p => ({ ...p, amountCents: num(p.amountCents), skontoCents: num(p.skontoCents), skontoTaxCents: num(p.skontoTaxCents) })),
       timeEntryIds: entries.map(e => e.id),
+      previousGrossCents: row.type === '381' && row.status === 'draft' && related[0] ? await this.previousGross(related[0].id) : null,
       related: related.map(r => ({ ...r, grossCents: num(r.grossCents), correction: Number(r.correction) === 1 })),
     }
   }
 
   async lines(id: number, db: Sql = this.pool): Promise<Line[]> {
     return rows<Line>(db, `SELECT ${INVOICE_LINE_COLUMNS} FROM invoice_lines WHERE invoice_id = ? ORDER BY position, id`, [id])
+  }
+
+  /** The invoice's gross amount less the corrections that count. */
+  private async previousGross(id: number): Promise<number> {
+    const row = await one<{ cents: unknown }>(this.pool, `SELECT i.gross_cents - (SELECT COALESCE(SUM(s.gross_cents), 0) FROM invoices s
+      WHERE s.preceding_invoice_id = i.id AND s.type = '381' AND s.status = 'final' AND ${notRetracted('s')}) AS cents FROM invoices i WHERE i.id = ?`, [id])
+    return num(row?.cents)
   }
 
   async createDraft(d: DraftInput, now: string, db: Sql = this.pool): Promise<number> {
@@ -159,8 +181,8 @@ export class InvoiceRepository {
   /** false if the invoice is no draft (any more). */
   async updateDraft(id: number, d: DraftInput, now: string): Promise<boolean> {
     return transaction(this.pool, async (db) => {
-      const current = await one<{ status: string }>(db, 'SELECT status FROM invoices WHERE id = ? FOR UPDATE', [id])
-      if (current?.status !== 'draft') return false
+      const current = await one<{ status: string, type: string }>(db, 'SELECT status, type FROM invoices WHERE id = ? FOR UPDATE', [id])
+      if (current?.status !== 'draft' || current.type !== '380') return false
       const t = totals(d.lines)
       await exec(db, `UPDATE invoices SET customer_id = ?, project_id = ?, delivery_date = ?, payment_days = ?, skonto_bp = ?, skonto_days = ?, note = ?,
         net_cents = ?, tax_cents = ?, gross_cents = ?, updated_at = ? WHERE id = ?`,
@@ -205,6 +227,16 @@ export class InvoiceRepository {
     if (draft === null) throw new InvoiceError('Die Rechnung existiert nicht.')
     const [settings, customer, lines, logo] = await Promise.all([master.settings(), master.customer(draft.customerId), this.lines(id), master.logo()])
     if (customer === null) throw new InvoiceError('Der Kunde existiert nicht mehr.')
+    const credit = await this.creditOf(this.pool, id, false)
+    if (credit !== null) {
+      if (settings === null) throw new InvoiceError('Bitte trage zuerst deine Firmendaten unter ERP → Einstellungen ein.')
+      const { original, partial } = credit
+      return (await render(engine, {
+        ...this.document('draft', DRAFT_NUMBER[original.language], today, draft.deliveryDate, today, MasterData.seller(settings), original.buyer, credit.lines,
+          { smallBusiness: original.smallBusiness, exemptionReason: original.exemptionReason }, credit.note, logo, original.language, '381', original.number, partial),
+        previousGrossCents: partial ? original.previousGrossCents : null,
+      })).pdf
+    }
     const problem = finalizeProblem(lines, settings, settings?.smallBusiness ?? true, settings === null ? null : MasterData.exemptionReason(settings, customer.language))
     if (problem !== null) throw new InvoiceError(problem)
     const language = customer.language
@@ -240,7 +272,21 @@ export class InvoiceRepository {
    */
   async finalize(id: number, engine: InvoiceEngine, master: MasterData, today: string, now: string): Promise<string> {
     const [settings, logo] = await Promise.all([master.settings(), master.logo(), this.ensureSequences(today)])
-    return transaction(this.pool, db => this.finalizeIn(db, id, engine, settings, logo, today, now, null))
+    return transaction(this.pool, async (db) => {
+      // A finalized document is refused by finalizeIn(); its note must not be built a second time.
+      const status = await one<{ status: string }>(db, 'SELECT status FROM invoices WHERE id = ?', [id])
+      const credit = status?.status === 'draft' ? await this.creditOf(db, id, true) : null
+      if (credit === null) return this.finalizeIn(db, id, engine, settings, logo, today, now, null)
+      const { original, partial, note, reason } = credit
+      await exec(db, `UPDATE invoices SET note = ? WHERE id = ? AND status = 'draft'`, [note, id])
+      const number = await this.finalizeIn(db, id, engine, settings, logo, today, now, {
+        precedingNumber: original.number, buyer: original.buyer, smallBusiness: original.smallBusiness, exemptionReason: original.exemptionReason,
+        correction: partial, previousGrossCents: partial ? original.previousGrossCents : null, language: original.language,
+      })
+      const suffix = reason === null ? '' : `: ${reason}`
+      await this.event(db, original.id, partial ? 'corrected' : 'cancelled', `${partial ? '' : 'durch '}${number}${suffix}`, now)
+      return number
+    })
   }
 
   private async finalizeIn(db: PoolConnection, id: number, engine: InvoiceEngine, settings: CompanySettings | null,
@@ -301,64 +347,80 @@ export class InvoiceRepository {
     return number
   }
 
-  /** Cancels a finalized invoice with a Stornorechnung over all its lines; returns the new id and number. */
-  async cancel(id: number, reason: string | null, engine: InvoiceEngine, master: MasterData, today: string, now: string): Promise<{ id: number, number: string }> {
-    return this.credit(id, null, reason, engine, master, today, now, (number) => `durch ${number}${reason ? `: ${reason}` : ''}`)
+  /**
+   * The invoice a cancellation or correction refers to, checked: finalized, not cancelled, and for a
+   * cancellation (partial false) without earlier corrections. With lock (inside a transaction) two
+   * requests cannot cancel it twice or credit more than its amount. previousGrossCents is what the
+   * invoice amounts to before this document.
+   */
+  private async credited(db: Sql, id: number, partial: boolean, lock: boolean): Promise<Credited> {
+    const original = await one<Omit<Credited, 'previousGrossCents' | 'smallBusiness' | 'language' | 'buyer'> & { status: string, type: string, grossCents: number, buyer: string, smallBusiness: number, language: string }>(db,
+      `SELECT id, status, type, number, customer_id AS customerId, project_id AS projectId, delivery_date AS deliveryDate, buyer, language,
+        small_business AS smallBusiness, exemption_reason AS exemptionReason, gross_cents AS grossCents FROM invoices WHERE id = ?${lock ? ' FOR UPDATE' : ''}`, [id])
+    if (original === null) throw new InvoiceError('Die Rechnung existiert nicht.')
+    if (original.status !== 'final' || original.type !== '380') throw new InvoiceError(`Nur festgeschriebene Rechnungen können ${partial ? 'korrigiert' : 'storniert'} werden.`)
+    const earlier = await rows<{ partial: number, grossCents: number }>(db,
+      `SELECT partial, gross_cents AS grossCents FROM invoices WHERE preceding_invoice_id = ? AND type = '381' AND status = 'final' AND ${notRetracted('invoices')}`, [id])
+    if (earlier.some(e => Number(e.partial) === 0)) throw new InvoiceError('Die Rechnung ist bereits storniert.')
+    const credited = earlier.reduce((sum, e) => sum + num(e.grossCents), 0)
+    if (!partial && credited > 0) throw new InvoiceError('Zu dieser Rechnung gibt es schon eine Rechnungskorrektur. Schreibe den Rest bitte mit einer weiteren Rechnungskorrektur gut.')
+    return { ...original, previousGrossCents: num(original.grossCents) - credited, smallBusiness: Number(original.smallBusiness) === 1,
+      language: languageOf(original.language), buyer: JSON.parse(original.buyer) as PartyDocument }
   }
 
   /**
-   * Credits part of a finalized invoice with a Rechnungskorrektur: the given positions
-   * (taken from the invoice, with smaller quantities or prices) as a document of type 381.
-   * Several corrections are possible, together at most the invoice's gross amount.
+   * A draft of a cancellation (partial false) or of a Rechnungskorrektur (partial true) of an invoice.
+   * It starts with the invoice's lines unless a correction brings its own. An open draft of the same
+   * kind is returned instead of a second one. The reason is kept as the draft's note; finalizing
+   * turns it into the printed sentence in the invoice's language.
    */
-  async correct(id: number, lines: Line[], reason: string | null, engine: InvoiceEngine, master: MasterData, today: string, now: string): Promise<{ id: number, number: string }> {
-    return this.credit(id, lines, reason, engine, master, today, now, (number) => `${number}${reason ? `: ${reason}` : ''}`)
-  }
-
-  /**
-   * A 381 to an invoice: all its lines (cancellation, lines null) or the given ones
-   * (correction). The reason is printed as a note in the invoice's language.
-   */
-  private async credit(id: number, partialLines: Line[] | null, reason: string | null, engine: InvoiceEngine, master: MasterData, today: string, now: string,
-    detail: (number: string) => string): Promise<{ id: number, number: string }> {
-    const [settings, logo] = await Promise.all([master.settings(), master.logo(), this.ensureSequences(today)])
+  async draftCredit(id: number, partial: boolean, lines: Line[] | null, reason: string | null, now: string): Promise<number> {
     return transaction(this.pool, async (db) => {
-      // FOR UPDATE on the invoice serializes cancellations and corrections of it, so two
-      // clicks cannot cancel it twice or credit more than its amount.
-      const original = await one<{ status: string, type: string, number: string, customerId: number, projectId: number | null, deliveryDate: string,
-        buyer: string, smallBusiness: number, exemptionReason: string | null, grossCents: number, language: string }>(db,
-      `SELECT status, type, number, customer_id AS customerId, project_id AS projectId, delivery_date AS deliveryDate, buyer, language,
-        small_business AS smallBusiness, exemption_reason AS exemptionReason, gross_cents AS grossCents FROM invoices WHERE id = ? FOR UPDATE`, [id])
-      if (original === null) throw new InvoiceError('Die Rechnung existiert nicht.')
-      const what = partialLines === null ? 'storniert' : 'korrigiert'
-      if (original.status !== 'final' || original.type !== '380') throw new InvoiceError(`Nur festgeschriebene Rechnungen können ${what} werden.`)
-      const earlier = await rows<{ partial: number, grossCents: number }>(db,
-        `SELECT partial, gross_cents AS grossCents FROM invoices WHERE preceding_invoice_id = ? AND type = '381' AND ${notRetracted('invoices')}`, [id])
-      if (earlier.some(e => Number(e.partial) === 0)) throw new InvoiceError('Die Rechnung ist bereits storniert.')
-      const credited = earlier.reduce((sum, e) => sum + num(e.grossCents), 0)
-      const smallBusiness = original.smallBusiness === 1
-      let lines: Line[]
-      if (partialLines === null) {
-        if (credited > 0) throw new InvoiceError('Zu dieser Rechnung gibt es schon eine Rechnungskorrektur. Schreibe den Rest bitte mit einer weiteren Rechnungskorrektur gut.')
-        lines = await this.lines(id, db)
+      const original = await this.credited(db, id, partial, true)
+      const invoiceLines = await this.lines(id, db)
+      if (lines === null) {
+        const open = await one<{ id: number }>(db, `SELECT id FROM invoices WHERE preceding_invoice_id = ? AND type = '381' AND partial = ? AND status = 'draft' ORDER BY id LIMIT 1`, [id, partial ? 1 : 0])
+        if (open !== null) return open.id
       }
       else {
-        lines = partialLines
-        const problem = correctionProblem(await this.lines(id, db), lines, num(original.grossCents) - credited, smallBusiness)
+        const problem = correctionProblem(invoiceLines, lines, original.previousGrossCents, original.smallBusiness)
         if (problem !== null) throw new InvoiceError(problem)
       }
-      const language = languageOf(original.language)
-      const note = reason === null || reason === '' ? null : partialLines === null ? NOTES.cancellationReason(language, reason) : NOTES.correctionReason(language, reason)
-      const newId = await this.createDraft({ customerId: original.customerId, projectId: original.projectId, deliveryDate: original.deliveryDate, paymentDays: 0, note, lines }, now, db)
-      await exec(db, `UPDATE invoices SET type = '381', preceding_invoice_id = ?, partial = ? WHERE id = ?`, [id, partialLines === null ? 0 : 1, newId])
-      const number = await this.finalizeIn(db, newId, engine, settings, logo, today, now, {
-        precedingNumber: original.number, buyer: JSON.parse(original.buyer) as PartyDocument,
-        smallBusiness, exemptionReason: original.exemptionReason, correction: partialLines !== null,
-        previousGrossCents: partialLines === null ? null : num(original.grossCents) - credited, language,
-      })
-      await this.event(db, id, partialLines === null ? 'cancelled' : 'corrected', detail(number), now)
-      return { id: newId, number }
+      const draftId = await this.createDraft({ customerId: original.customerId, projectId: original.projectId, deliveryDate: original.deliveryDate, paymentDays: 0, note: reason, lines: lines ?? invoiceLines }, now, db)
+      await exec(db, `UPDATE invoices SET type = '381', preceding_invoice_id = ?, partial = ? WHERE id = ?`, [id, partial ? 1 : 0, draftId])
+      return draftId
     })
+  }
+
+  /** Saves reason and, for a correction, lines of a credit draft; a cancellation always covers the whole invoice. */
+  async updateCreditDraft(id: number, lines: Line[], reason: string | null, now: string): Promise<boolean> {
+    return transaction(this.pool, async (db) => {
+      const draft = await one<{ status: string, type: string, partial: number }>(db, 'SELECT status, type, partial FROM invoices WHERE id = ? FOR UPDATE', [id])
+      if (draft?.status !== 'draft' || draft.type !== '381') return false
+      await exec(db, 'UPDATE invoices SET note = ?, updated_at = ? WHERE id = ?', [reason, now, id])
+      if (Number(draft.partial) === 1) {
+        const t = totals(lines)
+        await exec(db, 'UPDATE invoices SET net_cents = ?, tax_cents = ?, gross_cents = ? WHERE id = ?', [t.net, t.tax, t.gross, id])
+        await exec(db, 'DELETE FROM invoice_lines WHERE invoice_id = ?', [id])
+        await this.writeLines(db, id, lines)
+      }
+      return true
+    })
+  }
+
+  /** What a credit draft needs for its PDF; null for an invoice draft. */
+  private async creditOf(db: Sql, id: number, lock: boolean): Promise<{ original: Credited, partial: boolean, lines: Line[], note: string | null, reason: string | null } | null> {
+    const draft = await one<{ type: string, partial: number, precedingId: number | null, note: string | null }>(db,
+      'SELECT type, partial, preceding_invoice_id AS precedingId, note FROM invoices WHERE id = ?', [id])
+    if (draft?.type !== '381' || draft.precedingId === null) return null
+    const partial = Number(draft.partial) === 1
+    const original = await this.credited(db, draft.precedingId, partial, lock)
+    const lines = await this.lines(id, db)
+    const problem = partial ? correctionProblem(await this.lines(original.id, db), lines, original.previousGrossCents, original.smallBusiness) : null
+    if (problem !== null) throw new InvoiceError(problem)
+    const reason = draft.note === '' ? null : draft.note
+    const note = reason === null ? null : partial ? NOTES.correctionReason(original.language, reason) : NOTES.cancellationReason(original.language, reason)
+    return { original, partial, lines, note, reason }
   }
 
   /**
@@ -369,7 +431,7 @@ export class InvoiceRepository {
   async retract(id: number, reason: string | null, now: string): Promise<string> {
     return transaction(this.pool, async (db) => {
       const preceding = await one<{ id: number | null }>(db, 'SELECT preceding_invoice_id AS id FROM invoices WHERE id = ?', [id])
-      // Same lock as credit(), so the sum of the corrections cannot change meanwhile.
+      // Same lock as credited(), so the sum of the corrections cannot change meanwhile.
       if (preceding?.id) await one(db, 'SELECT id FROM invoices WHERE id = ? FOR UPDATE', [preceding.id])
       const document = await one<{ number: string, type: string, status: string, sent: number, retracted: number }>(db,
         `SELECT i.number, i.type, i.status, EXISTS (SELECT 1 FROM invoice_events e WHERE e.invoice_id = i.id AND e.event = 'sent') AS sent,

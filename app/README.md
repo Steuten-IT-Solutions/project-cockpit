@@ -142,7 +142,7 @@ Sales and invoicing without bookkeeping, under `/erp` (pages in `app/pages/erp`,
 
 | Module | What it does |
 | --- | --- |
-| Invoices | Drafts with positions from the catalog (shown as "Artikel"); finalizing assigns the next number (R-2026-0001), freezes seller and buyer, renders the ZUGFeRD PDF and the XML once and stores both. Corrections only by cancellation (Stornorechnung) or partial correction (Rechnungskorrektur): stored as type 381 with positive amounts, issued as e-invoice type 384 with negative quantities and amounts. One that was never sent can be taken back (`invoice_retractions`): it stays stored but no longer counts. Sent by e-mail as rechnung@ through Postfix (archived by always_bcc). |
+| Invoices | Drafts with positions from the catalog (shown as "Artikel"); finalizing assigns the next number (R-2026-0001), freezes seller and buyer, renders the ZUGFeRD PDF and the XML once and stores both. Corrections only by cancellation (Stornorechnung) or partial correction (Rechnungskorrektur), both drafted first (`draftCredit`): stored as type 381 with positive amounts, issued as e-invoice type 384 with negative quantities and amounts. One that was never sent can be taken back (`invoice_retractions`): it stays stored but no longer counts. Sent by e-mail as rechnung@ through Postfix (archived by always_bcc). |
 | Payments and dunning | Payments (also partial) per invoice; open and overdue invoices; Zahlungserinnerung, 1. and 2. Mahnung by e-mail with a new deadline of 10 days. |
 | Incoming invoices | Upload of ZUGFeRD PDFs and XRechnung XML (CII or UBL) (read automatically), other PDFs and photos (typed in). The file is kept unchanged; duplicates are refused; an IBAN that differs from the supplier's earlier invoices is flagged. |
 | Recurring invoices | On each date the background jobs write a draft for the period (Leistungszeitraum on the invoice); finalizing stays manual. An article can carry a rhythm (e.g. "Wartung jährlich", 12 months) that sets the interval. A recurring invoice marked as **maintenance contract** of a company app (its project = the app's repository) feeds `KOMPANIE_WARTUNG` and the app (see the main README, *Maintenance contracts*). |
@@ -324,7 +324,7 @@ login (password and TOTP) and a consent page. Connections are listed and ended u
   and get a euro text next to them (`shape.ts`, `withEuro`); lists are paged (50, at most 200).
   Each tool names its area (`shared/lib/access.ts`); `tools/list` shows only the tools the user's roles
   open, and `tools/call` checks again.
-- Drafts: `drafts.ts` (`create_invoice_draft`, `create_sales_draft`, `add_time_entry`, `create_customer`, role
+- Drafts: `drafts.ts` (`create_invoice_draft`, `create_credit_draft`, `create_sales_draft`, `add_time_entry`, `create_customer`, role
   Verkauf) only create things that stay editable in the browser; finalizing, sending, cancelling and payments
   have no tool. They appear only on connections whose user ticked "Auch Entwürfe anlegen, Eingangsrechnungen erfassen und berichtigen" on the consent page
   (scope `erp:draft`; off by default, existing connections stay read-only until reconnected). Their input goes

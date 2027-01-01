@@ -100,7 +100,7 @@ const auto = useAutoSave({
     await cockpitSend('PUT', `/api/erp/invoices/${id.value}`, payload())
   },
   saved: refresh,
-  enabled: () => !isNew.value && invoice.value?.status === 'draft',
+  enabled: () => !isNew.value && invoice.value?.status === 'draft' && invoice.value.type === '380',
 })
 
 /** Makes sure the draft is stored as shown; its id, or null if that failed (the reason is shown). */
@@ -157,26 +157,12 @@ async function send() {
   if (await run('send', () => cockpitPost(`/api/erp/invoices/${id.value}/send`, { to: sendTo.value })) !== null) await refresh()
 }
 
-const confirmCancel = ref(false)
-const cancelReason = ref('')
-// Rechnungskorrektur: the invoice's positions as a starting point; the user removes what
-// stays and lowers quantities or prices to the amount to credit.
-const correcting = ref(false)
-const correctionLines = ref<LineForm[]>([])
-const correctionReason = ref('')
-function startCorrection() {
-  correctionLines.value = (invoice.value?.lines ?? []).map(lineToForm)
-  correctionReason.value = ''
-  correcting.value = true
+// Cancellation and correction start as a draft (ErpCreditDraft.vue); an open one is continued.
+async function startCredit(action: 'cancel' | 'correct') {
+  const result = await run(action, () => cockpitPost<{ id: number }>(`/api/erp/invoices/${id.value}/${action}`))
+  if (result !== null) await navigateTo(`/erp/invoice?id=${result.id}`)
 }
-async function correct() {
-  const result = await run('correct', () => cockpitPost<{ id: number, message: string }>(`/api/erp/invoices/${id.value}/correct`,
-    { lines: correctionLines.value, reason: correctionReason.value }))
-  if (result !== null) {
-    correcting.value = false
-    await navigateTo(`/erp/invoice?id=${result.id}`)
-  }
-}
+
 // Takes back a correction or cancellation the customer never got.
 const confirmRetract = ref(false)
 const retractReason = ref('')
@@ -188,12 +174,6 @@ async function retract() {
 }
 const title = computed(() => invoice.value?.type !== '381' ? 'Rechnung' : invoice.value.correction ? 'Rechnungskorrektur' : 'Stornorechnung')
 const open = computed(() => (invoice.value === null ? 0 : openAmount(invoice.value)))
-
-async function cancel() {
-  const result = await run('cancel', () => cockpitPost<{ id: number, message: string }>(`/api/erp/invoices/${id.value}/cancel`, { reason: cancelReason.value }))
-  confirmCancel.value = false
-  if (result !== null) await navigateTo(`/erp/invoice?id=${result.id}`)
-}
 
 const payment = reactive({ paidOn: '', amount: '', skonto: '', note: '' })
 const centsText = (cents: number) => (cents / 100).toFixed(2).replace('.', ',')
@@ -254,8 +234,11 @@ const { open: openFile, openTab, busy: fileBusy } = useOpenFile()
       ← Alle Rechnungen
     </NuxtLink>
 
+    <!-- Draft of a correction or cancellation -->
+    <ErpCreditDraft v-if="invoice?.status === 'draft' && invoice.type === '381'" :key="invoice.id" :invoice="invoice" :small-business="data.smallBusiness" :today="data.today" @changed="refresh()" />
+
     <!-- Draft: edit -->
-    <template v-if="invoice === null || invoice.status === 'draft'">
+    <template v-else-if="invoice === null || invoice.status === 'draft'">
       <PageTitle>
         {{ isNew ? 'Neue Rechnung' : 'Rechnungsentwurf' }}
       </PageTitle>
@@ -602,25 +585,11 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
           </h2>
         </template>
         <p class="text-sm text-muted">
-          Schreibt einen Teil der Rechnung gut, z. B. eine Position, die nicht geleistet wurde, oder einen nachträglichen Preisnachlass. Entferne die Positionen, die bleiben, und setze Menge oder Preis auf das, was gutgeschrieben wird. Die Rechnung bleibt gültig, ihr offener Betrag sinkt.
+          Schreibt einen Teil der Rechnung gut, z. B. eine Position, die nicht geleistet wurde, oder einen nachträglichen Preisnachlass. Die Rechnung bleibt gültig, ihr offener Betrag sinkt.
         </p>
-        <UButton v-if="!correcting" class="mt-3" color="neutral" variant="outline" icon="i-lucide-undo-2" @click="startCorrection">
-          Rechnungskorrektur …
+        <UButton class="mt-3" color="neutral" variant="outline" icon="i-lucide-undo-2" :loading="busy === 'correct'" @click="startCredit('correct')">
+          Entwurf für Rechnungskorrektur
         </UButton>
-        <form v-else class="mt-3 space-y-3" @submit.prevent="correct">
-          <ErpLines v-model="correctionLines" :catalog="[]" :small-business="data.smallBusiness" periods />
-          <UFormField label="Grund" hint="optional, steht auf der Rechnungskorrektur">
-            <UInput v-model="correctionReason" :maxlength="300" class="w-full" />
-          </UFormField>
-          <div class="flex gap-2">
-            <UButton type="submit" :loading="busy === 'correct'">
-              Rechnungskorrektur erstellen
-            </UButton>
-            <UButton color="neutral" variant="ghost" @click="correcting = false">
-              Abbrechen
-            </UButton>
-          </div>
-        </form>
       </UCard>
 
       <UCard v-if="invoice.type === '380' && invoice.cancelledBy === null && invoice.creditedCents === 0">
@@ -632,22 +601,9 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
         <p class="text-sm text-muted">
           Eine festgeschriebene Rechnung wird nicht geändert, sondern durch eine Stornorechnung über alle Positionen aufgehoben. Danach kannst du eine neue Rechnung schreiben.
         </p>
-        <UButton v-if="!confirmCancel" class="mt-3" color="error" variant="outline" @click="confirmCancel = true">
-          Stornieren …
+        <UButton class="mt-3" color="error" variant="outline" :loading="busy === 'cancel'" @click="startCredit('cancel')">
+          Entwurf für Stornorechnung
         </UButton>
-        <form v-else class="mt-3 space-y-2" @submit.prevent="cancel">
-          <UFormField label="Grund" hint="optional, steht auf der Stornorechnung">
-            <UInput v-model="cancelReason" :maxlength="300" class="w-full" />
-          </UFormField>
-          <div class="flex gap-2">
-            <UButton type="submit" color="error" :loading="busy === 'cancel'">
-              Stornorechnung erstellen
-            </UButton>
-            <UButton color="neutral" variant="ghost" @click="confirmCancel = false">
-              Abbrechen
-            </UButton>
-          </div>
-        </form>
       </UCard>
 
       <UCard>

@@ -214,6 +214,8 @@ export interface InvoiceDetail extends InvoiceSummary {
   hash: string | null
   /** The time entries this draft bills (module 6). */
   timeEntryIds: number[]
+  /** Draft of a cancellation or correction: the invoice's amount before it; else null. */
+  previousGrossCents: number | null
   /** Cancellation and Rechnungskorrekturen to this invoice, or for a 381 the invoice it refers to. */
   related: { id: number, number: string, issueDate: string, grossCents: number, correction: boolean }[]
 }

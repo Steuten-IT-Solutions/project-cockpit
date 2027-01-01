@@ -14,5 +14,7 @@ export default defineEventHandler(async (event) => {
   if (vat?.check) await invoices.event(erp.pool, id, 'vat-check', checkSummary(vat.check), erp.now())
   if (vat?.refusal) refuse(vat.refusal)
   const number = await erpAction(() => invoices.finalize(id, erp.engine, erp.master, erp.today(), erp.now()))
-  return { number, message: `Rechnung ${number} festgeschrieben.${vat?.warning ? ` ${vat.warning}` : ''}` }
+  const document = await invoices.find(id, erp.today())
+  const name = document?.type !== '381' ? 'Rechnung' : document.correction ? 'Rechnungskorrektur' : 'Stornorechnung'
+  return { number, message: `${name} ${number} festgeschrieben.${vat?.warning ? ` ${vat.warning}` : ''}` }
 })

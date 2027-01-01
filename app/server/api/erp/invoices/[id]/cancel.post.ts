@@ -1,10 +1,8 @@
-import { cleanText } from '#shared/lib/erp'
 import { InvoiceRepository } from '../../../../lib/erp/invoices'
 
+// A draft of a Stornorechnung over the whole invoice; finalizing it cancels the invoice.
 export default defineEventHandler(async (event) => {
   await requireUser(event)
   const erp = useErp(event)
-  const reason = cleanText((await readObject(event)).reason, 300)
-  const result = await erpAction(() => new InvoiceRepository(erp.pool).cancel(idParam(event), reason, erp.engine, erp.master, erp.today(), erp.now()))
-  return { ...result, message: `Stornorechnung ${result.number} erstellt.` }
+  return { id: await erpAction(() => new InvoiceRepository(erp.pool).draftCredit(idParam(event), false, null, null, erp.now())) }
 })
