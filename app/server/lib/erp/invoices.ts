@@ -34,6 +34,12 @@ export interface DraftInput {
 
 export type Seller = PartyDocument & { iban: string, bic: string | null, bankName: string | null }
 
+/**
+ * SQL condition: the 381 with this table alias was not taken back (see retract()). Every query that
+ * subtracts cancellations or corrections needs it.
+ */
+export const notRetracted = (alias: string) => `NOT EXISTS (SELECT 1 FROM invoice_retractions x WHERE x.invoice_id = ${alias}.id)`
+
 const SUMMARY = `SELECT i.id, i.type, i.status, i.number, i.customer_id AS customerId, c.name AS customerName, i.project_id AS projectId,
   i.issue_date AS issueDate, i.delivery_date AS deliveryDate, i.due_date AS dueDate, i.net_cents AS netCents, i.tax_cents AS taxCents,
   i.gross_cents AS grossCents, i.payment_days AS paymentDays, i.skonto_bp AS skontoBp, i.skonto_days AS skontoDays, i.note, i.hash, c.email AS customerEmail,
@@ -42,21 +48,23 @@ const SUMMARY = `SELECT i.id, i.type, i.status, i.number, i.customer_id AS custo
   (SELECT COALESCE(MAX(r.level), 0) FROM invoice_reminders r WHERE r.invoice_id = i.id) AS reminderLevel,
   (SELECT MAX(e.created_at) FROM invoice_events e WHERE e.invoice_id = i.id AND e.event = 'sent') AS sentAt,
   pre.number AS precedingNumber, i.partial AS correction, IF(i.status = 'final', i.language, c.language) AS language,
-  (SELECT s.number FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.type = '381' AND s.partial = 0 AND s.status = 'final' ORDER BY s.id LIMIT 1) AS cancelledBy,
-  (SELECT COALESCE(SUM(s.gross_cents), 0) FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.type = '381' AND s.partial = 1 AND s.status = 'final') AS creditedCents
+  (SELECT s.number FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.type = '381' AND s.partial = 0 AND s.status = 'final' AND ${notRetracted('s')} ORDER BY s.id LIMIT 1) AS cancelledBy,
+  (SELECT COALESCE(SUM(s.gross_cents), 0) FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.type = '381' AND s.partial = 1 AND s.status = 'final' AND ${notRetracted('s')}) AS creditedCents,
+  EXISTS (SELECT 1 FROM invoice_retractions x WHERE x.invoice_id = i.id) AS retracted
   FROM invoices i JOIN customers c ON c.id = i.customer_id LEFT JOIN invoices pre ON pre.id = i.preceding_invoice_id`
 
-type SummaryRow = Omit<InvoiceSummary, 'state' | 'correction' | 'language'> & { language: string, correction: number | boolean, paymentDays: number, note: string | null, hash: string | null, customerEmail: string | null }
+type SummaryRow = Omit<InvoiceSummary, 'state' | 'correction' | 'retracted' | 'language'> & { language: string, correction: number | boolean, retracted: number | boolean, paymentDays: number, note: string | null, hash: string | null, customerEmail: string | null }
 
-function summary(row: SummaryRow, today: string): Omit<SummaryRow, 'correction' | 'language'> & { correction: boolean, language: Language, state: InvoiceSummary['state'] } {
+function summary(row: SummaryRow, today: string): Omit<SummaryRow, 'correction' | 'retracted' | 'language'> & { correction: boolean, retracted: boolean, language: Language, state: InvoiceSummary['state'] } {
   const paidCents = num(row.paidCents)
   const skontoPaidCents = num(row.skontoPaidCents)
   const reminderLevel = num(row.reminderLevel)
   const creditedCents = num(row.creditedCents)
   const correction = Number(row.correction) === 1
+  const retracted = Number(row.retracted) === 1
   return {
-    ...row, paidCents, skontoPaidCents, creditedCents, correction, reminderLevel, language: languageOf(row.language), netCents: num(row.netCents), taxCents: num(row.taxCents), grossCents: num(row.grossCents),
-    state: invoiceState({ ...row, paidCents, skontoPaidCents, creditedCents, correction, cancelled: row.cancelledBy !== null }, today),
+    ...row, paidCents, skontoPaidCents, creditedCents, correction, retracted, reminderLevel, language: languageOf(row.language), netCents: num(row.netCents), taxCents: num(row.taxCents), grossCents: num(row.grossCents),
+    state: invoiceState({ ...row, paidCents, skontoPaidCents, creditedCents, correction, retracted, cancelled: row.cancelledBy !== null }, today),
   }
 }
 
@@ -123,7 +131,7 @@ export class InvoiceRepository {
       rows<{ id: number }>(this.pool, 'SELECT id FROM time_entries WHERE invoice_id = ? ORDER BY work_date, id', [id]),
       rows<{ id: number, number: string, issueDate: string, grossCents: number, correction: number }>(this.pool,
         `SELECT id, number, issue_date AS issueDate, gross_cents AS grossCents, partial AS correction FROM invoices
-        WHERE status = 'final' AND (preceding_invoice_id = ? OR id = (SELECT preceding_invoice_id FROM invoices WHERE id = ?)) ORDER BY chain_no`, [id, id]),
+        WHERE status = 'final' AND ((preceding_invoice_id = ? AND ${notRetracted('invoices')}) OR id = (SELECT preceding_invoice_id FROM invoices WHERE id = ?)) ORDER BY chain_no`, [id, id]),
     ])
     return {
       ...summary(row, today), lines, events, reminders,
@@ -325,7 +333,7 @@ export class InvoiceRepository {
       const what = partialLines === null ? 'storniert' : 'korrigiert'
       if (original.status !== 'final' || original.type !== '380') throw new InvoiceError(`Nur festgeschriebene Rechnungen können ${what} werden.`)
       const earlier = await rows<{ partial: number, grossCents: number }>(db,
-        `SELECT partial, gross_cents AS grossCents FROM invoices WHERE preceding_invoice_id = ? AND type = '381'`, [id])
+        `SELECT partial, gross_cents AS grossCents FROM invoices WHERE preceding_invoice_id = ? AND type = '381' AND ${notRetracted('invoices')}`, [id])
       if (earlier.some(e => Number(e.partial) === 0)) throw new InvoiceError('Die Rechnung ist bereits storniert.')
       const credited = earlier.reduce((sum, e) => sum + num(e.grossCents), 0)
       const smallBusiness = original.smallBusiness === 1
@@ -350,6 +358,29 @@ export class InvoiceRepository {
       })
       await this.event(db, id, partialLines === null ? 'cancelled' : 'corrected', detail(number), now)
       return { id: newId, number }
+    })
+  }
+
+  /**
+   * Takes back a cancellation or correction that was never sent, e.g. because of a wrong amount.
+   * A document the customer has can only be corrected by another document, so that is refused. The
+   * document keeps its number (numbers need not be consecutive, UStAE 14.5 Abs. 10) and its files.
+   */
+  async retract(id: number, reason: string | null, now: string): Promise<string> {
+    return transaction(this.pool, async (db) => {
+      const preceding = await one<{ id: number | null }>(db, 'SELECT preceding_invoice_id AS id FROM invoices WHERE id = ?', [id])
+      // Same lock as credit(), so the sum of the corrections cannot change meanwhile.
+      if (preceding?.id) await one(db, 'SELECT id FROM invoices WHERE id = ? FOR UPDATE', [preceding.id])
+      const document = await one<{ number: string, type: string, status: string, sent: number, retracted: number }>(db,
+        `SELECT i.number, i.type, i.status, EXISTS (SELECT 1 FROM invoice_events e WHERE e.invoice_id = i.id AND e.event = 'sent') AS sent,
+          NOT ${notRetracted('i')} AS retracted FROM invoices i WHERE i.id = ? FOR UPDATE`, [id])
+      if (!preceding?.id || document === null || document.type !== '381' || document.status !== 'final') throw new InvoiceError('Nur Rechnungskorrekturen und Stornorechnungen können zurückgezogen werden.')
+      if (Number(document.retracted) === 1) throw new InvoiceError(`${document.number} ist schon zurückgezogen.`)
+      if (Number(document.sent) === 1) throw new InvoiceError(`${document.number} wurde schon verschickt und kann nicht mehr zurückgezogen werden.`)
+      await exec(db, 'INSERT INTO invoice_retractions (invoice_id, reason, created_at) VALUES (?, ?, ?)', [id, reason, now])
+      await this.event(db, id, 'retracted', reason, now)
+      await this.event(db, preceding.id, 'credit-retracted', `${document.number}${reason ? `: ${reason}` : ''}`, now)
+      return document.number
     })
   }
 

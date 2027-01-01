@@ -177,6 +177,15 @@ async function correct() {
     await navigateTo(`/erp/invoice?id=${result.id}`)
   }
 }
+// Takes back a correction or cancellation the customer never got.
+const confirmRetract = ref(false)
+const retractReason = ref('')
+async function retract() {
+  if (await run('retract', () => cockpitPost(`/api/erp/invoices/${id.value}/retract`, { reason: retractReason.value })) !== null) {
+    confirmRetract.value = false
+    await refresh()
+  }
+}
 const title = computed(() => invoice.value?.type !== '381' ? 'Rechnung' : invoice.value.correction ? 'Rechnungskorrektur' : 'Stornorechnung')
 const open = computed(() => (invoice.value === null ? 0 : openAmount(invoice.value)))
 
@@ -232,7 +241,7 @@ async function sendReminder() {
 
 const EVENTS: Record<string, string> = {
   'created': 'Angelegt', 'finalized': 'Festgeschrieben', 'sent': 'Gesendet an', 'payment': 'Zahlung', 'payment-deleted': 'Zahlung gelöscht', 'payment-date': 'Zahlungsdatum angepasst',
-  'reminded': 'Gemahnt', 'cancelled': 'Storniert', 'corrected': 'Rechnungskorrektur', 'vat-check': 'USt-IdNr. beim BZSt geprüft',
+  'reminded': 'Gemahnt', 'cancelled': 'Storniert', 'corrected': 'Rechnungskorrektur', 'retracted': 'Zurückgezogen', 'credit-retracted': 'Zurückgezogen:', 'vat-check': 'USt-IdNr. beim BZSt geprüft',
 }
 const state = computed(() => INVOICE_STATES[invoice.value?.state ?? 'draft']!)
 // Files open in a new tab, or as a download in the installed app (see useOpenFile).
@@ -459,7 +468,7 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
               ZUGFeRD-PDF mit eingebetteter E-Rechnung (XML). Festgeschrieben, Prüfsumme {{ invoice.hash?.slice(0, 12) }}…
             </p>
           </UCard>
-          <UCard>
+          <UCard v-if="!invoice.retracted">
             <template #header>
               <h2 class="font-semibold text-highlighted">
                 Per E-Mail senden
@@ -558,6 +567,33 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
           </template>
         </UCard>
       </div>
+
+      <UCard v-if="invoice.type === '381' && !invoice.retracted && invoice.sentAt === null">
+        <template #header>
+          <h2 class="font-semibold text-highlighted">
+            Zurückziehen
+          </h2>
+        </template>
+        <p class="text-sm text-muted">
+          Nur möglich, solange der Kunde das Dokument nicht bekommen hat, auch nicht auf anderem Weg als über das ERP. Es bleibt mit seiner Nummer gespeichert, zählt aber nicht mehr. Danach kannst du in der Rechnung {{ invoice.precedingNumber }} neu korrigieren oder stornieren.
+        </p>
+        <UButton v-if="!confirmRetract" class="mt-3" color="error" variant="outline" icon="i-lucide-undo-2" @click="confirmRetract = true">
+          Zurückziehen …
+        </UButton>
+        <form v-else class="mt-3 space-y-2" @submit.prevent="retract">
+          <UFormField label="Grund" hint="optional, nur für deine Unterlagen">
+            <UInput v-model="retractReason" :maxlength="300" class="w-full" />
+          </UFormField>
+          <div class="flex gap-2">
+            <UButton type="submit" color="error" :loading="busy === 'retract'">
+              Der Kunde hat es nicht, zurückziehen
+            </UButton>
+            <UButton color="neutral" variant="ghost" @click="confirmRetract = false">
+              Abbrechen
+            </UButton>
+          </div>
+        </form>
+      </UCard>
 
       <UCard v-if="invoice.type === '380' && invoice.cancelledBy === null && invoice.creditedCents < invoice.grossCents">
         <template #header>

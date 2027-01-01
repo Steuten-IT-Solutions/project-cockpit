@@ -18,6 +18,7 @@ export default defineEventHandler(async (event) => {
     if (invoice === null) refuse('Die Rechnung existiert nicht.')
     const file = await repository.file(id, 'pdf')
     if (invoice.status !== 'final' || file === null) refuse('Bitte schreibe die Rechnung zuerst fest.')
+    if (invoice.retracted) refuse('Das Dokument ist zurückgezogen und kann nicht mehr verschickt werden.')
     const to = recipient(body.to, invoice.customerEmail)
     const [settings, customer] = await Promise.all([erp.master.settings(), erp.master.customer(invoice.customerId)])
     const document = invoice.type !== '381' ? 'invoice' : invoice.correction ? 'correction' : 'cancellation'

@@ -4,7 +4,7 @@ import { ASSET_KINDS, ASSET_METHODS, ASSET_ORIGINS, DISPOSAL_KINDS } from '#shar
 import { expenseCents, splitSigned } from '#shared/lib/expenses'
 import { TripRepository } from './trips'
 import { yearDepreciation } from './assets'
-import type { InvoiceRepository } from './invoices'
+import { type InvoiceRepository, notRetracted } from './invoices'
 import { num, rows } from './sql'
 import { zip, type ZipEntry } from './zip'
 
@@ -27,13 +27,14 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
   const date = now
 
   const outgoing = await rows<{ id: number, type: string, number: string, issueDate: string, deliveryDate: string, dueDate: string, buyer: string,
-    net: number, tax: number, gross: number, preceding: string | null, partial: number, hash: string, paid: number, skonto: number }>(pool,
+    net: number, tax: number, gross: number, preceding: string | null, partial: number, retracted: number, hash: string, paid: number, skonto: number }>(pool,
   `SELECT i.id, i.type, i.number, i.issue_date AS issueDate, i.delivery_date AS deliveryDate, i.due_date AS dueDate, i.buyer, i.net_cents AS net,
-    i.tax_cents AS tax, i.gross_cents AS gross, p.number AS preceding, i.partial, i.hash,
+    i.tax_cents AS tax, i.gross_cents AS gross, p.number AS preceding, i.partial, i.hash, NOT ${notRetracted('i')} AS retracted,
     (SELECT COALESCE(SUM(amount_cents), 0) FROM invoice_payments x WHERE x.invoice_id = i.id) AS paid,
     (SELECT COALESCE(SUM(skonto_cents), 0) FROM invoice_payments x WHERE x.invoice_id = i.id) AS skonto
     FROM invoices i LEFT JOIN invoices p ON p.id = i.preceding_invoice_id
     WHERE i.status = 'final' AND i.issue_date BETWEEN ? AND ? ORDER BY i.chain_no`, [from, to])
+  const taken = (i: { retracted: number }) => Number(i.retracted) === 1 ? ' (zurückgezogen, nie verschickt)' : ''
   for (const inv of outgoing) {
     const docs = await rows<{ kind: string, content: Buffer }>(pool, 'SELECT kind, content FROM invoice_documents WHERE invoice_id = ?', [inv.id])
     for (const d of docs) entries.push({ name: `Ausgangsrechnungen/${inv.number}.${d.kind}`, content: d.content, date })
@@ -43,7 +44,7 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
     content: csv(['Nummer', 'Art', 'Rechnungsdatum', 'Leistungsdatum', 'Fällig', 'Kunde', 'USt-IdNr. Kunde', 'Netto', 'USt', 'Brutto', 'Bezahlt', 'Skonto', 'Bezieht sich auf', 'Prüfsumme'],
       outgoing.map((i) => {
         const buyer = JSON.parse(i.buyer) as { name: string, vatId?: string | null }
-        return [i.number, i.type !== '381' ? 'Rechnung' : Number(i.partial) === 1 ? 'Rechnungskorrektur' : 'Stornorechnung', day(i.issueDate), day(i.deliveryDate), day(i.dueDate), buyer.name, buyer.vatId ?? null,
+        return [i.number, i.type !== '381' ? 'Rechnung' : Number(i.partial) === 1 ? `Rechnungskorrektur${taken(i)}` : `Stornorechnung${taken(i)}`, day(i.issueDate), day(i.deliveryDate), day(i.dueDate), buyer.name, buyer.vatId ?? null,
           csvAmount(num(i.net)), csvAmount(num(i.tax)), csvAmount(num(i.gross)), csvAmount(num(i.paid)), csvAmount(num(i.skonto)), i.preceding, i.hash]
       })),
   })
@@ -174,12 +175,14 @@ export async function yearReport(pool: Pool, year: number, smallBusiness: boolea
   const from = `${year}-01-01`
   const to = `${year}-12-31`
   const signed = `CASE WHEN i.type = '381' THEN -1 ELSE 1 END`
+  // Cancellations and corrections taken back before they were sent do not count.
+  const counts = `i.status = 'final' AND ${notRetracted('i')}`
   const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, invoiced: 0, received: 0, expensesPaid: 0, expensesInvoiced: 0 }))
   const credit = "IF(kind = 'credit', -1, 1)"
   const byMonth = async (sql: string, key: keyof typeof months[number], params: unknown[] = [from, to]) => {
     for (const r of await rows<{ m: number, s: unknown }>(pool, sql, params)) months[r.m - 1]![key] = num(r.s)
   }
-  await byMonth(`SELECT MONTH(i.issue_date) AS m, SUM(${signed} * i.net_cents) AS s FROM invoices i WHERE i.status = 'final' AND i.issue_date BETWEEN ? AND ? GROUP BY m`, 'invoiced')
+  await byMonth(`SELECT MONTH(i.issue_date) AS m, SUM(${signed} * i.net_cents) AS s FROM invoices i WHERE ${counts} AND i.issue_date BETWEEN ? AND ? GROUP BY m`, 'invoiced')
   await byMonth('SELECT MONTH(paid_on) AS m, SUM(amount_cents) AS s FROM invoice_payments WHERE paid_on BETWEEN ? AND ? GROUP BY m', 'received')
   // Credit notes and refunds of suppliers (kind = 'credit') count against the expenses.
   // Paid expenses count what left the account: the debited amount where it differed from the invoice.
@@ -193,11 +196,11 @@ export async function yearReport(pool: Pool, year: number, smallBusiness: boolea
   await byMonth(`SELECT MONTH(issue_date) AS m, SUM(${credit} * gross_cents) AS s FROM incoming_invoices WHERE status <> 'discarded' AND issue_date BETWEEN ? AND ? GROUP BY m`, 'expensesInvoiced')
 
   const customers = (await rows<{ name: string, net: unknown }>(pool, `SELECT c.name, SUM(${signed} * i.net_cents) AS net FROM invoices i JOIN customers c ON c.id = i.customer_id
-    WHERE i.status = 'final' AND i.issue_date BETWEEN ? AND ? GROUP BY c.id, c.name ORDER BY net DESC`, [from, to])).map(r => ({ name: r.name, net: num(r.net) }))
+    WHERE ${counts} AND i.issue_date BETWEEN ? AND ? GROUP BY c.id, c.name ORDER BY net DESC`, [from, to])).map(r => ({ name: r.name, net: num(r.net) }))
 
   const projectMap = new Map<string, { revenue: number, expenses: number }>()
   for (const r of await rows<{ name: string | null, s: unknown }>(pool, `SELECT p.name, SUM(${signed} * i.net_cents) AS s FROM invoices i LEFT JOIN projects p ON p.id = i.project_id
-    WHERE i.status = 'final' AND i.issue_date BETWEEN ? AND ? GROUP BY p.name`, [from, to])) {
+    WHERE ${counts} AND i.issue_date BETWEEN ? AND ? GROUP BY p.name`, [from, to])) {
     projectMap.set(r.name ?? 'ohne Projekt', { revenue: num(r.s), expenses: 0 })
   }
   // An incoming invoice split across projects counts for each with its share of what it
@@ -231,15 +234,15 @@ export async function yearReport(pool: Pool, year: number, smallBusiness: boolea
     .map(i => ({ ...i, grossCents: num(i.grossCents), originalNetCents: num(i.originalNetCents), originalTaxCents: num(i.originalTaxCents) })))
 
   const [sums] = await rows<{ net: unknown, tax: unknown }>(pool, `SELECT SUM(${signed} * i.net_cents) AS net, SUM(${signed} * i.tax_cents) AS tax FROM invoices i
-    WHERE i.status = 'final' AND i.issue_date BETWEEN ? AND ?`, [from, to])
+    WHERE ${counts} AND i.issue_date BETWEEN ? AND ?`, [from, to])
   // Open at the end of the year (or today, for the current year): finalized, not cancelled,
   // gross minus payments, deducted Skonto and Rechnungskorrekturen up to that day, where that is above 0.
   const [open] = await rows<{ s: unknown }>(pool, `SELECT SUM(GREATEST(0, i.gross_cents
       - (SELECT COALESCE(SUM(amount_cents + skonto_cents), 0) FROM invoice_payments x WHERE x.invoice_id = i.id AND x.paid_on <= ?)
       - (SELECT COALESCE(SUM(k.gross_cents), 0) FROM invoices k WHERE k.preceding_invoice_id = i.id AND k.type = '381' AND k.partial = 1
-          AND k.status = 'final' AND k.issue_date <= ?))) AS s
+          AND k.status = 'final' AND ${notRetracted('k')} AND k.issue_date <= ?))) AS s
     FROM invoices i WHERE i.status = 'final' AND i.type = '380' AND i.issue_date <= ?
-    AND NOT EXISTS (SELECT 1 FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.partial = 0 AND s.status = 'final' AND s.issue_date <= ?)`, [to, to, to, to])
+    AND NOT EXISTS (SELECT 1 FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.partial = 0 AND s.status = 'final' AND ${notRetracted('s')} AND s.issue_date <= ?)`, [to, to, to, to])
   const [payables] = await rows<{ s: unknown }>(pool, `SELECT SUM(${credit} * gross_cents) AS s FROM incoming_invoices WHERE status <> 'discarded' AND issue_date <= ?
     AND (paid_on IS NULL OR paid_on > ?)`, [to, to])
   // Skonto reduces taxable amount and output VAT in the period it was deducted (§ 17 Abs. 1 UStG).
