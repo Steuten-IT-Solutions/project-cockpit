@@ -10,6 +10,8 @@ export default defineEventHandler(async (event) => {
   if (invoice === null) throw createError({ statusCode: 404, statusMessage: 'Die Rechnung existiert nicht.' })
   return erpAction(async () => {
     const [settings, customer] = await Promise.all([erp.master.settings(), erp.master.customer(invoice.customerId)])
-    return { ...nextReminder(invoice, settings, erp.today(), customer === null ? null : addressee(customer)), to: invoice.customerEmail }
+    // The page shows the plain text; the HTML version with its image is only needed for sending.
+    const { html: _html, ...reminder } = nextReminder(invoice, settings, erp.today(), customer === null ? null : addressee(customer))
+    return { ...reminder, to: invoice.customerEmail }
   })
 })

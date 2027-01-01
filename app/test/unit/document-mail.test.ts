@@ -20,7 +20,29 @@ const values: DocumentMailValues = {
 // The texts as the migration stores them: what customers really get.
 const [german, english] = [...readFileSync(join(import.meta.dirname, '../../../migrations/0070_invoice_mail_text.sql'), 'utf8').matchAll(/mail_text_invoice(?:_en)? = '(\{anrede\}\n[^']+)'/g)].map(m => m[1]!) as [string, string]
 
+const stored = Object.fromEntries([...readFileSync(join(import.meta.dirname, '../../../migrations/0071_document_mail_texts.sql'), 'utf8').matchAll(/SET mail_text_(\w+) = '([^']+)'/g)].map(m => [m[1]!, m[2]!]))
+
 describe('documentMail', () => {
+  it('has a text with layout for every other kind of document', () => {
+    const quote = documentMail(stored.quote!, { ...values, kind: 'quote', number: 'A-1', payment: null, terms: true }, settings, '2027-01-01')
+    expect(quote.text).toContain('Angebotsnummer: A-1\nDatum: 01.01.2027\nGültig bis: 15.01.2027\nGesamtbetrag: 191,25')
+    expect(quote.text).toContain('als zweite PDF bei.')
+    expect(documentMail(stored.quote!, { ...values, kind: 'quote', payment: null }, settings, '2027-01-01').text).not.toContain('Geschäftsbedingungen')
+    const order = documentMail(stored.order!, { ...values, kind: 'order', number: 'AB-1', payment: null, reference: 'A-1', deliveryDate: '2027-02-01' }, settings, '2027-01-01')
+    expect(order.text).toContain('Angebot: A-1\nLeistung bis: 01.02.2027')
+    // Cancellations and corrections share one stored text.
+    const cancelled = documentMail(stored.cancellation!, { ...values, kind: 'cancellation', number: 'R-2', payment: null, reference: 'R-1' }, settings, '2027-01-01')
+    expect(cancelled.text).toContain('unsere Stornorechnung R-2 als PDF. Sie hebt die Rechnung R-1 vollständig auf')
+    expect(cancelled.text).toContain('Storniert: R-1\nStornobetrag: 191,25')
+    const corrected = documentMail(stored.cancellation_en!, { ...values, language: 'en', kind: 'correction', number: 'R-2', payment: null, reference: 'R-1' }, settings, '2027-01-01')
+    expect(corrected.text).toContain('our credit note R-2 attached as a PDF. It reduces the amount of invoice R-1 by €191.25.')
+    for (const mail of [quote, order, cancelled, corrected]) {
+      expect(mail.html).not.toBeNull()
+      expect(mail.text).not.toMatch(/\{\w+\}|IBAN|\n{3}/)
+    }
+    expect(Object.keys(stored)).toHaveLength(6)
+  })
+
   it('writes the invoice mail with box, payment sentence and signature', async () => {
     const mail = documentMail(german, values, settings, '2027-01-01')
     expect(mail.text).toBe(`Sehr geehrter Herr Muster,

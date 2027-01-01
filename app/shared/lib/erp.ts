@@ -448,48 +448,39 @@ export const REMINDER_LEVELS: Record<number, string> = REMINDER_TITLES.de
 /** Days the customer gets after a reminder. */
 export const REMINDER_DAYS = 10
 
-/** Text of a reminder e-mail (formal "Sie" towards customers in German). */
-export function reminderText(r: { level: number, number: string, issueDate: string, dueDate: string, openCents: number, newDueDate: string, sellerName: string, iban: string, contactName: string | null, person?: PersonName | null }, language: Language = 'de'): string {
+/**
+ * Text of a reminder e-mail (formal "Sie" towards customers in German). The box with amount,
+ * deadline and bank details and the signature are placeholders, filled by
+ * server/lib/erp/documentMail.ts.
+ */
+export function reminderText(r: { level: number, number: string, issueDate: string, dueDate: string, newDueDate: string, person?: PersonName | null }, language: Language = 'de'): string {
   const d = (date: string) => dateIn(language, date)
-  const signature = [r.contactName ?? r.sellerName, r.contactName !== null ? r.sellerName : '']
   if (language === 'en') {
     const opening = r.level === 1
       ? `This may have escaped your attention: our invoice ${r.number} of ${d(r.issueDate)} was due on ${d(r.dueDate)}, and we have not yet received your payment.`
       : `Despite our ${r.level === 2 ? 'payment reminder' : 'first reminder'}, we have not yet received payment of our invoice ${r.number} of ${d(r.issueDate)} (due on ${d(r.dueDate)}).`
     return [
       greeting('en', r.person ?? null),
-      '',
       opening,
-      '',
-      `Amount outstanding: ${moneyIn('en', r.openCents)}`,
-      `Please transfer the amount by ${d(r.newDueDate)} to the account ${ibanText(r.iban)}, quoting the invoice number ${r.number}.`,
-      '',
-      'If your payment has crossed with this message, please disregard it.',
-      '',
-      'The invoice is attached to this e-mail once more.',
-      '',
+      '{uebersicht}',
+      `Please transfer the outstanding amount by ${d(r.newDueDate)}, quoting the invoice number. The invoice is attached to this e-mail once more.`,
+      'If your payment has crossed with this message, please disregard it. If you have any questions, simply reply to this e-mail.',
       'Kind regards',
-      ...signature,
-    ].join('\n').trimEnd() + '\n'
+      '{signatur}',
+    ].join('\n\n')
   }
   const opening = r.level === 1
     ? `sicher ist es Ihrer Aufmerksamkeit entgangen: Unsere Rechnung ${r.number} vom ${d(r.issueDate)} war am ${d(r.dueDate)} fällig, ein Zahlungseingang ist bei uns bisher nicht verzeichnet.`
     : `leider konnten wir zu unserer Rechnung ${r.number} vom ${d(r.issueDate)} (fällig am ${d(r.dueDate)}) trotz ${r.level === 2 ? 'unserer Zahlungserinnerung' : 'unserer Mahnung'} noch keinen Zahlungseingang feststellen.`
   return [
     greeting('de', r.person ?? null),
-    '',
     opening,
-    '',
-    `Offener Betrag: ${euro(r.openCents)}`,
-    `Bitte überweisen Sie den Betrag bis zum ${d(r.newDueDate)} auf das Konto ${ibanText(r.iban)} unter Angabe der Rechnungsnummer ${r.number}.`,
-    '',
-    'Sollte sich Ihre Zahlung mit diesem Schreiben überschnitten haben, betrachten Sie es bitte als gegenstandslos.',
-    '',
-    'Die Rechnung hängt dieser E-Mail noch einmal an.',
-    '',
+    '{uebersicht}',
+    `Bitte überweisen Sie den offenen Betrag bis zum ${d(r.newDueDate)} unter Angabe der Rechnungsnummer. Die Rechnung hängt dieser E-Mail noch einmal an.`,
+    'Sollte sich Ihre Zahlung mit diesem Schreiben überschnitten haben, betrachten Sie es bitte als gegenstandslos. Bei Fragen antworten Sie einfach auf diese E-Mail.',
     'Mit freundlichen Grüßen',
-    ...signature,
-  ].join('\n').trimEnd() + '\n'
+    '{signatur}',
+  ].join('\n\n')
 }
 
 export const DEFAULT_MAIL_TEXT = DEFAULT_MAIL_TEXTS.de

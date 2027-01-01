@@ -21,7 +21,7 @@ export default defineEventHandler(async (event) => {
     const kind = doc.kind
     // Text and subject in the language the document was issued in; the message below is the cockpit's (German).
     const mail = documentMail(textFor(settings, kind, doc.language), { kind, language: doc.language, number: file.number, issueDate: doc.issueDate, grossCents: doc.grossCents, dueDate: doc.validUntil,
-      person: customer === null ? null : addressee(customer), payment: null }, settings, erp.today())
+      person: customer === null ? null : addressee(customer), payment: null, reference: doc.quoteNumber, deliveryDate: doc.deliveryDate, terms: terms !== null }, settings, erp.today())
     const label = DOCUMENT_NAMES.de[kind]
     await sendDocument(erp.mail, settings, kind, to, mailSubject(doc.language, kind, file.number, settings?.name ?? ''), mail, [{ filename: `${file.number}.pdf`, contentType: 'application/pdf', content: file.content },
       ...(terms === null ? [] : [{ filename: termsFileName(terms.date), contentType: 'application/pdf', content: terms.content }])])
