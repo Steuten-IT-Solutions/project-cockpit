@@ -106,7 +106,9 @@ describe('orders for appointments', () => {
     expect(order).toMatchObject({ signerName: 'Erika Muster', earlyStart: false })
     expect(mailText()).toContain('Verschiebe ihn oder kläre das mit dem Kunden')
     const pdf = Buffer.from(await (await client.request(`/api/erp/signatures/${order.id}/file?part=signed`)).arrayBuffer())
-    expect(execFileSync('pdftotext', ['-layout', '-', '-'], { input: pdf }).toString()).toMatch(/Termin\s+\d\d\.\d\d\.\d{4} um 1[01]:00 Uhr/)
+    const printed = execFileSync('pdftotext', ['-layout', '-', '-'], { input: pdf }).toString()
+    expect(printed).toMatch(/Termin\s+\d\d\.\d\d\.\d{4} um 1[01]:00 Uhr/)
+    expect(printed.replace(/\s+/g, ' ')).toContain('Dieser Vertrag wurde elektronisch geschlossen und ist ohne Unterschrift gültig.')
   })
   it('leaves out the early start when the appointment is far away, and starts again after discarding', async () => {
     expect((await send('POST', '/api/calendar/event-order?id=late', ORDER)).status).toBe(200)
