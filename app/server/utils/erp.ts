@@ -5,6 +5,7 @@ import { InvoiceEngine } from '../lib/erp/engine'
 import { subscriptionFromBody, type TimeInput } from '../lib/erp/forms'
 import { draftInput, salesInput, timeInput } from '../lib/erp/input'
 import { type DraftInput, InvoiceError } from '../lib/erp/invoices'
+import type { SignatureServices } from '../lib/erp/signatures'
 import type { SalesInput, SalesKind } from '../lib/erp/sales'
 import { sendmailSender } from '../lib/erp/mail'
 import { MicrosoftGraph } from '../lib/graph/microsoft'
@@ -79,7 +80,14 @@ export function useErp(event: H3Event) {
     /** Today in the cockpit's time zone (invoice dates are local days). */
     today: () => today(config.timezone),
     now: () => utc(),
+    timezone: config.timezone,
   }
+}
+
+/** What signing on site needs (server/lib/erp/signatures.ts). */
+export function signatureServices(event: H3Event): SignatureServices {
+  const { engine, master, timezone, now } = useErp(event)
+  return { engine, master, timezone, now }
 }
 
 /**

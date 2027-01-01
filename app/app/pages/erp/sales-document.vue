@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { addDays, day, euro, type LineForm, lineToForm, ORDER_STATES, percentText, QUOTE_STATES, QUOTE_VALID_DAYS, quantity, UNITS } from '#shared/lib/erp'
-import type { CatalogItem, Choice, SalesDocument } from '#shared/types/erp'
+import type { CatalogItem, Choice, SalesDocument, SignatureSummary } from '#shared/types/erp'
 
 // One quote or order confirmation: edit the draft, issue it (number and PDF), send it,
 // record the customer's answer and turn it into an order or an invoice.
@@ -114,6 +114,18 @@ async function toInvoice() {
   const result = await run('invoice', () => cockpitPost<{ invoiceId: number, message: string }>(`/api/erp/sales/${id.value}/invoice`))
   if (result !== null) await navigateTo(`/erp/invoice?id=${result.invoiceId}`)
 }
+// Signatures the customer gave on site for this document (pages/erp/sign.vue).
+const { data: signed, refresh: refreshSigned } = await useFetch<{ signatures: SignatureSummary[] }>(() => `/api/erp/signatures?document=${isNew.value ? 0 : encodeURIComponent(id.value)}`, { immediate: !isNew.value })
+const signatures = computed(() => (signed.value?.signatures ?? []).filter(s => s.documentId === doc.value?.id))
+const signature = computed(() => signatures.value.find(s => s.signedAt !== null) ?? null)
+async function signOnSite() {
+  // One that was prepared but not signed is used again.
+  const open = signatures.value.find(s => s.signedAt === null)
+  const signatureId = open?.id ?? (await run('sign', () => cockpitPost<{ id: number }>('/api/erp/signatures', { documentId: doc.value?.id })))?.id
+  if (signatureId !== undefined) await navigateTo(`/erp/sign?id=${signatureId}`)
+  else await refreshSigned()
+}
+const { time } = useFormat()
 const statusLabel = computed(() => (kind.value === 'quote' ? QUOTE_STATES : ORDER_STATES)[doc.value?.status ?? 'draft'])
 // Files open in a new tab, or as a download in the installed app (see useOpenFile).
 const { open: openFile, openTab, busy: fileBusy } = useOpenFile()
@@ -227,6 +239,22 @@ const { open: openFile, openTab, busy: fileBusy } = useOpenFile()
                 Per E-Mail senden
               </UButton>
             </form>
+          </UCard>
+          <UCard v-if="signature || doc.status !== 'rejected'">
+            <template v-if="signature">
+              <p class="text-sm">
+                Unterschrieben von {{ signature.signerName }}, {{ time(signature.signedAt) }}
+              </p>
+              <UButton class="mt-2" color="neutral" variant="outline" icon="i-lucide-file-check" :loading="fileBusy" @click="openFile(`/api/erp/signatures/${signature.id}/file?part=signed`)">
+                Unterschriebenes PDF
+              </UButton>
+              <p v-if="signature.withdrawal" class="mt-2 text-xs text-muted">
+                {{ signature.earlyStart ? 'Der Kunde hat den Beginn vor Ablauf der Widerrufsfrist verlangt.' : 'Der Kunde hat keinen Beginn vor Ablauf der Widerrufsfrist (14 Tage) verlangt.' }}
+              </p>
+            </template>
+            <UButton v-else icon="i-lucide-signature" color="neutral" variant="outline" :loading="busy === 'sign'" @click="signOnSite">
+              Vor Ort unterschreiben lassen
+            </UButton>
           </UCard>
           <UCard>
             <div class="flex flex-wrap gap-2">

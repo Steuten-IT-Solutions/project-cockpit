@@ -24,6 +24,7 @@ export interface ErpWriter extends ErpReader {
   now: () => string
   /** Reads e-invoices (needed by drop_file, server/lib/mcp/inbox.ts). */
   engine: InvoiceEngine
+  timezone: string
 }
 
 type DraftTool = ToolDef<ErpWriter>

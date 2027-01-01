@@ -167,6 +167,9 @@ const salesLabel = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QU
         <UButton :to="`/erp/sales-document?id=new&kind=quote&customer=${customer.id}`" icon="i-lucide-file-pen-line" color="neutral" variant="outline" :disabled="customer.archived">
           Angebot
         </UButton>
+        <UButton :to="`/erp/signatures?customer=${customer.id}`" icon="i-lucide-signature" color="neutral" variant="outline" :disabled="customer.archived">
+          Unterschrift
+        </UButton>
         <UButton color="neutral" variant="ghost" :icon="customer.archived ? 'i-lucide-archive-restore' : 'i-lucide-archive'" :loading="busy === 'archive'" @click="archive">
           {{ customer.archived ? 'Aktivieren' : 'Archivieren' }}
         </UButton>

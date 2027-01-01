@@ -172,6 +172,53 @@ final class JsonDocument
         return WithdrawalPdf::render(self::party(self::map($data, 'seller'), true), HybridInvoice::fontDir(), self::logo($data));
     }
 
+    /**
+     * The PDF of what a customer signed on site, see SignaturePdf: title, seller, logo, facts
+     * (label, value), signatures (heading, sentences, strokes, caption) and the PDFs around the page
+     * (before, after) as base64.
+     *
+     * @param array<mixed> $data
+     */
+    public static function signature(array $data): string
+    {
+        $signatures = [];
+        foreach (self::list($data, 'signatures') as $item) {
+            $strokes = [];
+            foreach (self::list($item, 'strokes') as $stroke) {
+                $points = [];
+                foreach ($stroke as $point) {
+                    if (!is_array($point) || !is_int($point[0] ?? null) || !is_int($point[1] ?? null)) {
+                        throw new InvalidArgumentException('A point of a signature must be two integers.');
+                    }
+                    $points[] = [$point[0], $point[1]];
+                }
+                $strokes[] = $points;
+            }
+            $signatures[] = [
+                'heading' => self::string($item, 'heading'),
+                'sentences' => self::strings($item, 'sentences'),
+                'strokes' => $strokes,
+                'caption' => self::string($item, 'caption'),
+            ];
+        }
+        $files = static fn (string $key): array => array_map(static function (string $file): string {
+            $bytes = base64_decode($file, true);
+
+            return $bytes !== false ? $bytes : throw new InvalidArgumentException('An attached PDF is not valid base64.');
+        }, self::strings($data, $key));
+
+        return SignaturePdf::render(
+            self::party(self::map($data, 'seller'), true),
+            HybridInvoice::fontDir(),
+            self::logo($data),
+            self::string($data, 'title'),
+            array_map(static fn (array $f): array => ['label' => self::string($f, 'label'), 'value' => self::string($f, 'value')], self::list($data, 'facts')),
+            $signatures,
+            $files('before'),
+            $files('after'),
+        );
+    }
+
     /** @param array<mixed> $data */
     public static function mode(array $data): string
     {
@@ -268,6 +315,27 @@ final class JsonDocument
         foreach ($value as $item) {
             if (!is_array($item)) {
                 throw new InvalidArgumentException("Entries of '$key' must be objects.");
+            }
+            $items[] = $item;
+        }
+
+        return $items;
+    }
+
+    /**
+     * @param array<mixed> $data
+     * @return list<string>
+     */
+    private static function strings(array $data, string $key): array
+    {
+        $value = $data[$key] ?? null;
+        if (!is_array($value)) {
+            throw new InvalidArgumentException("Field '$key' must be a list.");
+        }
+        $items = [];
+        foreach ($value as $item) {
+            if (!is_string($item)) {
+                throw new InvalidArgumentException("Entries of '$key' must be strings.");
             }
             $items[] = $item;
         }

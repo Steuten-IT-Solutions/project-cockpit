@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { addressCountryLine } from '#shared/lib/countries'
 import type { Language } from '#shared/lib/language'
+import type { Stroke } from '#shared/lib/signatures'
 
 // The bridge to the PHP e-invoice code (bin/invoice.php). PHP keeps this job because
 // horstoeko/zugferd is the mature library for ZUGFeRD/XRechnung and CI checks its
@@ -68,6 +69,19 @@ export interface TermsDocument {
   logo?: { data: string, type: string } | null
 }
 
+/** What a customer signed on site, see src/Invoicing/SignaturePdf.php. */
+export interface SignatureDocument {
+  title: string
+  seller: PartyDocument
+  logo?: { data: string, type: string } | null
+  facts: { label: string, value: string }[]
+  /** Without strokes: the page to read before signing. */
+  signatures: { heading: string, sentences: string[], strokes: Stroke[], caption: string }[]
+  /** PDFs (base64) placed before and after the page with the signatures. */
+  before: string[]
+  after: string[]
+}
+
 /** The fields of an incoming e-invoice, see src/Invoicing/IncomingReader.php. */
 export interface IncomingFields {
   format: 'zugferd-pdf' | 'cii-xml' | 'ubl-xml'
@@ -115,12 +129,17 @@ export class InvoiceEngine {
     return Buffer.from(out.pdf, 'base64')
   }
 
+  async signature(document: SignatureDocument): Promise<Buffer> {
+    const out = await this.run('signature', Buffer.from(JSON.stringify(document), 'utf8')) as { pdf: string }
+    return Buffer.from(out.pdf, 'base64')
+  }
+
   /** The structured data of an incoming ZUGFeRD PDF, CII or UBL XML; EngineInputError if there is none. */
   async read(bytes: Buffer): Promise<IncomingFields> {
     return await this.run('read', bytes) as IncomingFields
   }
 
-  private run(command: 'render' | 'terms' | 'withdrawal' | 'read', input: Buffer): Promise<unknown> {
+  private run(command: 'render' | 'terms' | 'withdrawal' | 'signature' | 'read', input: Buffer): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const child = spawn(this.phpBinary, [join(this.phpDir, 'bin/invoice.php'), command], { stdio: ['pipe', 'pipe', 'pipe'] })
       const out: Buffer[] = []
