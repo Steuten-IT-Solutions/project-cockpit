@@ -117,6 +117,10 @@ final class JsonDocument
         if (isset($options['closing']) && ($mode === 'quote' || $mode === 'order') && self::optional($data, 'termsDate') !== null) {
             $options['closing'] .= "\n\n" . $words->get($mode === 'quote' ? 'quoteTerms' : 'orderTerms', $words->date(self::date($data, 'termsDate')));
         }
+        // Private customers: the withdrawal notice is attached as well.
+        if (isset($options['closing']) && ($mode === 'quote' || $mode === 'order') && ($data['withdrawal'] ?? null) === true) {
+            $options['closing'] .= "\n\n" . $words->get('withdrawal');
+        }
 
         return $options;
     }
@@ -139,6 +143,16 @@ final class JsonDocument
             HybridInvoice::fontDir(),
             self::logo($data),
         );
+    }
+
+    /**
+     * The PDF of the withdrawal notice for consumers: seller and optionally the logo.
+     *
+     * @param array<mixed> $data
+     */
+    public static function withdrawal(array $data): string
+    {
+        return WithdrawalPdf::render(self::party(self::map($data, 'seller'), true), HybridInvoice::fontDir(), self::logo($data));
     }
 
     /** @param array<mixed> $data */

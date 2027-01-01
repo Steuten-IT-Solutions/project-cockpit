@@ -211,9 +211,15 @@ const { open: openFile, openTab, busy: fileBusy } = useOpenFile()
               <UButton v-if="doc.termsDate" :loading="fileBusy" color="neutral" variant="outline" icon="i-lucide-scale" @click="openFile(`/api/erp/sales/${doc.id}/terms`)">
                 AGB ansehen
               </UButton>
+              <UButton v-if="doc.withdrawal" :loading="fileBusy" color="neutral" variant="outline" icon="i-lucide-undo-2" @click="openFile(`/api/erp/sales/${doc.id}/withdrawal`)">
+                Widerrufsbelehrung ansehen
+              </UButton>
             </div>
             <p class="mt-2 text-xs text-muted">
               {{ doc.termsDate ? `Die AGB (Stand: ${day(doc.termsDate)}) werden als eigene PDF mitgeschickt.` : 'Zu diesem Dokument gehören keine AGB.' }}
+              <template v-if="doc.withdrawal">
+                Als Privatkunde bekommt der Kunde auch die Widerrufsbelehrung.
+              </template>
             </p>
             <form class="mt-3 space-y-2" @submit.prevent="send">
               <UInput v-model="sendTo" type="email" placeholder="kunde@example.org" class="w-full" aria-label="Empfänger" />

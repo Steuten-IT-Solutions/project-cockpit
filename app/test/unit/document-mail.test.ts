@@ -28,6 +28,9 @@ describe('documentMail', () => {
     expect(quote.text).toContain('Angebotsnummer: A-1\nDatum: 01.01.2027\nGültig bis: 15.01.2027\nGesamtbetrag: 191,25')
     expect(quote.text).toContain('als zweite PDF bei.')
     expect(documentMail(stored.quote!, { ...values, kind: 'quote', payment: null }, settings, '2027-01-01').text).not.toContain('Geschäftsbedingungen')
+    const consumer = documentMail(stored.quote!, { ...values, kind: 'quote', payment: null, terms: true, withdrawal: true }, settings, '2027-01-01')
+    expect(consumer.text).toContain('als zweite PDF bei. Auch die Belehrung über Ihr Widerrufsrecht als Verbraucher ist angehängt.')
+    expect(quote.text).not.toContain('Widerruf')
     const order = documentMail(stored.order!, { ...values, kind: 'order', number: 'AB-1', payment: null, reference: 'A-1', deliveryDate: '2027-02-01' }, settings, '2027-01-01')
     expect(order.text).toContain('Angebot: A-1\nLeistung bis: 01.02.2027')
     // Cancellations and corrections share one stored text.

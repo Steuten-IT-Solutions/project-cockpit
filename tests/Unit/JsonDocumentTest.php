@@ -56,6 +56,22 @@ final class JsonDocumentTest extends TestCase
         self::assertStringContainsString('(Stand: 01.01.2027). Mit der Annahme dieses Angebots', $closing(['mode' => 'quote', 'termsDate' => '2027-01-01']));
         self::assertStringEndsWith('Geschäftsbedingungen (Stand: 01.01.2027).', $closing(['mode' => 'order', 'termsDate' => '2027-01-01']));
         self::assertSame('', $closing(['termsDate' => '2027-01-01']), 'An invoice never carries the notice.');
+        self::assertStringEndsWith("\n\nDie Belehrung über Ihr Widerrufsrecht als Verbraucher ist beigefügt.", $closing(['mode' => 'quote', 'termsDate' => '2027-01-01', 'withdrawal' => true]));
+        self::assertSame('', $closing(['withdrawal' => true]), 'An invoice never carries the withdrawal notice.');
+    }
+
+    public function testRendersTheStatutoryWithdrawalNotice(): void
+    {
+        $data = self::document();
+        $data['seller']['ownerName'] = 'Erika Beispiel';
+        $pages = array_map(static fn ($p): string => (string) preg_replace('/\s+/u', ' ', $p->getText()), (new Parser())->parseContent(JsonDocument::withdrawal($data))->getPages());
+        self::assertCount(3, $pages);
+        // The model of 19 June 2026: "Brief oder eine E-Mail", no fax; the blanks are filled.
+        foreach (['binnen vierzehn Tagen ohne Angabe von Gründen', 'Inhaber Erika Beispiel', 'ein mit der Post versandter Brief oder eine E-Mail', 'Haben Sie verlangt, dass die Dienstleistungen während der Widerrufsfrist beginnen soll'] as $part) {
+            self::assertStringContainsString($part, $pages[0]);
+        }
+        self::assertStringContainsString('(*) Unzutreffendes streichen.', $pages[1]);
+        self::assertStringContainsString('Ich verlange ausdrücklich', $pages[2]);
     }
 
     public function testRendersTheTerms(): void

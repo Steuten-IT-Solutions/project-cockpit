@@ -10,7 +10,8 @@ import { SIGNATURE_TILE } from './mailLogo'
 // placeholders (see mailText) a text can use four that stand for more than a word:
 //   {uebersicht}  a box with number, date and amount, and the bank details while money is owed
 //   {zahlung}     how to pay an invoice, or what a cancellation, correction or order means for paying
-//   {agb}         a note that the terms (AGB) are attached; empty without them
+//   {agb}         a note on the other PDFs: the terms (AGB) and, for private customers, the
+//                 withdrawal notice; empty without them
 //   {signatur}    the signature with logo and contact details
 // A text with {uebersicht} or {signatur} is sent with layout (HTML) plus a plain text version
 // for programs that show no HTML; any other text stays a plain text e-mail.
@@ -35,6 +36,8 @@ export interface DocumentMailValues {
   deliveryDate?: string | null
   /** Whether the terms (AGB) go with the e-mail. */
   terms?: boolean
+  /** Whether the withdrawal notice for consumers goes with it. */
+  withdrawal?: boolean
   /** Set for reminders: the new deadline. The box then shows what is owed. */
   reminder?: { newDueDate: string } | null
 }
@@ -105,12 +108,13 @@ function overview(v: DocumentMailValues, settings: CompanySettings | null, today
   return { amount: partly ? [w.open, moneyIn(l, pay.openCents)] : [label, moneyIn(l, v.grossCents)], facts, bankTitle: w.transfer, bank }
 }
 
-/** {agb}: the terms are a second PDF; that they apply is stated on the document itself. */
+/** {agb}: the other PDFs; that the terms apply is stated on the document itself. */
 function termsSentence(v: DocumentMailValues): string {
-  if (v.terms !== true) return ''
-  return v.language === 'en'
-    ? 'Our General Terms and Conditions (in German) are attached as a second PDF.'
-    : 'Unsere Allgemeinen Geschäftsbedingungen liegen als zweite PDF bei.'
+  const en = v.language === 'en'
+  return [
+    v.terms !== true ? null : en ? 'Our General Terms and Conditions (in German) are attached as a second PDF.' : 'Unsere Allgemeinen Geschäftsbedingungen liegen als zweite PDF bei.',
+    v.withdrawal !== true ? null : en ? 'Information on your right of withdrawal as a consumer (in German) is attached as well.' : 'Auch die Belehrung über Ihr Widerrufsrecht als Verbraucher ist angehängt. Sollen wir schon während der Widerrufsfrist beginnen, schicken Sie uns bitte die Erklärung auf der letzten Seite zurück.',
+  ].filter(s => s !== null).join(' ')
 }
 
 /** {zahlung}; the sentences on cancellations, corrections and orders say the same as their PDF. */

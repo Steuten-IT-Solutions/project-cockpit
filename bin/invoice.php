@@ -10,6 +10,8 @@
  *                                stdout: {"pdf": base64, "xml": string|null}
  *   php bin/invoice.php terms    stdin: the terms (AGB) as text, date, seller and logo
  *                                stdout: {"pdf": base64}
+ *   php bin/invoice.php withdrawal  stdin: seller and logo for the withdrawal notice
+ *                                stdout: {"pdf": base64}
  *   php bin/invoice.php read     stdin: the bytes of an incoming XML or PDF
  *                                stdout: the fields of src/Invoicing/IncomingReader.php
  *
@@ -63,11 +65,18 @@ try {
             }
             answer(['pdf' => base64_encode(JsonDocument::terms($data))]);
             // no break: answer() ends the script
+        case 'withdrawal':
+            $data = json_decode($input, true, 32, JSON_THROW_ON_ERROR);
+            if (!is_array($data)) {
+                answer(['error' => 'The seller must be an object.'], 2);
+            }
+            answer(['pdf' => base64_encode(JsonDocument::withdrawal($data))]);
+            // no break: answer() ends the script
         case 'read':
             answer(IncomingReader::read($input));
             // no break
         default:
-            fwrite(STDERR, "Usage: php bin/invoice.php render|terms|read < input\n");
+            fwrite(STDERR, "Usage: php bin/invoice.php render|terms|withdrawal|read < input\n");
             exit(1);
     }
 } catch (InvalidArgumentException|JsonException $e) {

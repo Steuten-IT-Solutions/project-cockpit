@@ -359,6 +359,8 @@ export interface SalesDocument {
   language: Language
   /** Date of the terms (AGB) stored and sent with the issued document; null: none. */
   termsDate: string | null
+  /** Whether the withdrawal notice for consumers was stored and is sent with the issued document. */
+  withdrawal: boolean
   lines: Line[]
 }
 

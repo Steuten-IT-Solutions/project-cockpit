@@ -54,6 +54,8 @@ export interface RenderDocument {
   skontoDays?: number
   /** Quotes and orders: date of the terms (AGB) attached; prints the notice that they apply. */
   termsDate?: string | null
+  /** Quotes and orders for private customers: prints that the withdrawal notice is attached. */
+  withdrawal?: boolean
 }
 
 /** The terms (AGB) as a PDF of their own, see src/Invoicing/TermsPdf.php. */
@@ -105,12 +107,18 @@ export class InvoiceEngine {
     return Buffer.from(out.pdf, 'base64')
   }
 
+  /** The withdrawal notice (Widerrufsbelehrung) for consumers, see src/Invoicing/WithdrawalPdf.php. */
+  async withdrawal(document: Pick<TermsDocument, 'seller' | 'logo'>): Promise<Buffer> {
+    const out = await this.run('withdrawal', Buffer.from(JSON.stringify(document), 'utf8')) as { pdf: string }
+    return Buffer.from(out.pdf, 'base64')
+  }
+
   /** The structured data of an incoming ZUGFeRD PDF, CII or UBL XML; EngineInputError if there is none. */
   async read(bytes: Buffer): Promise<IncomingFields> {
     return await this.run('read', bytes) as IncomingFields
   }
 
-  private run(command: 'render' | 'terms' | 'read', input: Buffer): Promise<unknown> {
+  private run(command: 'render' | 'terms' | 'withdrawal' | 'read', input: Buffer): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const child = spawn(this.phpBinary, [join(this.phpDir, 'bin/invoice.php'), command], { stdio: ['pipe', 'pipe', 'pipe'] })
       const out: Buffer[] = []

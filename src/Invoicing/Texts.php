@@ -63,6 +63,7 @@ final readonly class Texts
             'orderClosing' => 'Vielen Dank für Ihren Auftrag. Die Rechnung folgt nach Erbringung der Leistung.',
             'quoteTerms' => 'Es gelten unsere beigefügten Allgemeinen Geschäftsbedingungen (Stand: %s). Mit der Annahme dieses Angebots erklären Sie sich mit ihnen einverstanden.',
             'orderTerms' => 'Es gelten unsere beigefügten Allgemeinen Geschäftsbedingungen (Stand: %s).',
+            'withdrawal' => 'Die Belehrung über Ihr Widerrufsrecht als Verbraucher ist beigefügt.',
             'terms' => 'Allgemeine Geschäftsbedingungen',
             'termsVersion' => 'Stand: %s',
             'owner' => 'Inhaber %s',
@@ -115,6 +116,7 @@ final readonly class Texts
             // The terms themselves exist in German only.
             'quoteTerms' => 'Our enclosed General Terms and Conditions (in German, as of %s) apply. By accepting this quotation you agree to them.',
             'orderTerms' => 'Our enclosed General Terms and Conditions (in German, as of %s) apply.',
+            'withdrawal' => 'Information on your right of withdrawal as a consumer is enclosed (in German).',
             'terms' => 'General Terms and Conditions',
             'termsVersion' => 'As of %s',
             'owner' => 'Proprietor %s',

@@ -369,6 +369,33 @@ describe('ERP', () => {
     expect((await send('PUT', '/api/erp/settings', SETTINGS)).status).toBe(200)
   })
 
+  it('sends the withdrawal notice with quotes and orders to private customers only', async () => {
+    const pdfText = async (path: string) => execFileSync('pdftotext', ['-layout', '-', '-'], { input: Buffer.from(await (await client.request(path)).arrayBuffer()) }).toString().replace(/\s+/g, ' ')
+    const issued = async (customer: number) => {
+      const id = (await send('POST', '/api/erp/sales', { kind: 'quote', customerId: customer, lines: [LINE] })).json.id as number
+      expect((await send('POST', `/api/erp/sales/${id}/issue`)).status).toBe(200)
+      return id
+    }
+    const withdrawal = async (id: number) => (await client.json<{ document: { withdrawal: boolean } }>(`/api/erp/sales/${id}`)).document.withdrawal
+    expect(await pdfText('/api/erp/sales/withdrawal')).toContain('Inhaber Christian Steuten, Musterweg 1, 48143 Münster')
+
+    const company = await issued(customerId)
+    expect(await withdrawal(company)).toBe(false)
+    expect((await client.request(`/api/erp/sales/${company}/withdrawal`)).status).toBe(404)
+
+    const privateId = (await send('POST', '/api/erp/customers', { kind: 'private', name: 'Erika Muster', street: 'Weg 4', postcode: '10115', city: 'Berlin', email: 'erika@example.org' })).json.id as number
+    const quote = await issued(privateId)
+    expect(await withdrawal(quote)).toBe(true)
+    expect(await pdfText(`/api/erp/sales/${quote}/pdf`)).toContain('Die Belehrung über Ihr Widerrufsrecht als Verbraucher ist beigefügt.')
+    expect(await pdfText(`/api/erp/sales/${quote}/withdrawal`)).toContain('Muster-Widerrufsformular')
+    expect((await send('POST', `/api/erp/sales/${quote}/send`, {})).json.message).toContain('(mit Widerrufsbelehrung)')
+    expect(readFileSync(mails, 'utf8').split('----').at(-2)!).toContain('filename="Widerrufsbelehrung.pdf"')
+    const order = (await send('POST', `/api/erp/sales/${quote}/order`)).json.id as number
+    await send('POST', `/api/erp/sales/${order}/issue`)
+    expect(await withdrawal(order)).toBe(true)
+    await expect(sql('DELETE FROM sales_withdrawal')).rejects.toThrow()
+  })
+
   it('bills time entries and recurring invoices as drafts', async () => {
     // One entry with typed hours (as before), one from start and end: 1:50 h are billed as 1.833 h.
     // The first one is recorded for an article: its name becomes the invoice position.
