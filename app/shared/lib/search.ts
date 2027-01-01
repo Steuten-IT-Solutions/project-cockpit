@@ -143,6 +143,7 @@ export const SEARCH_PAGES: SearchEntry[] = [
   { kind: 'page', title: 'Neues Angebot', detail: 'ERP · Angebote & Aufträge', to: '/erp/sales-document?id=new&kind=quote', text: 'angebot schreiben erstellen anlegen' },
   { kind: 'page', title: 'Auftragsbestätigungen', detail: 'ERP · Angebote & Aufträge', to: '/erp/sales?kind=order', text: 'aufträge auftrag ab' },
   { kind: 'page', title: 'Neue Auftragsbestätigung', detail: 'ERP · Angebote & Aufträge', to: '/erp/sales-document?id=new&kind=order', text: 'auftrag erstellen anlegen' },
+  { kind: 'page', title: 'Unterschriften', detail: 'ERP', to: '/erp/signatures', text: 'unterschrift unterschreiben signatur vor ort auftrag kunde agb widerruf tablet handy' },
   { kind: 'page', title: 'Zeiten', detail: 'ERP', to: '/erp/time', text: 'zeiterfassung stunden aufwand abrechnen' },
   { kind: 'page', title: 'Wiederkehrende Rechnungen', detail: 'ERP', to: '/erp/subscriptions', text: 'abo abonnement monatlich jährlich wartung hosting' },
   { kind: 'page', title: 'Bestellungen', detail: 'ERP', to: '/erp/app-orders', text: 'bestellung bestellungen vereins-app kompanie-app webseite bestellformular annehmen ablehnen verein kauf' },

@@ -1,6 +1,7 @@
 import type { Line } from '../lib/erp'
 import type { Language } from '../lib/language'
 import type { Salutation } from '../lib/personName'
+import type { Delivery, SignatureFacts, SignatureKind } from '../lib/signatures'
 
 // What the ERP's API answers (server/api/erp) and the pages show. Amounts in cents,
 // quantities in thousandths, dates 'YYYY-MM-DD', timestamps UTC 'YYYY-MM-DD HH:MM:SS'.
@@ -466,4 +467,43 @@ export interface BankFile {
   toDate: string | null
   entries: number
   createdAt: string
+}
+
+/** A signature on site (ERP → Unterschriften): prepared, or signed when signedAt is set. */
+export interface SignatureSummary {
+  id: number
+  customerId: number
+  customerName: string
+  documentId: number | null
+  documentNumber: string | null
+  documentKind: 'quote' | 'order' | null
+  kind: SignatureKind
+  subject: string | null
+  price: string | null
+  /** A private customer who orders something: gets the withdrawal notice. */
+  withdrawal: boolean
+  termsDate: string | null
+  createdAt: string
+  signedAt: string | null
+  signerName: string | null
+  place: string | null
+  delivery: Delivery | null
+  /** The terms in this version were agreed for future orders too. */
+  termsFuture: boolean
+  /** The consumer asked to start before the withdrawal period ends. */
+  earlyStart: boolean
+  /** Last time and address the papers were sent before signing, and the signed copy afterwards. */
+  papersSentAt: string | null
+  papersSentTo: string | null
+  copySentAt: string | null
+}
+
+export interface SignatureDetail extends SignatureSummary {
+  customerEmail: string | null
+  customerCity: string
+  document: SalesDocument | null
+  paymentDays: number
+  facts: SignatureFacts
+  /** Day on which the customer agreed to these terms for future orders before; null: not yet. */
+  termsAgreedAt: string | null
 }

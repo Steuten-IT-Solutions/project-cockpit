@@ -12,7 +12,8 @@
         "ext-sodium": "*",
         "chillerlan/php-qrcode": "^6.0",
         "horstoeko/zugferd": "^1.0",
-        "paragonie/constant_time_encoding": "^3.1"
+        "paragonie/constant_time_encoding": "^3.1",
+        "setasign/fpdi": "^2"
     },
     "require-dev": {
         "phpstan/phpstan": "^2.3",
