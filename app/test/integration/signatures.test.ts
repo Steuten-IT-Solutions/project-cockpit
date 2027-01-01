@@ -3,8 +3,8 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { SignatureDetail, SignatureSummary } from '../../shared/types/erp'
-import { type Client, loggedIn } from './client'
+import type { ConfirmationView, ContractWithdrawal, SignatureDetail, SignatureSummary } from '../../shared/types/erp'
+import { Client, loggedIn } from './client'
 import { accessToken, callTool, toolNames } from './mcp-tools'
 import { resetDatabase, sql, startServer, stopServer } from './setup'
 
@@ -103,15 +103,93 @@ describe('signatures on site', () => {
     expect(await find(terms)).toMatchObject({ withdrawal: false, termsFuture: true })
   })
 
+  const lastMail = () => readFileSync(mails, 'utf8').split('----\n')
+  /** The link in the newest mail that has one (text parts are quoted-printable or base64). */
+  const linkToken = () => {
+    for (const mail of lastMail().reverse()) {
+      const texts = [mail.replace(/=\r?\n/g, '').replace(/=3D/g, '='), ...mail.split(/\r?\n\r?\n/).map(part => Buffer.from(part, 'base64').toString())]
+      for (const text of texts) {
+        const found = /bestaetigen\?token=([\w-]{43})/.exec(text)
+        if (found) return found[1]!
+      }
+    }
+    throw new Error('no link')
+  }
+
+  it('agrees on an hourly rate by link, once per company', async () => {
+    const id = (await send('POST', '/api/erp/signatures', { customerId: company, kind: 'rate', price: '90,00 € je Stunde' })).json.id
+    expect(await find(id)).toMatchObject({ kind: 'rate', subject: 'Beratung und IT-Support', withdrawal: false })
+    expect((await send('POST', `/api/erp/signatures/${id}/link`, { to: 'nope' })).status).toBe(422)
+    expect((await send('POST', `/api/erp/signatures/${id}/link`, { to: 'chef@example.org' })).json.message).toContain('chef@example.org')
+    const old = linkToken()
+    expect((await send('POST', `/api/erp/signatures/${id}/link`, { to: 'chef@example.org' })).status).toBe(200)
+    const token = linkToken()
+    expect(token).not.toBe(old)
+    // The customer has no login; an old or made-up link opens nothing.
+    const guest = new Client()
+    await guest.session()
+    expect((await guest.request(`/api/confirm?token=${old}`)).status).toBe(404)
+    expect((await guest.request(`/api/confirm/file?part=order&token=${old}`)).status).toBe(404)
+    expect((await guest.request(`/api/erp/signatures/${id}`)).status).toBe(401)
+    expect((await guest.json<{ confirmation: ConfirmationView }>(`/api/confirm?token=${token}`)).confirmation).toMatchObject({ kind: 'rate', price: '90,00 € je Stunde', signedAt: null })
+    expect((await guest.request(`/bestaetigen?token=${token}`)).status).toBe(200)
+    expect((await guest.post('/api/confirm', { token, signerName: '' })).status).toBe(422)
+    expect((await guest.post('/api/confirm', { token, signerName: 'Karl Chef' })).status).toBe(200)
+    expect((await guest.post('/api/confirm', { token, signerName: 'Karl Chef' })).status).toBe(422)
+    expect(await find(id)).toMatchObject({ channel: 'link', signerName: 'Karl Chef', place: null, termsFuture: true })
+    expect((await find(id)).copySentAt).not.toBeNull()
+    const text = await pdfText(`/api/erp/signatures/${id}/file?part=signed`)
+    expect(text).toMatch(/Stundensatz 90,00 € je Stunde.*auf die Minute genau.*verpflichtet mich nicht.*Elektronisch bestätigt von Karl Chef.*chef@example\.org.*1\. Geltung/)
+    expect(text).not.toContain('Widerruf')
+    expect((await send('POST', `/api/erp/signatures/${id}/link`, { to: 'chef@example.org' })).status).toBe(422)
+  })
+
+  it('lets a private customer order by link and withdraw online', async () => {
+    const id = (await send('POST', '/api/erp/signatures', { customerId: person, kind: 'job', subject: 'Drucker einrichten', price: '90,00 € je Stunde' })).json.id
+    expect((await send('POST', `/api/erp/signatures/${id}/link`, { to: 'erika@example.org' })).status).toBe(200)
+    const papers = lastMail().at(-2)!
+    for (const name of ['Auftrag.pdf', 'AGB_', 'Widerrufsbelehrung.pdf']) expect(papers).toContain(name)
+    const token = linkToken()
+    const guest = new Client()
+    await guest.session()
+    const notice = execFileSync('pdftotext', ['-layout', '-', '-'], { input: Buffer.from(await (await guest.request(`/api/confirm/file?part=withdrawal&token=${token}`)).arrayBuffer()) }).toString().replace(/\s+/g, ' ')
+    expect(notice).toMatch(/auch online unter http:\/\/[^ ]+\/widerruf ausüben/)
+    expect((await guest.post('/api/confirm', { token, signerName: 'Erika Muster', earlyStart: true })).status).toBe(200)
+    expect(await pdfText(`/api/erp/signatures/${id}/file?part=signed`)).toMatch(/Ich verlange ausdrücklich.*Elektronisch bestätigt von Erika Muster/)
+    expect((await guest.request(`/widerruf?token=${token}`)).status).toBe(200)
+    expect((await guest.post('/api/withdrawal', { token, name: 'Erika Muster', contract: 'Auftrag', email: 'x' })).status).toBe(422)
+    const done = await guest.post('/api/withdrawal', { token, name: 'Erika Muster', contract: `Auftrag Nr. ${id}`, email: 'erika@example.org' })
+    expect(await done.json()).toMatchObject({ receipt: true })
+    expect((await find(id)).withdrawnAt).not.toBeNull()
+    // Without the link it is taken as well, but has to be matched by hand.
+    expect((await guest.post('/api/withdrawal', { name: 'Erika', contract: 'Laptop', email: 'erika@example.org' })).status).toBe(200)
+    const { withdrawals } = await client.json<{ withdrawals: ContractWithdrawal[] }>('/api/erp/signatures')
+    expect(withdrawals.map(w => w.signatureId)).toEqual([null, id])
+    expect(withdrawals.every(w => w.confirmedAt !== null)).toBe(true)
+  })
+
+  it('closes an expired link', async () => {
+    const id = (await send('POST', '/api/erp/signatures', { customerId: company, kind: 'terms' })).json.id
+    await send('POST', `/api/erp/signatures/${id}/link`, { to: 'chef@example.org' })
+    const token = linkToken()
+    await sql("UPDATE signatures SET link_expires_at = '2020-01-01 00:00:00' WHERE id = ?", [id])
+    const guest = new Client()
+    await guest.session()
+    expect((await guest.request(`/api/confirm?token=${token}`)).status).toBe(404)
+    expect((await guest.post('/api/confirm', { token, signerName: 'Karl' })).status).toBe(422)
+    expect((await find(id)).signedAt).toBeNull()
+  })
+
   it('offers the MCP tools', async () => {
     const [user] = await sql("SELECT id FROM users WHERE username = 'christian'") as { id: number }[]
     const reader = await accessToken(user!.id)
     const writer = await accessToken(user!.id, 'erp:read erp:draft')
     expect(await toolNames(reader)).not.toContain('prepare_signature')
     const list = (await callTool(reader, 'list_signatures', { customerId: person })).structuredContent!.signatures as SignatureSummary[]
-    expect(list).toHaveLength(3)
-    expect((await callTool(reader, 'get_document', { kind: 'signature_pdf', id: list[0]!.id })).content.map(c => c.text ?? '').join(' ')).toContain('Vereinbarung')
+    expect(list).toHaveLength(4)
+    expect((await callTool(reader, 'get_document', { kind: 'signature_pdf', id: list.find(s => s.kind === 'terms')!.id })).content.map(c => c.text ?? '').join(' ')).toContain('Vereinbarung')
     expect((await callTool(writer, 'prepare_signature', { customerId: company, kind: 'job' })).content[0]!.text).toContain('beschreibe')
     expect((await callTool(writer, 'prepare_signature', { customerId: company, kind: 'job', subject: 'WLAN', price: '90 €' })).structuredContent).toMatchObject({ created: 'signature' })
+    expect((await callTool(writer, 'prepare_signature', { customerId: company, kind: 'rate', price: '90 € je Stunde' })).structuredContent).toMatchObject({ created: 'signature' })
   })
 })

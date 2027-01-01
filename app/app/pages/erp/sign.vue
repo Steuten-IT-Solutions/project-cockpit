@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { day, euro, percentText, quantity, UNITS } from '#shared/lib/erp'
-import { type Delivery, EARLY_START, EMAIL_CONSENT, futureSentence, orderSentence, receiptSentence, type Stroke, strokesFrom, termsSentence } from '#shared/lib/signatures'
+import { type Delivery, EARLY_START, EMAIL_CONSENT, futureSentence, orderSentence, ordersNothing, RATE_BILLING, rateSentences, receiptSentence, type Stroke, strokesFrom, termsSentence } from '#shared/lib/signatures'
 import type { SignatureDetail } from '#shared/types/erp'
 
 // The customer reads and signs here, on the user's phone or tablet. The page talks to the
@@ -19,14 +19,14 @@ const { time } = useFormat()
 const title = computed(() => {
   const d = s.value.facts.document
   if (d !== null) return `${d.kind === 'quote' ? 'Angebot' : 'Auftrag'} ${d.number}`
-  return s.value.kind === 'job' ? 'Auftrag' : 'Allgemeine Geschäftsbedingungen'
+  return s.value.kind === 'job' ? 'Auftrag' : s.value.kind === 'rate' ? 'Stundensatz-Vereinbarung' : 'Allgemeine Geschäftsbedingungen'
 })
 useHead({ title: computed(() => `${title.value} unterschreiben`) })
 
 const file = (part: string) => openFile(`/api/erp/signatures/${id.value}/file?part=${part}`)
 const papers = computed(() => [
   ...(s.value.documentId !== null ? [{ part: 'document', label: title.value, icon: 'i-lucide-file-text' }] : []),
-  ...(s.value.kind === 'job' ? [{ part: 'order', label: 'Auftrag', icon: 'i-lucide-file-text' }] : []),
+  ...(s.value.kind === 'job' || s.value.kind === 'rate' ? [{ part: 'order', label: s.value.kind === 'rate' ? 'Vereinbarung' : 'Auftrag', icon: 'i-lucide-file-text' }] : []),
   ...(s.value.termsDate !== null ? [{ part: 'terms', label: 'AGB', icon: 'i-lucide-scale' }] : []),
   ...(s.value.withdrawal ? [{ part: 'withdrawal', label: 'Widerrufsbelehrung', icon: 'i-lucide-undo-2' }] : []),
 ])
@@ -73,7 +73,7 @@ const back = computed(() => (s.value.documentId !== null ? `/erp/sales-document?
           Vielen Dank!
         </h1>
         <p class="text-muted">
-          {{ title }}: unterschrieben von {{ s.signerName }}, {{ s.place }}, {{ time(s.signedAt) }} Uhr.
+          {{ title }}: {{ s.channel === 'link' ? 'bestätigt' : 'unterschrieben' }} von {{ [s.signerName, s.place].filter(Boolean).join(', ') }}, {{ time(s.signedAt) }} Uhr.
           <template v-if="s.copySentAt">
             Die Kopie ist per E-Mail unterwegs.
           </template>
@@ -130,11 +130,11 @@ const back = computed(() => (s.value.documentId !== null ? `/erp/sales-document?
         Gesamt {{ euro(s.document.grossCents) }}
       </p>
     </UCard>
-    <UCard v-else-if="s.kind === 'job'">
+    <UCard v-else-if="s.kind === 'job' || s.kind === 'rate'">
       <dl class="space-y-3 text-sm">
         <div>
           <dt class="font-semibold text-highlighted">
-            Leistung
+            {{ s.kind === 'rate' ? 'Gilt für' : 'Leistung' }}
           </dt>
           <dd class="whitespace-pre-line">
             {{ s.subject }}
@@ -142,11 +142,17 @@ const back = computed(() => (s.value.documentId !== null ? `/erp/sales-document?
         </div>
         <div>
           <dt class="font-semibold text-highlighted">
-            Preis
+            {{ s.kind === 'rate' ? 'Stundensatz' : 'Preis' }}
           </dt>
           <dd class="whitespace-pre-line">
             {{ s.price }}
           </dd>
+        </div>
+        <div v-if="s.kind === 'rate'">
+          <dt class="font-semibold text-highlighted">
+            Abrechnung
+          </dt>
+          <dd>{{ RATE_BILLING }}</dd>
         </div>
         <div>
           <dt class="font-semibold text-highlighted">
@@ -195,7 +201,7 @@ const back = computed(() => (s.value.documentId !== null ? `/erp/sales-document?
 
     <UCard>
       <h2 class="font-semibold text-highlighted">
-        {{ s.kind === 'terms' ? 'Vereinbarung' : 'Ihr Auftrag' }}
+        {{ ordersNothing(s.kind) ? 'Vereinbarung' : 'Ihr Auftrag' }}
       </h2>
       <div class="mt-3 space-y-3 text-sm">
         <p v-if="orderSentence(s.facts)">
@@ -204,9 +210,12 @@ const back = computed(() => (s.value.documentId !== null ? `/erp/sales-document?
         <p v-if="termsSentence(s.facts)">
           {{ termsSentence(s.facts) }}
         </p>
-        <p v-if="s.kind === 'terms'">
-          {{ futureSentence(s.facts) }}
-        </p>
+        <template v-if="ordersNothing(s.kind)">
+          <p>{{ futureSentence(s.facts) }}</p>
+          <p v-for="text in rateSentences(s.facts)" :key="text">
+            {{ text }}
+          </p>
+        </template>
         <label v-else-if="s.termsDate && !s.termsAgreedAt" class="flex items-start gap-3">
           <input v-model="form.termsFuture" type="checkbox" class="mt-0.5 size-5 shrink-0 accent-primary">
           <span>{{ futureSentence(s.facts) }} <span class="text-muted">(freiwillig)</span></span>
@@ -246,7 +255,7 @@ const back = computed(() => (s.value.documentId !== null ? `/erp/sales-document?
         {{ missing }}
       </p>
       <UButton type="submit" size="xl" block icon="i-lucide-signature" :disabled="missing !== null" :loading="busy === 'sign'">
-        {{ s.kind === 'terms' ? 'Verbindlich vereinbaren' : 'Verbindlich beauftragen' }}
+        {{ ordersNothing(s.kind) ? 'Verbindlich vereinbaren' : 'Verbindlich beauftragen' }}
       </UButton>
     </div>
   </form>

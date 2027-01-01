@@ -1,17 +1,25 @@
 import { day } from './erp'
 
-// Signing on site (ERP → Unterschriften): the customer draws the signature on the phone or tablet.
+// Signing on site (ERP → Unterschriften): the customer draws the signature on the phone or tablet,
+// or confirms the same sentences on the page behind a link (app/pages/bestaetigen.vue).
 // The sentences the customer agrees to are written here once: the page shows them
 // (app/pages/erp/sign.vue) and the server prints the same ones above the signature
 // (server/lib/erp/signatures.ts). A drawn signature is enough because these contracts need no
 // written form; it would not be where the law demands one (§ 126 BGB, e.g. consumer loans).
 
-/** document: an issued quote or order. job: an order without one. terms: only the terms, for future orders. */
-export const SIGNATURE_KINDS = { document: 'Beleg', job: 'Auftrag vor Ort', terms: 'AGB für künftige Aufträge' } as const
+/**
+ * document: an issued quote or order. job: an order without one. terms: only the terms, for future
+ * orders. rate: the hourly rate and the terms for future orders; how long the work takes is never
+ * asked, because nobody knows it beforehand.
+ */
+export const SIGNATURE_KINDS = { document: 'Beleg', job: 'Auftrag vor Ort', terms: 'AGB für künftige Aufträge', rate: 'Stundensatz-Vereinbarung' } as const
 export type SignatureKind = keyof typeof SIGNATURE_KINDS
 
 /** How a consumer got the papers before signing: on paper, or by e-mail if they agree to it. */
 export type Delivery = 'paper' | 'email'
+
+/** onsite: signed on the user's device. link: confirmed on the page behind the link. */
+export type Channel = 'onsite' | 'link'
 
 /** One stroke of the pen: points in the units of the pad below. */
 export type Stroke = [x: number, y: number][]
@@ -56,9 +64,13 @@ export interface SignatureFacts {
   termsDate: string | null
   /** A private customer who orders something: has the right of withdrawal. */
   withdrawal: boolean
+  consumer: boolean
 }
 
-export interface SignatureChoices { termsFuture: boolean, earlyStart: boolean, delivery: Delivery | null }
+export interface SignatureChoices { termsFuture: boolean, earlyStart: boolean, delivery: Delivery | null, channel: Channel }
+
+/** Kinds that order nothing yet: no duty to pay, so nothing to withdraw from either. */
+export const ordersNothing = (kind: SignatureKind): boolean => kind === 'terms' || kind === 'rate'
 
 /** Which kind of work the terms are agreed for in advance (§ 305 Abs. 3 BGB asks for a certain kind). */
 const FUTURE_WORK = 'künftige Aufträge über Beratung, IT-Support und Webseiten'
@@ -68,19 +80,34 @@ export function orderSentence(f: SignatureFacts): string {
     const name = `${f.document.number} vom ${day(f.document.issueDate)}`
     return f.document.kind === 'quote' ? `Ich nehme das Angebot ${name} an.` : `Ich erteile den Auftrag ${name}.`
   }
+  if (f.kind === 'rate') return `Ich vereinbare mit ${f.company}, dass für künftige Aufträge über die oben genannten Leistungen der oben genannte Stundensatz gilt.`
   return f.kind === 'job' ? `Ich beauftrage ${f.company} mit den oben beschriebenen Leistungen zum genannten Preis.` : ''
 }
 
 export function termsSentence(f: SignatureFacts): string {
-  return f.termsDate === null || f.kind === 'terms' ? '' : `Es gelten die beigefügten AGB (Stand: ${day(f.termsDate)}). Ich bin mit ihrer Geltung einverstanden.`
+  return f.termsDate === null || ordersNothing(f.kind) ? '' : `Es gelten die beigefügten AGB (Stand: ${day(f.termsDate)}). Ich bin mit ihrer Geltung einverstanden.`
 }
 
 export function futureSentence(f: SignatureFacts): string {
   if (f.termsDate === null) return ''
-  return f.kind === 'terms'
+  return ordersNothing(f.kind)
     ? `Ich vereinbare mit ${f.company}, dass die beigefügten AGB (Stand: ${day(f.termsDate)}) für ${FUTURE_WORK} gelten, auch wenn beim einzelnen Auftrag nicht noch einmal darauf hingewiesen wird.`
     : `Die AGB in dieser Fassung sollen auch für ${FUTURE_WORK} gelten, ohne dass beim einzelnen Auftrag noch einmal darauf hingewiesen wird.`
 }
+
+/** What else holds for an hourly rate agreement; consumers still get the papers with each order. */
+export function rateSentences(f: SignatureFacts): string[] {
+  if (f.kind !== 'rate') return []
+  return [
+    'Diese Vereinbarung verpflichtet mich nicht, Aufträge zu erteilen. Beide Seiten können sie jederzeit für künftige Aufträge beenden. Ein anderer Stundensatz gilt erst, wenn wir ihn neu vereinbaren.',
+    ...(f.consumer ? ['Die Belehrung über mein Widerrufsrecht bekomme ich zu jedem einzelnen Auftrag.'] : []),
+  ]
+}
+
+/** How the time is billed, printed in every hourly rate agreement (see workTime.ts). */
+export const RATE_BILLING = 'Nach tatsächlicher Arbeitszeit, auf die Minute genau und ohne Aufrunden. Wie lange ein Einsatz dauert, steht vorher nicht fest.'
+/** The work an hourly rate is usually agreed for. */
+export const RATE_SUBJECT = 'Beratung und IT-Support'
 
 /** The same three sentences as on page 3 of the withdrawal notice (src/Invoicing/WithdrawalPdf.php). */
 export const EARLY_START = [
@@ -96,14 +123,19 @@ export function receiptSentence(delivery: Delivery): string {
   return `Ich habe die Vertragsunterlagen und die Widerrufsbelehrung mit dem Muster-Widerrufsformular vor meiner Unterschrift ${delivery === 'email' ? 'per E-Mail' : 'auf Papier'} erhalten.`
 }
 
-/** The sentences printed above each signature: the order (or the terms), then the receipt of the notice. */
+/**
+ * The sentences printed above each signature: the order (or the terms), then the receipt of the
+ * notice. By link nobody confirms the receipt: a click would not count (§ 309 Nr. 12 BGB); the
+ * e-mail with the papers and its time are stored instead.
+ */
 export function signatureSentences(f: SignatureFacts, c: SignatureChoices): { main: string[], receipt: string[] } {
-  const main = [orderSentence(f), termsSentence(f), ...(f.kind === 'terms' || c.termsFuture ? [futureSentence(f)] : [])]
+  const main = [orderSentence(f), termsSentence(f), ...(ordersNothing(f.kind) || c.termsFuture ? [futureSentence(f)] : []), ...rateSentences(f)]
   if (f.withdrawal) {
     main.push(...(c.earlyStart ? EARLY_START : ['Einen Beginn vor Ablauf der Widerrufsfrist habe ich nicht verlangt.']))
-    if (c.delivery === 'email') main.push(EMAIL_CONSENT)
+    // By link it is a distance contract, where the papers may come by e-mail anyway (§ 312f Abs. 2 BGB).
+    if (c.channel === 'onsite' && c.delivery === 'email') main.push(EMAIL_CONSENT)
   }
-  return { main: main.filter(s => s !== ''), receipt: f.withdrawal && c.delivery !== null ? [receiptSentence(c.delivery)] : [] }
+  return { main: main.filter(s => s !== ''), receipt: c.channel === 'onsite' && f.withdrawal && c.delivery !== null ? [receiptSentence(c.delivery)] : [] }
 }
 
 /** The price of an article as a sentence for an order without a quote. */
@@ -112,6 +144,12 @@ export function articlePrice(a: { name: string, unit: string, unitPriceCents: nu
   const gross = consumer && a.vatRate > 0
   const cents = gross ? Math.round(a.unitPriceCents * (100 + a.vatRate) / 100) : a.unitPriceCents
   const vat = a.vatRate === 0 ? '' : gross ? ` inkl. ${a.vatRate} % USt` : ` zzgl. ${a.vatRate} % USt`
-  const per = a.unit === 'HUR' ? 'je Stunde, abgerechnet nach Aufwand' : a.unit === 'LS' ? 'pauschal' : `je ${unitLabel}`
+  const per = a.unit === 'HUR' ? 'je Stunde, abgerechnet auf die Minute genau' : a.unit === 'LS' ? 'pauschal' : `je ${unitLabel}`
   return `${a.name}: ${money(cents)}${vat} ${per}`
 }
+
+/** The button that closes the contract by link; for orders the wording § 312j Abs. 3 BGB asks for. */
+export const confirmLabel = (kind: SignatureKind): string => (ordersNothing(kind) ? 'Verbindlich vereinbaren' : 'Zahlungspflichtig bestellen')
+
+/** How the customer and we name the contract, e.g. in a withdrawal. */
+export const contractName = (s: { id: number, kind: SignatureKind }): string => `${s.kind === 'job' ? 'Auftrag' : 'Vereinbarung'} Nr. ${s.id}`

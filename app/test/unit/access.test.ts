@@ -51,6 +51,8 @@ describe('pages', () => {
     expect(pageArea('/more')).toBe('user')
     expect(pageArea('/invite?token=x')).toBe('public')
     expect(pageArea('/oauth/authorize?client_id=x')).toBe('public')
+    expect(pageArea('/bestaetigen?token=x')).toBe('public')
+    expect(pageArea('/widerruf')).toBe('public')
     expect(pageArea('/connections')).toBe('user')
     expect(pageArea('/calendar')).toBe('user')
     // Not a prefix match on letters: /erp/invoicesX is unknown, so super.
@@ -119,8 +121,8 @@ describe('apiArea', () => {
       ;(byArea[area] ??= []).push(file)
     }
     expect(byArea.public).toEqual([
-      'calendar-feed/[token].get.ts', 'invite/confirm.post.ts', 'invite/index.get.ts', 'invite/start.post.ts', 'login.post.ts', 'login/code.post.ts', 'logout.post.ts',
-      'oauth/authorize.get.ts', 'session.get.ts', 'setup/confirm.post.ts', 'setup/index.get.ts', 'setup/start.post.ts',
+      'calendar-feed/[token].get.ts', 'confirm/file.get.ts', 'confirm/index.get.ts', 'confirm/index.post.ts', 'invite/confirm.post.ts', 'invite/index.get.ts', 'invite/start.post.ts', 'login.post.ts', 'login/code.post.ts', 'logout.post.ts',
+      'oauth/authorize.get.ts', 'session.get.ts', 'setup/confirm.post.ts', 'setup/index.get.ts', 'setup/start.post.ts', 'withdrawal.post.ts',
     ])
     expect(byArea.user).toEqual(['badges.get.ts', 'calendar/blocker.delete.ts', 'calendar/customer-events.get.ts', 'calendar/customers.get.ts', 'calendar/event-customer.put.ts', 'calendar/event-kind.put.ts', 'calendar/event.delete.ts', 'calendar/event.get.ts', 'calendar/event.put.ts', 'calendar/events.get.ts', 'calendar/events.post.ts', 'calendar/feed.delete.ts', 'calendar/feed.post.ts', 'calendar/index.get.ts', 'calendar/index.put.ts', 'calendar/sources/[id].delete.ts', 'calendar/sources/[id].put.ts', 'calendar/sources/[id]/unhide.post.ts', 'calendar/sources/index.post.ts', 'calendar/sync.post.ts', 'connections/[id]/revoke.post.ts', 'connections/index.get.ts', 'erp/overview.get.ts', 'erp/search.get.ts', 'oauth/consent.post.ts'])
     expect(byArea.purchasing).toEqual(expect.arrayContaining(['costs/index.get.ts', 'erp/inbox/index.post.ts', 'erp/incoming/[id]/file.get.ts', 'erp/mailbox/fetch.post.ts', 'erp/suppliers/index.post.ts']))

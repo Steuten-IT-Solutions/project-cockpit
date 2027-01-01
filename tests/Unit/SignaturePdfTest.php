@@ -34,6 +34,18 @@ final class SignaturePdfTest extends TestCase
         self::assertStringContainsString('Laptop einrichten', (new Parser())->parseContent($page)->getText());
     }
 
+    public function testPrintsAConfirmationByLinkAndTheOnlineWithdrawal(): void
+    {
+        $document = self::document();
+        $document['signatures'] = [['heading' => 'Auftrag', 'sentences' => ['Ich beauftrage.'], 'strokes' => [], 'caption' => 'Per Link bestätigt', 'confirmed' => true]];
+        self::assertStringContainsString('Per Link bestätigt', (new Parser())->parseContent(JsonDocument::signature($document))->getText());
+
+        $text = static fn (array $data): string => (string)preg_replace('/\s+/', ' ', (new Parser())->parseContent(JsonDocument::withdrawal($data))->getText());
+        $seller = ['seller' => $document['seller']];
+        self::assertStringContainsString('auch online unter https://example.org/widerruf ausüben.', $text($seller + ['onlineUrl' => 'https://example.org/widerruf']));
+        self::assertStringNotContainsString('auch online unter', $text($seller));
+    }
+
     public function testRefusesPointsOutsideThePad(): void
     {
         $document = self::document();

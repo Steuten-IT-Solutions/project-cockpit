@@ -1,7 +1,7 @@
 import type { Line } from '../lib/erp'
 import type { Language } from '../lib/language'
 import type { Salutation } from '../lib/personName'
-import type { Delivery, SignatureFacts, SignatureKind } from '../lib/signatures'
+import type { Channel, Delivery, SignatureFacts, SignatureKind } from '../lib/signatures'
 
 // What the ERP's API answers (server/api/erp) and the pages show. Amounts in cents,
 // quantities in thousandths, dates 'YYYY-MM-DD', timestamps UTC 'YYYY-MM-DD HH:MM:SS'.
@@ -469,7 +469,7 @@ export interface BankFile {
   createdAt: string
 }
 
-/** A signature on site (ERP → Unterschriften): prepared, or signed when signedAt is set. */
+/** A signature on site or a confirmation by link (ERP → Unterschriften): prepared, or signed when signedAt is set. */
 export interface SignatureSummary {
   id: number
   customerId: number
@@ -496,6 +496,46 @@ export interface SignatureSummary {
   papersSentAt: string | null
   papersSentTo: string | null
   copySentAt: string | null
+  channel: Channel
+  /** The link to confirm: last sent when and where, and until when it works. */
+  linkSentAt: string | null
+  linkSentTo: string | null
+  linkExpiresAt: string | null
+  /** The consumer withdrew with the online function, opened from this contract. */
+  withdrawnAt: string | null
+}
+
+/** A withdrawal sent with the online function (page /widerruf). */
+export interface ContractWithdrawal {
+  id: number
+  /** null: sent without the contract's own link, so it has to be matched by hand. */
+  signatureId: number | null
+  name: string
+  contract: string
+  email: string
+  receivedAt: string
+  /** When the acknowledgement of receipt went out; null: it could not be sent. */
+  confirmedAt: string | null
+}
+
+/** What the page behind the link shows (/bestaetigen); only what the customer may see. */
+export interface ConfirmationView {
+  kind: SignatureKind
+  /** e.g. "Auftrag Nr. 12". */
+  name: string
+  customerName: string
+  subject: string | null
+  price: string | null
+  smallBusiness: boolean
+  paymentDays: number
+  facts: SignatureFacts
+  termsAgreed: boolean
+  expiresAt: string
+  signedAt: string | null
+  signerName: string | null
+  earlyStart: boolean
+  sentTo: string
+  withdrawnAt: string | null
 }
 
 export interface SignatureDetail extends SignatureSummary {

@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { articlePrice, EARLY_START, EMAIL_CONSENT, signatureSentences, type SignatureFacts, strokesFrom } from '../../shared/lib/signatures'
-import { signatureFromBody, signFromBody } from '../../server/lib/erp/signatures'
+import { articlePrice, confirmLabel, EARLY_START, EMAIL_CONSENT, signatureSentences, type SignatureFacts, strokesFrom } from '../../shared/lib/signatures'
+import { confirmFromBody, signatureFromBody, signFromBody } from '../../server/lib/erp/signatures'
+import { withdrawalFromBody, withdrawalReceipt } from '../../server/lib/erp/withdrawals'
 
 const INK = [[[100, 500], [900, 300], [1500, 700]]]
-const job: SignatureFacts = { kind: 'job', company: 'Steuten IT Solutions', document: null, termsDate: '2027-01-01', withdrawal: true }
+const job: SignatureFacts = { kind: 'job', company: 'Steuten IT Solutions', document: null, termsDate: '2027-01-01', withdrawal: true, consumer: true }
 const body = { signerName: 'Erika Muster', place: 'Berlin', strokes: INK, receiptStrokes: INK, delivery: 'paper' }
 
 describe('signatures', () => {
@@ -19,17 +20,17 @@ describe('signatures', () => {
   })
 
   it('writes the sentences the choices ask for', () => {
-    const none = signatureSentences(job, { termsFuture: false, earlyStart: false, delivery: 'paper' })
+    const none = signatureSentences(job, { termsFuture: false, earlyStart: false, delivery: 'paper', channel: 'onsite' })
     expect(none.main).toHaveLength(3)
     expect(none.main.at(-1)).toContain('nicht verlangt')
     expect(none.receipt[0]).toContain('auf Papier')
-    const all = signatureSentences(job, { termsFuture: true, earlyStart: true, delivery: 'email' })
+    const all = signatureSentences(job, { termsFuture: true, earlyStart: true, delivery: 'email', channel: 'onsite' })
     expect(all.main).toEqual(expect.arrayContaining([...EARLY_START, EMAIL_CONSENT]))
     // A company ordering by quote: no word about a withdrawal.
-    const company = signatureSentences({ ...job, kind: 'document', withdrawal: false, document: { kind: 'quote', number: 'A-2027-0001', issueDate: '2027-01-02' } }, { termsFuture: false, earlyStart: false, delivery: null })
+    const company = signatureSentences({ ...job, kind: 'document', withdrawal: false, document: { kind: 'quote', number: 'A-2027-0001', issueDate: '2027-01-02' } }, { termsFuture: false, earlyStart: false, delivery: null, channel: 'onsite' })
     expect(company.main).toEqual(['Ich nehme das Angebot A-2027-0001 vom 02.01.2027 an.', 'Es gelten die beigefügten AGB (Stand: 01.01.2027). Ich bin mit ihrer Geltung einverstanden.'])
     expect(company.receipt).toEqual([])
-    expect(signatureSentences({ ...job, kind: 'terms', withdrawal: false }, { termsFuture: true, earlyStart: false, delivery: null }).main).toHaveLength(1)
+    expect(signatureSentences({ ...job, kind: 'terms', withdrawal: false }, { termsFuture: true, earlyStart: false, delivery: null, channel: 'onsite' }).main).toHaveLength(1)
   })
 
   it('uses the same wording for the early start as the withdrawal notice', () => {
@@ -48,10 +49,45 @@ describe('signatures', () => {
     expect(signatureFromBody({ documentId: 3 })).toMatchObject({ kind: 'document', documentId: 3 })
   })
 
+  it('agrees on an hourly rate without ordering anything or asking how long it takes', () => {
+    const rate: SignatureFacts = { ...job, kind: 'rate', withdrawal: false }
+    const { main, receipt } = signatureSentences(rate, { termsFuture: true, earlyStart: false, delivery: null, channel: 'onsite' })
+    expect(main).toHaveLength(4)
+    expect(main[0]).toContain('Stundensatz gilt')
+    expect(main[1]).toContain('AGB (Stand: 01.01.2027)')
+    expect(main[2]).toContain('verpflichtet mich nicht')
+    expect(main[3]).toContain('zu jedem einzelnen Auftrag')
+    expect(receipt).toEqual([])
+    expect(signatureSentences({ ...rate, consumer: false }, { termsFuture: true, earlyStart: false, delivery: null, channel: 'link' }).main).toHaveLength(3)
+    expect(signatureFromBody({ customerId: 1, kind: 'rate', price: '90 € je Stunde' })).toMatchObject({ kind: 'rate', subject: 'Beratung und IT-Support' })
+    expect(signatureFromBody({ customerId: 1, kind: 'rate' })).toContain('Stundensatz')
+  })
+
+  it('confirms by link without a drawing', () => {
+    expect(confirmFromBody({ signerName: ' ' }, job)).toContain('Namen')
+    // Only a real true counts as ticked.
+    expect(confirmFromBody({ signerName: 'Erika', earlyStart: 'true' }, job)).toMatchObject({ channel: 'link', place: null, earlyStart: false, termsFuture: false })
+    const input = confirmFromBody({ signerName: 'Erika', earlyStart: true }, job)
+    if (typeof input === 'string') throw new Error(input)
+    const { main, receipt } = signatureSentences(job, input)
+    expect(main).toEqual(expect.arrayContaining([...EARLY_START]))
+    expect(main).not.toContain(EMAIL_CONSENT)
+    expect(receipt).toEqual([])
+    // § 312j Abs. 3 BGB: without these words a consumer's order does not count.
+    expect(confirmLabel('job')).toBe('Zahlungspflichtig bestellen')
+  })
+
+  it('takes a withdrawal and acknowledges it with content, date and time', () => {
+    expect(withdrawalFromBody({ name: 'Erika', contract: 'Auftrag Nr. 3', email: 'x' })).toContain('E-Mail-Adresse')
+    const input = withdrawalFromBody({ name: 'Erika', contract: 'Auftrag Nr. 3', email: 'e@example.org' })
+    if (typeof input === 'string') throw new Error(input)
+    expect(withdrawalReceipt(input, '2027-01-02 11:30:00', 'Europe/Berlin', null).text).toMatch(/widerrufe ich.*Auftrag Nr\. 3\nName: Erika\n.*\nEingegangen am: 02\.01\.2027 12:30 Uhr/)
+  })
+
   it('shows consumers prices with VAT', () => {
     const money = (c: number) => `${c / 100} €`
     const article = { name: 'Support', unit: 'HUR', unitPriceCents: 10000, vatRate: 19 }
-    expect(articlePrice(article, 'Std.', money, true)).toBe('Support: 119 € inkl. 19 % USt je Stunde, abgerechnet nach Aufwand')
+    expect(articlePrice(article, 'Std.', money, true)).toBe('Support: 119 € inkl. 19 % USt je Stunde, abgerechnet auf die Minute genau')
     expect(articlePrice(article, 'Std.', money, false)).toContain('100 € zzgl. 19 % USt')
     expect(articlePrice({ ...article, vatRate: 0 }, 'Std.', money, true)).toContain('100 € je Stunde')
   })

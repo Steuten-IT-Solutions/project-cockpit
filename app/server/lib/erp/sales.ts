@@ -52,12 +52,12 @@ export async function currentTerms(engine: InvoiceEngine, master: MasterData): P
   }
 }
 
-/** The withdrawal notice for private customers, with the company data of the settings. */
-export async function withdrawalNotice(engine: InvoiceEngine, master: MasterData): Promise<Buffer> {
+/** The withdrawal notice for private customers, with the company data of the settings; onlineUrl: where to withdraw online. */
+export async function withdrawalNotice(engine: InvoiceEngine, master: MasterData, onlineUrl: string | null = null): Promise<Buffer> {
   const [settings, logo] = await Promise.all([master.settings(), master.logo()])
   if (settings === null) throw new InvoiceError('Bitte trage zuerst deine Firmendaten unter ERP → Einstellungen ein.')
   try {
-    return await engine.withdrawal({ seller: MasterData.seller(settings), logo: logo === null ? null : { data: logo.data.toString('base64'), type: logo.type } })
+    return await engine.withdrawal({ seller: MasterData.seller(settings), logo: logo === null ? null : { data: logo.data.toString('base64'), type: logo.type }, onlineUrl })
   }
   catch (e) {
     if (e instanceof EngineInputError) throw new InvoiceError(`Die Widerrufsbelehrung konnte nicht erzeugt werden: ${e.message}`)
