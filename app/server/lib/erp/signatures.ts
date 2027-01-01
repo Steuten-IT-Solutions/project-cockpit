@@ -3,7 +3,7 @@ import type { Pool } from 'mysql2/promise'
 import { cleanText, day, isEmail, SMALL_BUSINESS_NOTE } from '#shared/lib/erp'
 import { localTime } from '#shared/lib/format'
 import { addressee, greeting } from '#shared/lib/personName'
-import { contractName, type Delivery, futureSentence, orderSentence, ordersNothing, RATE_BILLING, RATE_SUBJECT, rateSentences, type SignatureChoices, type SignatureFacts, type SignatureKind, signatureSentences, type Stroke, strokesFrom, termsSentence } from '#shared/lib/signatures'
+import { appointmentLabel, contractName, type Delivery, futureSentence, maybeBeforePeriodEnds, orderSentence, ordersNothing, RATE_BILLING, RATE_SUBJECT, rateSentences, type SignatureChoices, type SignatureFacts, type SignatureKind, signatureSentences, type Stroke, strokesFrom, termsSentence } from '#shared/lib/signatures'
 import type { CompanySettings, ConfirmationView, Customer, SignatureDetail, SignatureSummary } from '#shared/types/erp'
 import type { InvoiceEngine, SignatureDocument } from './engine'
 import { InvoiceError } from './invoices'
@@ -22,7 +22,10 @@ import { exec, one, rows, type Sql, transaction } from './sql'
 // link, confirm() stores the same PDF with the confirmation in place of the drawing.
 // The sentences are in shared/lib/signatures.ts.
 
-export interface SignatureInput { customerId: number, kind: SignatureKind, documentId: number | null, subject: string | null, price: string | null }
+export interface SignatureInput { customerId: number, kind: SignatureKind, documentId: number | null, subject: string | null, price: string | null, appointment?: Appointment | null }
+
+/** The appointment an order is for; only the calendar sets it (server/api/calendar/event-order.post.ts). */
+export interface Appointment { eventId: string, start: string, allDay: boolean }
 
 export interface SignInput extends SignatureChoices { signerName: string, place: string | null, strokes: Stroke[], receiptStrokes: Stroke[] | null }
 
@@ -88,6 +91,8 @@ export function confirmFromBody(body: Record<string, unknown>, facts: SignatureF
 export const LINK_DAYS = 14
 const SHOWN_DAYS = 30
 const addDaysUtc = (at: string, days: number): string => new Date(Date.parse(`${at.replace(' ', 'T')}Z`) + days * 86_400_000).toISOString().slice(0, 19).replace('T', ' ')
+/** Like the links between appointments and customers (server/lib/calendar/customers.ts). */
+const eventKey = (eventId: string): string => createHash('sha256').update(eventId).digest('hex')
 const tokenHash = (token: string): string => createHash('sha256').update(token).digest('hex')
 const INVALID_LINK = 'Dieser Link gilt nicht mehr. Bitte fordern Sie einen neuen an.'
 
@@ -98,11 +103,12 @@ const COLUMNS = `s.id, s.customer_id AS customerId, c.name AS customerName, s.do
   (SELECT m.recipient FROM signature_mails m WHERE m.signature_id = s.id AND m.purpose = 'papers' ORDER BY m.id DESC LIMIT 1) AS papersSentTo,
   (SELECT MAX(m.sent_at) FROM signature_mails m WHERE m.signature_id = s.id AND m.purpose = 'copy') AS copySentAt,
   s.consumer, s.channel, s.link_sent_at AS linkSentAt, s.link_sent_to AS linkSentTo, s.link_expires_at AS linkExpiresAt,
-  (SELECT MIN(w.received_at) FROM contract_withdrawals w WHERE w.signature_id = s.id) AS withdrawnAt`
+  (SELECT MIN(w.received_at) FROM contract_withdrawals w WHERE w.signature_id = s.id) AS withdrawnAt,
+  s.appointment_start AS appointmentStart, s.appointment_all_day AS appointmentAllDay`
 const FROM = 'FROM signatures s JOIN customers c ON c.id = s.customer_id LEFT JOIN sales_documents d ON d.id = s.document_id'
 
 type Row = SignatureSummary & { consumer: number }
-const clean = ({ consumer: _, ...r }: Row): SignatureSummary => ({ ...r, withdrawal: Number(r.withdrawal) === 1, termsFuture: Number(r.termsFuture) === 1, earlyStart: Number(r.earlyStart) === 1 })
+const clean = ({ consumer: _, ...r }: Row): SignatureSummary => ({ ...r, withdrawal: Number(r.withdrawal) === 1, termsFuture: Number(r.termsFuture) === 1, earlyStart: Number(r.earlyStart) === 1, appointmentAllDay: Number(r.appointmentAllDay) === 1 })
 
 export type SignaturePart = 'signed' | 'order' | 'document' | 'terms' | 'withdrawal'
 
@@ -123,6 +129,17 @@ export class SignatureRepository {
       params.push(filter.documentId)
     }
     return (await rows<Row>(this.pool, `SELECT ${COLUMNS} ${FROM} ${where.length === 0 ? '' : `WHERE ${where.join(' AND ')}`} ORDER BY s.signed_at IS NULL DESC, s.id DESC`, params)).map(clean)
+  }
+
+  /** The newest order of a customer for an appointment of the calendar. */
+  async forAppointment(eventId: string, customerId: number): Promise<SignatureSummary | null> {
+    const row = await one<Row>(this.pool, `SELECT ${COLUMNS} ${FROM} WHERE s.appointment_key = ? AND s.customer_id = ? ORDER BY s.id DESC LIMIT 1`, [eventKey(eventId), customerId])
+    return row === null ? null : clean(row)
+  }
+
+  /** The hourly rate agreed with a customer: the newest agreement. */
+  async agreedRate(customerId: number): Promise<string | null> {
+    return (await one<{ price: string | null }>(this.pool, `SELECT price FROM signatures WHERE customer_id = ? AND kind = 'rate' AND signed_at IS NOT NULL ORDER BY id DESC LIMIT 1`, [customerId]))?.price ?? null
   }
 
   async find(id: number, master: MasterData, db: Sql = this.pool): Promise<SignatureDetail | null> {
@@ -162,9 +179,10 @@ export class SignatureRepository {
     const consumer = customer.kind === 'private'
     // Agreeing on terms or a rate alone is no order, so there is nothing to withdraw from.
     const withdrawal = !consumer || ordersNothing(input.kind) ? null : (document === null ? null : await sales.storedWithdrawal(document.id)) ?? await withdrawalNotice(engine, master)
-    return (await exec(this.pool, `INSERT INTO signatures (customer_id, document_id, kind, subject, price, consumer, terms_date, terms, withdrawal, created_by, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [customer.id, document?.id ?? null, input.kind, input.subject, input.price, consumer ? 1 : 0, terms?.date ?? null, terms?.content ?? null, withdrawal, userId, services.now()])).insertId
+    return (await exec(this.pool, `INSERT INTO signatures (customer_id, document_id, kind, subject, price, consumer, terms_date, terms, withdrawal, created_by, created_at, appointment_key, appointment_start, appointment_all_day)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [customer.id, document?.id ?? null, input.kind, input.subject, input.price, consumer ? 1 : 0, terms?.date ?? null, terms?.content ?? null, withdrawal, userId, services.now(),
+      input.appointment ? eventKey(input.appointment.eventId) : null, input.appointment?.start ?? null, input.appointment?.allDay ? 1 : 0])).insertId
   }
 
   /** Only as long as nobody signed. */
@@ -217,7 +235,7 @@ export class SignatureRepository {
     const facts = [{ label: ordersNothing(s.kind) ? 'Kunde' : 'Auftraggeber', value: customerText(customer) }]
     if (s.kind === 'job' || s.kind === 'rate') {
       const rate = s.kind === 'rate'
-      facts.push({ label: rate ? 'Gilt für' : 'Leistung', value: s.subject ?? '' }, { label: rate ? 'Stundensatz' : 'Preis', value: [s.price, settings.smallBusiness ? SMALL_BUSINESS_NOTE : null].filter(v => v).join('\n') },
+      facts.push({ label: rate ? 'Gilt für' : 'Leistung', value: s.subject ?? '' }, ...(s.appointmentStart === null ? [] : [{ label: 'Termin', value: appointmentLabel(s.appointmentStart, s.appointmentAllDay, timezone) }]), { label: rate ? 'Stundensatz' : 'Preis', value: [s.price, settings.smallBusiness ? SMALL_BUSINESS_NOTE : null].filter(v => v).join('\n') },
         ...(rate ? [{ label: 'Abrechnung', value: RATE_BILLING }] : []), { label: 'Zahlung', value: `Auf Rechnung, zahlbar innerhalb von ${s.paymentDays} Tagen.` })
     }
     const heading = ordersNothing(s.kind) ? 'Vereinbarung' : 'Auftrag'
@@ -318,6 +336,7 @@ export class SignatureRepository {
       kind: s.kind, name: contractName(s), customerName: s.customerName, subject: s.subject, price: s.price, smallBusiness: settings?.smallBusiness ?? false,
       paymentDays: s.paymentDays, facts: s.facts, termsAgreed: s.termsAgreedAt !== null, expiresAt: s.linkExpiresAt!, signedAt: s.signedAt, signerName: s.signerName,
       earlyStart: s.earlyStart, sentTo: s.linkSentTo!, withdrawnAt: s.withdrawnAt,
+      ...appointmentFacts(s, s.signedAt ?? services.now(), services.timezone),
     }
   }
 
@@ -339,7 +358,7 @@ export class SignatureRepository {
     const purpose = s.signedAt === null ? 'papers' : 'copy'
     const parts: SignaturePart[] = purpose === 'copy' ? ['signed'] : ['document', 'order', 'terms', 'withdrawal']
     const files = (await Promise.all(parts.map(part => this.file(id, part, services)))).filter(f => f !== null)
-    const { subject, text } = signatureMail(s, purpose, customer, settings, link)
+    const { subject, text } = signatureMail(s, purpose, customer, settings, link, appointmentFacts(s, services.now(), services.timezone))
     await sendDocument(mail, settings, s.facts.document?.kind ?? 'order', to, subject, { text, html: null }, files.map(f => pdfFile(f.name, f.content)))
     await exec(this.pool, 'INSERT INTO signature_mails (signature_id, purpose, recipient, sent_at) VALUES (?, ?, ?, ?)', [id, purpose, to, services.now()])
     return purpose
@@ -360,31 +379,43 @@ export interface MailLink { url: string, until: string }
 export const withdrawalUrl = (origin: string): string => `${origin}/widerruf`
 
 /** German like the papers themselves: terms, notice and declarations exist only in German. */
-export function signatureMail(s: SignatureDetail, purpose: 'papers' | 'copy', customer: Customer | null, settings: CompanySettings | null, link: MailLink | null = null): { subject: string, text: string } {
+export function signatureMail(s: SignatureDetail, purpose: 'papers' | 'copy', customer: Customer | null, settings: CompanySettings | null, link: MailLink | null = null, appointment: AppointmentFacts = NO_APPOINTMENT): { subject: string, text: string } {
   const what = s.facts.document !== null
     ? `${s.facts.document.kind === 'quote' ? 'Angebot' : 'Auftrag'} ${s.facts.document.number} vom ${day(s.facts.document.issueDate)}`
     : s.kind === 'job' ? 'Ihr Auftrag' : s.kind === 'rate' ? 'Stundensatz-Vereinbarung' : 'Unsere AGB'
   const body = purpose === 'copy' && s.channel === 'link'
     ? `vielen Dank für Ihre Bestätigung. Anbei erhalten Sie ${contractName(s)} mit allen Anlagen für Ihre Unterlagen.`
     : link !== null
-    ? linkText(s, link)
+    ? linkText(s, link, appointment)
     : purpose === 'copy'
     ? 'vielen Dank. Anbei erhalten Sie eine Kopie des Dokuments, das Sie gerade unterschrieben haben, mit allen Anlagen.'
     : s.withdrawal
       ? 'anbei erhalten Sie die Unterlagen zu Ihrem Auftrag und die Belehrung über Ihr Widerrufsrecht mit dem Muster-Widerrufsformular. Bitte lesen Sie sie, bevor Sie unterschreiben.'
       : 'anbei erhalten Sie die Unterlagen. Bitte lesen Sie sie, bevor Sie unterschreiben.'
   return {
-    subject: purpose === 'copy' ? `${s.channel === 'link' ? 'Bestätigt' : 'Unterschrieben'}: ${what}` : link !== null ? `Bitte bestätigen: ${what}` : `Unterlagen zur Unterschrift: ${what}`,
+    subject: purpose === 'copy' ? `${s.channel === 'link' ? 'Bestätigt' : 'Unterschrieben'}: ${what}` : link !== null ? `Bitte bestätigen: ${what}${appointment.appointment === null ? '' : ` zum Termin am ${appointment.appointment}`}` : `Unterlagen zur Unterschrift: ${what}`,
     text: [greeting('de', customer === null ? null : addressee(customer)), '', body, '', 'Mit freundlichen Grüßen', settings?.contactName ?? settings?.ownerName ?? '', settings?.name ?? ''].filter((l, i, all) => l !== '' || all[i - 1] !== '').join('\n').trim(),
   }
 }
 
-function linkText(s: SignatureDetail, link: MailLink): string {
+type AppointmentFacts = Pick<ConfirmationView, 'appointment' | 'appointmentEarly'>
+const NO_APPOINTMENT: AppointmentFacts = { appointment: null, appointmentEarly: false }
+
+/** The appointment as the customer reads it, for a contract concluded at `from` (UTC). */
+export function appointmentFacts(s: Pick<SignatureSummary, 'appointmentStart' | 'appointmentAllDay' | 'withdrawal'>, from: string, timezone: string): AppointmentFacts {
+  if (s.appointmentStart === null) return NO_APPOINTMENT
+  return { appointment: appointmentLabel(s.appointmentStart, s.appointmentAllDay, timezone), appointmentEarly: s.withdrawal && maybeBeforePeriodEnds(s.appointmentStart, from) }
+}
+
+function linkText(s: SignatureDetail, link: MailLink, { appointment, appointmentEarly }: AppointmentFacts): string {
+  // The appointment is only reserved: the contract must come about with the confirmation, after
+  // the customer got the papers, not with this mail.
+  const reserved = appointment === null ? '' : `der Termin am ${appointment} ist für Sie reserviert. Bitte bestätigen Sie vorher noch den Auftrag.\n\n`
   const papers = s.kind === 'rate'
     ? 'anbei erhalten Sie die Vereinbarung über unseren Stundensatz und unsere AGB. Der Stundensatz gilt für künftige Aufträge; die Vereinbarung verpflichtet Sie nicht, uns Aufträge zu erteilen.'
     : s.kind === 'terms'
       ? 'anbei erhalten Sie unsere AGB. Wir möchten mit Ihnen vereinbaren, dass sie für künftige Aufträge gelten.'
       : `anbei erhalten Sie die Unterlagen zu Ihrem Auftrag${s.withdrawal ? ' und die Belehrung über Ihr Widerrufsrecht mit dem Muster-Widerrufsformular' : ''}.`
-  const early = s.withdrawal ? ' Dort können Sie auch wählen, ob wir sofort beginnen sollen.' : ''
-  return `${papers} Bitte lesen Sie die Unterlagen und bestätigen Sie sie dann hier:\n\n${link.url}\n\nDer Link gilt bis ${link.until} Uhr.${early} Haben Sie Fragen? Dann antworten Sie einfach auf diese E-Mail.`
+  const early = appointmentEarly ? ' Zum Termin kann die Widerrufsfrist noch laufen. Damit wir dann schon arbeiten, kreuzen Sie dort bitte auch an, dass wir vor ihrem Ablauf beginnen sollen.' : s.withdrawal ? ' Dort können Sie auch wählen, ob wir sofort beginnen sollen.' : ''
+  return `${reserved}${reserved === '' ? papers : papers.replace(/^a/, 'A')} Bitte lesen Sie die Unterlagen und bestätigen Sie sie dann hier:\n\n${link.url}\n\nDer Link gilt bis ${link.until} Uhr.${early} Haben Sie Fragen? Dann antworten Sie einfach auf diese E-Mail.`
 }

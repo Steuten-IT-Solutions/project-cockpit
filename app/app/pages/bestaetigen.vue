@@ -74,7 +74,7 @@ async function confirm() {
             Eine Kopie mit allen Anlagen schicken wir an {{ c.sentTo }}.
           </p>
           <p v-if="c.facts.withdrawal && !c.withdrawnAt" class="text-sm">
-            {{ c.earlyStart ? 'Wir beginnen wie gewünscht schon vor Ablauf der Widerrufsfrist.' : 'Wir beginnen nach Ablauf der Widerrufsfrist von 14 Tagen.' }}
+            {{ c.earlyStart ? 'Wir beginnen wie gewünscht schon vor Ablauf der Widerrufsfrist.' : c.appointmentEarly ? 'Wir beginnen erst nach Ablauf der Widerrufsfrist von 14 Tagen. Wegen Ihres Termins melden wir uns bei Ihnen.' : 'Wir beginnen nach Ablauf der Widerrufsfrist von 14 Tagen.' }}
           </p>
           <UButton icon="i-lucide-file-check" color="neutral" variant="outline" :loading="fileBusy" @click="file('signed')">
             PDF öffnen
@@ -128,6 +128,9 @@ async function confirm() {
           <UFormField label="Vor- und Nachname" required>
             <UInput v-model="form.signerName" :maxlength="150" autocomplete="name" required class="w-full" />
           </UFormField>
+          <p v-if="c.appointmentEarly" class="rounded-lg bg-elevated p-3">
+            Zu Ihrem Termin am {{ c.appointment }} kann die Widerrufsfrist noch laufen. Wir arbeiten dann nur, wenn Sie das hier verlangen:
+          </p>
           <label v-if="c.facts.withdrawal" class="flex items-start gap-3">
             <input v-model="form.earlyStart" type="checkbox" class="mt-0.5 size-5 shrink-0 accent-primary">
             <span>{{ EARLY_START.join(' ') }} <span class="text-muted">(freiwillig; ohne diese Erklärung beginnen wir erst nach 14 Tagen)</span></span>
@@ -151,6 +154,14 @@ async function confirm() {
             </dt>
             <dd class="whitespace-pre-line font-medium text-highlighted">
               {{ c.subject }}
+            </dd>
+          </div>
+          <div v-if="c.appointment">
+            <dt class="text-sm text-muted">
+              Termin
+            </dt>
+            <dd class="font-medium text-highlighted">
+              {{ c.appointment }}
             </dd>
           </div>
           <div>

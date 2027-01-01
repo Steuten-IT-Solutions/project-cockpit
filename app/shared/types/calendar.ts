@@ -1,3 +1,5 @@
+import type { SignatureSummary } from './erp'
+
 // Calendar sync (server/lib/calendar) as shown on "Mein Kalender" (each user their own).
 
 export interface CalendarSourceInfo {
@@ -74,6 +76,17 @@ export interface CalendarEventDetail extends CalendarEvent {
   feedExcluded: boolean
   /** A blocker for an appointment of a series: it can be removed with the whole series. */
   blockerSeries: boolean
+}
+
+/** What the appointment card needs to have the order confirmed (components/CalendarEventOrder.vue). */
+export interface CalendarEventOrder {
+  /** Only private customers confirm an order per appointment; for others nothing is shown. */
+  consumer: boolean
+  email: string | null
+  /** The agreed hourly rate, proposed as the price; null without an agreement. */
+  price: string | null
+  /** The newest order sent for this appointment. */
+  order: SignatureSummary | null
 }
 
 /** One day of the view (local date), with its appointments and their local times. */
