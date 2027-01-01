@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ImapFlow } from 'imapflow'
+import { simpleParser } from 'mailparser'
 import { createPool } from 'mysql2/promise'
 import { InvoiceEngine } from '../../server/lib/erp/engine'
 import { InvoiceRepository } from '../../server/lib/erp/invoices'
@@ -136,6 +137,15 @@ describe('ERP', () => {
     expect(mail).toContain(`filename="${invoiceNumber}.pdf"`)
     expect(Buffer.from(mail.split('\r\n\r\n')[2]!.split('\r\n--')[0]!.replaceAll('\r\n', ''), 'base64').toString()).toContain(`Anbei Rechnung ${invoiceNumber} über 135,00`)
 
+    // A text with {uebersicht} or {signatur} goes out with layout, the plain text beside it.
+    await send('PUT', '/api/erp/settings', { ...SETTINGS, mailTextInvoice: '{anrede}\n\n{uebersicht}\n\n{zahlung}\n\n{signatur}' })
+    expect((await send('POST', `/api/erp/invoices/${invoiceId}/send`, {})).status).toBe(200)
+    const styled = await simpleParser(readFileSync(mails, 'utf8').split('----\n').at(-2)!)
+    expect(styled.text).toContain(`Rechnungsnummer: ${invoiceNumber}`)
+    expect(styled.html).toContain('Bitte überweisen Sie 135,00')
+    expect(styled.attachments.map(a => a.contentType)).toEqual(['image/png', 'application/pdf'])
+    await send('PUT', '/api/erp/settings', SETTINGS)
+
     expect((await send('POST', `/api/erp/invoices/${invoiceId}/remind`, {})).json.statusMessage).toBe('Die Rechnung ist noch nicht fällig.')
     expect((await send('POST', `/api/erp/invoices/${invoiceId}/payments`, { paidOn: new Date().toISOString().slice(0, 10), amount: '35,00' })).status).toBe(200)
     let { invoice } = await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${invoiceId}`)
@@ -143,7 +153,7 @@ describe('ERP', () => {
     await send('POST', `/api/erp/invoices/${invoiceId}/payments`, { paidOn: new Date().toISOString().slice(0, 10), amount: '100' })
     ;({ invoice } = await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${invoiceId}`))
     expect(invoice.state).toBe('paid')
-    expect(invoice.events.map(e => e.event)).toEqual(['created', 'finalized', 'sent', 'payment', 'payment'])
+    expect(invoice.events.map(e => e.event)).toEqual(['created', 'finalized', 'sent', 'sent', 'payment', 'payment'])
   })
 
   it('cancels with a Stornorechnung and keeps the hash chain intact', async () => {

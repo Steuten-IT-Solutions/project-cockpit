@@ -17,8 +17,13 @@ export interface OutgoingMail {
   replyTo?: string | null
   subject: string
   text: string
+  /** The same message with layout; mail programs show it instead of `text` if they can. */
+  html?: HtmlBody | null
   attachments: Attachment[]
 }
+
+/** Images are part of the message and used in the HTML as <img src="cid:…">. */
+export interface HtmlBody { html: string, images: { cid: string, contentType: string, content: Buffer }[] }
 
 /** 76-character lines, as MIME requires for base64. */
 function base64Lines(content: Buffer): string {
@@ -36,6 +41,43 @@ function header(value: string): string {
   return value
 }
 
+/** A base64 text part (without its boundary line). */
+function textPart(type: 'plain' | 'html', content: string): string[] {
+  return [`Content-Type: text/${type}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', base64Lines(Buffer.from(content.replace(/\r?\n/g, '\r\n'), 'utf8'))]
+}
+
+/**
+ * The message itself (without its boundary line): plain text, or "alternative" with the plain text
+ * first and then the HTML together with its images ("related"), from which the program picks one.
+ */
+function bodyPart(text: string, html: HtmlBody | null | undefined): string[] {
+  if (html === null || html === undefined) return textPart('plain', text)
+  const alternative = `cockpit-alt-${randomBytes(12).toString('hex')}`
+  const related = `cockpit-rel-${randomBytes(12).toString('hex')}`
+  return [
+    `Content-Type: multipart/alternative; boundary="${alternative}"`,
+    '',
+    `--${alternative}`,
+    ...textPart('plain', text),
+    `--${alternative}`,
+    `Content-Type: multipart/related; type="text/html"; boundary="${related}"`,
+    '',
+    `--${related}`,
+    ...textPart('html', html.html),
+    ...html.images.flatMap(image => [
+      `--${related}`,
+      `Content-Type: ${header(image.contentType)}`,
+      'Content-Transfer-Encoding: base64',
+      `Content-ID: <${header(image.cid)}>`,
+      'Content-Disposition: inline',
+      '',
+      base64Lines(image.content),
+    ]),
+    `--${related}--`,
+    `--${alternative}--`,
+  ]
+}
+
 export function mimeMessage(mail: OutgoingMail, now = new Date()): string {
   const boundary = `cockpit-${randomBytes(12).toString('hex')}`
   const domain = bareAddress(mail.from).split('@')[1] ?? 'localhost'
@@ -50,10 +92,7 @@ export function mimeMessage(mail: OutgoingMail, now = new Date()): string {
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
     '',
     `--${boundary}`,
-    'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
-    '',
-    base64Lines(Buffer.from(mail.text.replace(/\r?\n/g, '\r\n'), 'utf8')),
+    ...bodyPart(mail.text, mail.html),
   ]
   for (const file of mail.attachments) {
     lines.push(

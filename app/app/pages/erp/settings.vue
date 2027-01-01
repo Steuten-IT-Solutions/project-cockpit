@@ -333,6 +333,7 @@ async function removeLogo() {
           <p class="text-xs text-muted">
             Jeder Kunde bekommt die Texte in seiner Sprache (Kunden → Sprache).
             Platzhalter: {anrede} (z. B. „Sehr geehrter Herr Müller,“ aus Anrede und Nachname des Kunden bzw. Ansprechpartners, sonst „Sehr geehrte Damen und Herren,“), {unser_dokument} (passend zur Belegart, z. B. „unsere Rechnung“, „unser Angebot“), {dokument}, {nummer}, {betrag}, {faellig} (Fälligkeit bzw. „gültig bis“ beim Angebot), {absender}.
+            Mit Gestaltung: {uebersicht} (Kasten mit Nummer, Datum, Betrag und bei offenen Rechnungen der Bankverbindung), {zahlung} (Satz mit Zahlungsziel und Skonto, bei bezahlten Rechnungen der Hinweis, dass nichts mehr fällig ist), {signatur} (Signatur mit Logo, Name und Kontaktdaten aus dem Reiter „Firma“).
             <template v-if="textLanguage === 'en'">
               Auf Englisch werden sie englisch gefüllt: „our invoice“, „invoice“ (klein geschrieben), „€135.00“, „10 Dec 2026“.
             </template>
