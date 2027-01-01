@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { appointmentLabel, articlePrice, confirmLabel, EARLY_START, EMAIL_CONSENT, maybeBeforePeriodEnds, signatureSentences, type SignatureFacts, strokesFrom } from '../../shared/lib/signatures'
+import { appointmentLabel, articlePrice, confirmLabel, EARLY_START, EMAIL_CONSENT, maybeBeforePeriodEnds, signatureSentences, type SignatureFacts, standardPrice, strokesFrom } from '../../shared/lib/signatures'
 import { confirmFromBody, signatureFromBody, signFromBody } from '../../server/lib/erp/signatures'
 import { withdrawalFromBody, withdrawalReceipt } from '../../server/lib/erp/withdrawals'
 
@@ -10,6 +10,19 @@ const job: SignatureFacts = { kind: 'job', company: 'Steuten IT Solutions', docu
 const body = { signerName: 'Erika Muster', place: 'Berlin', strokes: INK, receiptStrokes: INK, delivery: 'paper' }
 
 describe('signatures', () => {
+  it('proposes the default article with the price of the customer', () => {
+    const entry = { id: 1, catalogItemId: 7, customerId: null, customerName: null, categoryId: 1, categoryName: 'Privat', unitPriceCents: 9000, validFrom: null, validUntil: '2027-06-30', note: null }
+    const article = { id: 7, name: 'IT-Support', description: null, unit: 'HUR', unitPriceCents: 16000, vatRate: 0, intervalMonths: null, isDefault: true, archived: false, prices: [entry] }
+    const customer = { id: 5, kind: 'private', categoryId: 1 }
+    const sentence = (amount: string) => `IT-Support: ${amount} je Stunde, abgerechnet auf die Minute genau`
+    const clean = (p: ReturnType<typeof standardPrice>) => p && { ...p, price: p.price.replace(/\u00a0/g, ' ') }
+    expect(clean(standardPrice([article], customer, '2027-01-01'))).toMatchObject({ id: 7, name: 'IT-Support', price: sentence('90,00 €'), source: 'standard' })
+    expect(clean(standardPrice([article], customer, '2027-07-01'))).toMatchObject({ id: 7, name: 'IT-Support', price: sentence('160,00 €'), source: 'standard' })
+    // Without a category the private price cannot apply: say so.
+    expect(clean(standardPrice([article], { ...customer, categoryId: null }, '2027-01-01'))).toMatchObject({ id: 7, name: 'IT-Support', price: sentence('160,00 €'), source: 'uncategorized' })
+    expect(standardPrice([{ ...article, isDefault: false }], customer, '2027-01-01')).toBeNull()
+  })
+
   it('accepts only drawn strokes inside the pad', () => {
     expect(strokesFrom(INK)).toEqual(INK)
     expect(strokesFrom([])).toBeNull()

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { RATE_SUBJECT } from '#shared/lib/signatures'
+import type { CalendarEventOrder } from '#shared/types/calendar'
 
 // The order a private customer confirms before a paid appointment: what is done, the price and
 // where the link goes. Used on the appointment card (CalendarEventOrder.vue) and in the question
@@ -8,16 +9,34 @@ const props = defineProps<{
   eventId: string
   /** The appointment's title, proposed as the service. */
   title: string
-  /** The agreed hourly rate, null without an agreement. */
-  price: string | null
-  email: string | null
+  /** The customer's e-mail address, the agreed rate and the articles to choose from. */
+  state: CalendarEventOrder
   /** Label of the button that sends nothing. */
   cancelLabel: string
 }>()
 const emit = defineEmits<{ sent: [], cancel: [] }>()
 const { busy, run } = useAction()
 
-const form = reactive({ subject: ['', '(ohne Titel)'].includes(props.title.trim()) ? RATE_SUBJECT : props.title, price: props.price ?? '', to: props.email ?? '' })
+// The user picks the article; its price for this customer is written into the price field, where it
+// can still be changed. Proposed first: the agreed hourly rate, else the default article.
+const AGREED = 'agreed'
+const choices = computed(() => [
+  ...(props.state.agreedRate === null ? [] : [{ value: AGREED, label: 'Vereinbarter Stundensatz', price: props.state.agreedRate, source: 'agreed' as const }]),
+  ...props.state.articles.map(a => ({ value: String(a.id), label: a.name, price: a.price, source: a.source })),
+])
+const article = ref(props.state.agreedRate !== null ? AGREED : props.state.defaultArticleId !== null ? String(props.state.defaultArticleId) : '')
+const chosen = computed(() => choices.value.find(c => c.value === article.value) ?? null)
+const PRICE_HELP = {
+  agreed: 'Der vereinbarte Stundensatz. Die Dauer musst du nicht angeben.',
+  standard: 'Der Preis des Artikels für diesen Kunden. Du kannst ihn hier ändern.',
+  uncategorized: 'Der Preis ohne Kategorie: Dieser Kunde hat noch keine Kundenkategorie (z. B. „Privat“). Bitte prüfe ihn.',
+}
+const priceHelp = computed(() => (chosen.value === null ? 'Wähle einen Artikel oder trag den Stundensatz oder Endpreis selbst ein.' : PRICE_HELP[chosen.value.source]))
+
+const form = reactive({ subject: ['', '(ohne Titel)'].includes(props.title.trim()) ? RATE_SUBJECT : props.title, price: chosen.value?.price ?? '', to: props.state.email ?? '' })
+watch(chosen, (c) => {
+  if (c !== null) form.price = c.price
+})
 async function send() {
   if (await run('send', () => cockpitPost(`/api/calendar/event-order?id=${encodeURIComponent(props.eventId)}`, { ...form })) !== null) emit('sent')
 }
@@ -28,7 +47,10 @@ async function send() {
     <UFormField label="Leistung" required help="Das liest der Kunde. Den Termin trägt das Cockpit ein.">
       <UTextarea v-model="form.subject" :rows="2" :maxlength="2000" autoresize class="w-full" />
     </UFormField>
-    <UFormField label="Preis" required :help="price === null ? 'Mit diesem Kunden ist noch kein Stundensatz vereinbart. Trag hier den Stundensatz oder Endpreis ein.' : 'Der vereinbarte Stundensatz. Die Dauer musst du nicht angeben.'">
+    <UFormField v-if="choices.length > 0" label="Artikel">
+      <USelect v-model="article" :items="choices" value-key="value" placeholder="Artikel wählen" class="w-full" />
+    </UFormField>
+    <UFormField label="Preis" required :help="priceHelp">
       <UTextarea v-model="form.price" :rows="2" :maxlength="500" autoresize placeholder="z. B. 90,00 € je Stunde, abgerechnet auf die Minute genau" class="w-full" />
     </UFormField>
     <UFormField label="E-Mail" required>

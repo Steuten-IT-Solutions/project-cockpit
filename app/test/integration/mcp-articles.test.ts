@@ -79,6 +79,7 @@ describe('price lists and article tools', () => {
     const [article] = await sql('SELECT name, description, unit_price_cents, interval_months FROM catalog_items WHERE id = ?', [articleId]) as Record<string, unknown>[]
     expect(article).toEqual({ name: 'Wartung Kompanie App jährlich', description: 'Updates', unit_price_cents: 10000, interval_months: 12 })
 
+    expect((await callTool(catalog, 'update_article', { articleId: created.id, isDefault: true })).structuredContent).toMatchObject({ isDefault: true, unitPriceCents: 16000 })
     const price = (await callTool(catalog, 'add_article_price', { articleId, customerId: otherId, price: 50.5, validUntil: '2027-06-30' })).structuredContent!
     expect(price).toMatchObject({ created: 'article_price', unitPriceCents: 5050 })
     const listed = (await callTool(catalog, 'list_articles', { customerId: otherId, date: '2027-01-15', query: 'Wartung' })).structuredContent as { articles: Record<string, unknown>[] }

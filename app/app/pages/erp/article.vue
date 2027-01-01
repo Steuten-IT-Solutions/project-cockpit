@@ -18,12 +18,12 @@ const item = computed(() => (isNew.value ? null : data.value?.item ?? null))
 useHead({ title: computed(() => `${item.value?.name ?? 'Neuer Artikel'} · Cockpit`) })
 const { busy, run } = useAction()
 
-const form = reactive({ name: '', description: '', unit: 'HUR', price: '', vatRate: 0, intervalMonths: 0 })
+const form = reactive({ name: '', description: '', unit: 'HUR', price: '', vatRate: 0, intervalMonths: 0, isDefault: false })
 function fill() {
   const c = item.value
   Object.assign(form, {
     name: c?.name ?? '', description: c?.description ?? '', unit: c?.unit ?? 'HUR', price: c ? priceText(c.unitPriceCents) : '',
-    vatRate: c?.vatRate ?? (data.value?.smallBusiness === false ? 19 : 0), intervalMonths: c?.intervalMonths ?? 0,
+    vatRate: c?.vatRate ?? (data.value?.smallBusiness === false ? 19 : 0), intervalMonths: c?.intervalMonths ?? 0, isDefault: c?.isDefault ?? false,
   })
 }
 // Refilled only when another article is opened, not after each automatic save (see customer.vue).
@@ -216,6 +216,7 @@ async function archive() {
         <UFormField label="Rhythmus" hint="optional, für wiederkehrende Rechnungen wie „Wartung jährlich“">
           <USelect v-model="form.intervalMonths" :items="intervalItems" class="w-full sm:w-60" />
         </UFormField>
+        <USwitch v-model="form.isDefault" label="Standardartikel" description="Sein Preis für den jeweiligen Kunden wird in Aufträgen zu Terminen und bei Unterschriften vorgeschlagen. Es gibt nur einen." />
         <p v-if="!isNew" class="text-xs text-muted">
           Änderungen gelten für neue Positionen; bestehende Rechnungen und Angebote bleiben unverändert.
         </p>

@@ -293,6 +293,7 @@ const updateArticle: DraftTool = {
     articleId: { ...ID, description: 'Artikel (id aus list_articles).' },
     ...ARTICLE_FIELDS,
     archived: { type: 'boolean', description: 'Optional: archivieren (true) oder wieder aktivieren (false).' },
+    isDefault: { type: 'boolean', description: 'Optional: Standardartikel (true). Sein Preis wird in Aufträgen und Stundensatz-Vereinbarungen vorgeschlagen; es gibt höchstens einen.' },
   }, ['articleId']),
   run: async (args, { services }) => {
     const id = args.id('articleId')
@@ -301,9 +302,11 @@ const updateArticle: DraftTool = {
     const settings = await services.master.settings()
     const item = checked(catalogFromBody(articleBody(args.all(), current), settings?.smallBusiness ?? true))
     await services.master.updateCatalogItem(id, item)
+    const isDefault = args.boolean('isDefault')
+    if (isDefault !== null) await services.master.setDefaultArticle(id, isDefault)
     const archived = args.boolean('archived')
     if (archived !== null) await services.master.archiveCatalogItem(id, archived, services.now())
-    return { updated: 'article', id, ...withEuro({ name: item.name, unitPriceCents: item.unitPriceCents }), archived: archived ?? current.archived, page: `/erp/article?id=${id}`, message: 'Artikel gespeichert.' }
+    return { updated: 'article', id, ...withEuro({ name: item.name, unitPriceCents: item.unitPriceCents }), archived: archived ?? current.archived, isDefault: isDefault ?? current.isDefault, page: `/erp/article?id=${id}`, message: 'Artikel gespeichert.' }
   },
 }
 

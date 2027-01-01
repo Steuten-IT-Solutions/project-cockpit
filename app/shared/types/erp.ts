@@ -129,6 +129,8 @@ export interface CatalogItem {
   vatRate: number
   /** Billing rhythm in months for recurring invoices (e.g. 12 for "Wartung jährlich"); null = none. */
   intervalMonths: number | null
+  /** The default article (Standardartikel): its price is proposed for orders without an agreed rate. */
+  isDefault: boolean
   archived: boolean
   /** The article's price list (migration 0042); only where a page needs it. */
   prices?: CatalogPrice[]

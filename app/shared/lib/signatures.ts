@@ -1,5 +1,7 @@
-import { day } from './erp'
+import type { CatalogItem } from '../types/erp'
+import { day, euro, UNITS } from './erp'
 import { localTime } from './format'
+import { effectivePrice } from './prices'
 
 // Signing on site (ERP → Unterschriften): the customer draws the signature on the phone or tablet,
 // or confirms the same sentences on the page behind a link (app/pages/bestaetigen.vue).
@@ -147,6 +149,37 @@ export function articlePrice(a: { name: string, unit: string, unitPriceCents: nu
   const vat = a.vatRate === 0 ? '' : gross ? ` inkl. ${a.vatRate} % USt` : ` zzgl. ${a.vatRate} % USt`
   const per = a.unit === 'HUR' ? 'je Stunde, abgerechnet auf die Minute genau' : a.unit === 'LS' ? 'pauschal' : `je ${unitLabel}`
   return `${a.name}: ${money(cents)}${vat} ${per}`
+}
+
+/** What an order or agreement proposes as the price, and where it comes from (for the hint in the form). */
+export interface PriceProposal {
+  price: string
+  /** agreed: the customer's hourly rate agreement. standard: an article's price for this customer.
+      uncategorized: the same, but the customer has no category, so a category price cannot apply. */
+  source: 'agreed' | 'standard' | 'uncategorized'
+}
+
+/** An article to choose in an order, with its price for the customer. */
+export interface ArticleProposal extends PriceProposal { id: number, name: string }
+
+type PricedCustomer = { id: number, kind: string, categoryId: number | null }
+
+/** An article with its price for a customer on a day. */
+export function articleProposal(article: CatalogItem, customer: PricedCustomer, day: string): ArticleProposal {
+  const prices = article.prices ?? []
+  const { unitPriceCents, source } = effectivePrice(article, prices, { customerId: customer.id, categoryId: customer.categoryId }, day)
+  // Only worth a hint if the price list has category prices this customer may be missing.
+  const missing = customer.categoryId === null && source !== 'customer' && prices.some(p => p.categoryId !== null)
+  return {
+    id: article.id, name: article.name, source: missing ? 'uncategorized' : 'standard',
+    price: articlePrice({ ...article, unitPriceCents }, UNITS[article.unit] ?? article.unit, euro, customer.kind === 'private'),
+  }
+}
+
+/** The same for the default article (Standardartikel), which is proposed first; null without one. */
+export function standardPrice(catalog: CatalogItem[], customer: PricedCustomer, day: string): ArticleProposal | null {
+  const article = catalog.find(a => a.isDefault && !a.archived)
+  return article === undefined ? null : articleProposal(article, customer, day)
 }
 
 /** When the appointment is that an order is for: "05.01.2027 um 10:00 Uhr", all-day "05.01.2027". */
