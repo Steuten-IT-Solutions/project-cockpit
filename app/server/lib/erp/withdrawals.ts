@@ -2,6 +2,8 @@ import type { Pool } from 'mysql2/promise'
 import { cleanText, isEmail } from '#shared/lib/erp'
 import { localTime } from '#shared/lib/format'
 import type { CompanySettings, ContractWithdrawal } from '#shared/types/erp'
+import { letterMail } from './documentMail'
+import type { HtmlBody } from './mail'
 import { exec, rows } from './sql'
 
 // The online withdrawal function (§ 356a BGB, page /widerruf). Whoever offers consumers contracts
@@ -49,10 +51,10 @@ const declaration = (w: WithdrawalInput, at: string, timezone: string): string =
 ].join('\n')
 
 /** The acknowledgement of receipt for the consumer. */
-export function withdrawalReceipt(w: WithdrawalInput, at: string, timezone: string, settings: CompanySettings | null): { subject: string, text: string } {
+export function withdrawalReceipt(w: WithdrawalInput, at: string, timezone: string, settings: CompanySettings | null): { subject: string, text: string, html: HtmlBody | null } {
   return {
     subject: 'Eingangsbestätigung Ihres Widerrufs',
-    text: ['Guten Tag,', '', 'Ihr Widerruf ist bei uns eingegangen:', '', declaration(w, at, timezone), '', 'Wir melden uns bei Ihnen.', '', 'Mit freundlichen Grüßen', settings?.contactName ?? settings?.ownerName ?? '', settings?.name ?? ''].join('\n').trim(),
+    ...letterMail(['Guten Tag,', 'Ihr Widerruf ist bei uns eingegangen:', declaration(w, at, timezone), 'Wir melden uns bei Ihnen.'], settings),
   }
 }
 

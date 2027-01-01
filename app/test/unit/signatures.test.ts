@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { appointmentLabel, articlePrice, confirmLabel, EARLY_START, EMAIL_CONSENT, maybeBeforePeriodEnds, signatureSentences, type SignatureFacts, standardPrice, strokesFrom } from '../../shared/lib/signatures'
 import { confirmFromBody, signatureFromBody, signFromBody } from '../../server/lib/erp/signatures'
+import { letterMail } from '../../server/lib/erp/documentMail'
+import type { CompanySettings } from '../../shared/types/erp'
 import { withdrawalFromBody, withdrawalReceipt } from '../../server/lib/erp/withdrawals'
 
 const INK = [[[100, 500], [900, 300], [1500, 700]]]
@@ -95,6 +97,17 @@ describe('signatures', () => {
     const input = withdrawalFromBody({ name: 'Erika', contract: 'Auftrag Nr. 3', email: 'e@example.org' })
     if (typeof input === 'string') throw new Error(input)
     expect(withdrawalReceipt(input, '2027-01-02 11:30:00', 'Europe/Berlin', null).text).toMatch(/widerrufe ich.*Auftrag Nr\. 3\nName: Erika\n.*\nEingegangen am: 02\.01\.2027 12:30 Uhr/)
+  })
+
+  it('closes its mails with the signature and shows the link as a button', () => {
+    const settings = { name: 'Steuten IT Solutions', ownerName: 'Christian Steuten', contactName: null, email: 'info@example.org', phone: '0123 45', website: 'https://www.example.org' } as CompanySettings
+    const url = 'https://intern.example.org/bestaetigen?token=abc'
+    const { text, html } = letterMail(['Guten Tag <b>,', url], settings, { url, label: 'Ansehen' })
+    expect(text).toBe(`Guten Tag <b>,\n\n${url}\n\nMit freundlichen Grüßen\n\nChristian Steuten\nInhaber · Steuten IT Solutions\ninfo@example.org\nTel. 0123 45\nwww.example.org`)
+    expect(html!.html).toContain('Guten Tag &lt;b&gt;,')
+    expect(html!.html).toContain(`<a href="${url}"`)
+    expect(html!.html).toContain('>Ansehen</a>')
+    expect(html!.html).toContain(`cid:${html!.images[0]!.cid}`)
   })
 
   it('names the appointment and knows when the withdrawal period may still run', () => {

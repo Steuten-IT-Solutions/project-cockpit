@@ -226,11 +226,13 @@ ${contact.map((part, i) => line(part, i === 0)).join('\n')}
 </td></tr></table>`
 }
 
+const paragraph = (html: string): string => `<p class="ink" style="${FONT}margin:0 0 16px;font-size:16px;line-height:25px;color:#111618;">${html}</p>`
+
 /** Blank lines separate paragraphs, single line breaks stay line breaks; the number is never split over two lines. */
 function paragraphsHtml(text: string, number: string): string {
   const unbroken = `<span style="white-space:nowrap;">${escapeHtml(number)}</span>`
   return text.split(/\n{2,}/).map(p => p.trim()).filter(p => p !== '')
-    .map(p => `<p class="ink" style="${FONT}margin:0 0 16px;font-size:16px;line-height:25px;color:#111618;">${escapeHtml(p).replaceAll(escapeHtml(number), () => unbroken).replaceAll('\n', '<br>')}</p>`).join('\n')
+    .map(p => paragraph(escapeHtml(p).replaceAll(escapeHtml(number), () => unbroken).replaceAll('\n', '<br>'))).join('\n')
 }
 
 function pageHtml(l: Language, content: string): string {
@@ -250,6 +252,27 @@ ${content}
 </div>
 </body></html>
 `
+}
+
+const signatureTile = () => ({ cid: TILE_CID, contentType: 'image/png', content: SIGNATURE_TILE })
+
+/**
+ * A German letter whose text is fixed in the code (orders to confirm, withdrawals), closed with the
+ * same signature as the documents.
+ * @param paragraphs the letter from the greeting on, without the closing words
+ * @param button shown in place of the paragraph that holds only its address; plain text keeps the address
+ */
+export function letterMail(paragraphs: string[], settings: CompanySettings | null, button: { url: string, label: string } | null = null): { text: string, html: HtmlBody | null } {
+  const all = [...paragraphs, 'Mit freundlichen Grüßen']
+  if (settings === null) return { text: all.join('\n\n'), html: null }
+  const sign = signature('de', settings)
+  const content = all.map(p => (button !== null && p === button.url
+    ? `<table ${TABLE} style="margin:4px 0 20px;"><tr><td style="background:#2f6f8f;border-radius:8px;"><a href="${escapeHtml(button.url)}" style="${FONT}display:inline-block;padding:12px 20px;font-size:16px;line-height:24px;font-weight:600;color:#ffffff;text-decoration:none;">${escapeHtml(button.label)}</a></td></tr></table>`
+    : paragraph(escapeHtml(p).replaceAll('\n', '<br>')))).join('\n')
+  return {
+    text: [...all, signatureText('de', sign)].join('\n\n'),
+    html: { html: pageHtml('de', `${content}\n${signatureHtml('de', sign, settings.name)}`), images: [signatureTile()] },
+  }
 }
 
 /** Fills a text of the settings (null: the default text) for a document. */
@@ -292,5 +315,5 @@ export function documentMail(template: string | null, v: DocumentMailValues, set
     }
   })
   flush()
-  return { text, html: { html: pageHtml(v.language, content), images: template.includes('{signatur}') ? [{ cid: TILE_CID, contentType: 'image/png', content: SIGNATURE_TILE }] : [] } }
+  return { text, html: { html: pageHtml(v.language, content), images: template.includes('{signatur}') ? [signatureTile()] : [] } }
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { day, euro, percentText, quantity, UNITS } from '#shared/lib/erp'
 import { appointmentLabel, type Delivery, EARLY_START, EMAIL_CONSENT, futureSentence, orderSentence, ordersNothing, RATE_BILLING, rateSentences, receiptSentence, type Stroke, strokesFrom, termsSentence } from '#shared/lib/signatures'
+import { localParts } from '#shared/lib/calendar'
 import type { SignatureDetail } from '#shared/types/erp'
 
 // The customer reads and signs here, on the user's phone or tablet. The page talks to the
@@ -62,7 +63,8 @@ async function sign() {
   await refresh()
   window.scrollTo({ top: 0 })
 }
-const back = computed(() => (s.value.documentId !== null ? `/erp/sales-document?id=${s.value.documentId}` : `/erp/signatures?customer=${s.value.customerId}`))
+// An order for an appointment came from the calendar, so back to the week of the appointment.
+const back = computed(() => (s.value.appointmentStart !== null ? `/calendar?week=${s.value.appointmentAllDay ? s.value.appointmentStart.slice(0, 10) : localParts(s.value.appointmentStart, timezone.value)[0]}` : s.value.documentId !== null ? `/erp/sales-document?id=${s.value.documentId}` : `/erp/signatures?customer=${s.value.customerId}`))
 </script>
 
 <template>
@@ -88,7 +90,7 @@ const back = computed(() => (s.value.documentId !== null ? `/erp/sales-document?
           Unterschriebenes PDF
         </UButton>
         <UButton :to="back" icon="i-lucide-arrow-left" color="neutral" variant="ghost">
-          Zurück ins ERP
+          {{ s.appointmentStart ? 'Zurück zum Kalender' : 'Zurück ins ERP' }}
         </UButton>
       </div>
       <form class="mt-4 flex flex-col gap-2 sm:flex-row" @submit.prevent="sendMail">
