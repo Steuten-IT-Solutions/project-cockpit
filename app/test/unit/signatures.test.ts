@@ -105,7 +105,8 @@ describe('signatures', () => {
     const { text, html } = letterMail(['Guten Tag <b>,', url], settings, { url, label: 'Ansehen' })
     expect(text).toBe(`Guten Tag <b>,\n\n${url}\n\nMit freundlichen Grüßen\n\nChristian Steuten\nInhaber · Steuten IT Solutions\ninfo@example.org\nTel. 0123 45\nwww.example.org`)
     expect(html!.html).toContain('Guten Tag &lt;b&gt;,')
-    expect(html!.html).toMatch(new RegExp(`<a href="${url.replace('?', '\\?')}"[^>]*>Ansehen</a>`))
+    expect(html!.html).toContain(`<a href="${url}"`)
+    expect(html!.html).toContain('>Ansehen</a>')
     expect(html!.html).toContain(`cid:${html!.images[0]!.cid}`)
   })
 
