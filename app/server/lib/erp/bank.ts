@@ -6,7 +6,7 @@ import type { BankCandidate, BankFile, BankIncomeCandidate, BankTransaction } fr
 import { type Candidate, deductedSkonto, handPayment, type MatchInvoice, type MatchOutgoing, noInvoiceReason, type OwnAccounts, showForPrivate, suggest, suggestIncome, type SupplierHints } from './bankMatch'
 import { type CamtBooking, CamtError, readCamt, type CamtStatement } from './camt'
 import { settleEuro } from './incoming'
-import { InvoiceError, InvoiceRepository } from './invoices'
+import { InvoiceError, InvoiceRepository, notRetracted } from './invoices'
 import { exec, num, one, rows, type Sql, transaction } from './sql'
 import { isRevolutCsv, readRevolutCsv } from './revolutCsv'
 import { isZip, unzip, ZipError } from './unzip'
@@ -132,10 +132,10 @@ async function outgoing(db: Sql, id: number | null = null): Promise<MatchOutgoin
   const params = id === null ? [] : [id]
   const list = await rows<{ id: number, number: string, customerId: number, customerName: string, issueDate: string, grossCents: unknown, skontoBp: number | null, credited: unknown }>(db,
     `SELECT i.id, i.number, i.customer_id AS customerId, c.name AS customerName, i.issue_date AS issueDate, i.gross_cents AS grossCents, i.skonto_bp AS skontoBp,
-      (SELECT COALESCE(SUM(s.gross_cents), 0) FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.type = '381' AND s.partial = 1 AND s.status = 'final') AS credited
+      (SELECT COALESCE(SUM(s.gross_cents), 0) FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.type = '381' AND s.partial = 1 AND s.status = 'final' AND ${notRetracted('s')}) AS credited
       FROM invoices i JOIN customers c ON c.id = i.customer_id
       WHERE i.type = '380' AND i.status = 'final'${only}
-        AND NOT EXISTS (SELECT 1 FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.type = '381' AND s.partial = 0 AND s.status = 'final')
+        AND NOT EXISTS (SELECT 1 FROM invoices s WHERE s.preceding_invoice_id = i.id AND s.type = '381' AND s.partial = 0 AND s.status = 'final' AND ${notRetracted('s')})
       ORDER BY i.issue_date DESC, i.id DESC${id === null ? '' : ' FOR UPDATE'}`, params)
   const payments = await rows<{ id: number, invoiceId: number, paidOn: string, amountCents: unknown, skontoCents: unknown, booked: unknown }>(db,
     `SELECT i.id, i.invoice_id AS invoiceId, i.paid_on AS paidOn, i.amount_cents AS amountCents, i.skonto_cents AS skontoCents,

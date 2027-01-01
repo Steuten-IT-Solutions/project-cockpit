@@ -26,7 +26,7 @@ function projectNames(projects: Choice[]): (id: number | null) => string | null 
   return id => (id === null ? null : names.get(id) ?? null)
 }
 
-const INVOICE_FILTERS = ['draft', 'open', 'overdue', 'unpaid', 'paid', 'cancelled', 'cancellation', 'correction'] as const
+const INVOICE_FILTERS = ['draft', 'open', 'overdue', 'unpaid', 'paid', 'cancelled', 'cancellation', 'correction', 'retracted'] as const
 
 function invoiceOut(i: InvoiceSummary, project: (id: number | null) => string | null) {
   return { ...i, stateLabel: INVOICE_STATES[i.state]?.label ?? i.state, openCents: openAmount(i), projectName: project(i.projectId) }

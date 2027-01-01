@@ -511,6 +511,23 @@ describe('ERP', () => {
     const creditPdf = Buffer.from(await (await client.request(`/api/erp/invoices/${correction.json.id as number}/pdf`)).arrayBuffer())
     expect(execFileSync('pdftotext', ['-layout', '-', '-'], { input: creditPdf }).toString()).toMatch(/Neuer Rechnungsbetrag\s+236,25/)
     expect(creditXml).toContain(`<ram:IssuerAssignedID>${invoice.number}</ram:IssuerAssignedID>`)
+    // A correction never sent can be taken back: it stays stored but no longer counts.
+    const second = (await send('POST', `/api/erp/invoices/${id}/correct`, { lines: [{ ...LINE, quantity: '1', discount: '12,5' }] })).json.id as number
+    const year = new Date().getFullYear()
+    const invoiced = async () => client.json<unknown>(`/api/erp/report?year=${year}`)
+    const before = JSON.stringify(await invoiced())
+    expect((await send('POST', `/api/erp/invoices/${id}/retract`, {})).status).toBe(422)
+    expect((await send('POST', `/api/erp/invoices/${second}/retract`, { reason: 'falscher Betrag' })).json.message).toMatch(/zurückgezogen\.$/)
+    expect(JSON.stringify(await invoiced())).not.toBe(before)
+    expect((await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${second}`)).invoice).toMatchObject({ state: 'retracted', retracted: true })
+    ;({ invoice } = await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${id}`))
+    expect(invoice).toMatchObject({ creditedCents: 7875, related: [{ id: correction.json.id }] })
+    expect((await send('POST', `/api/erp/invoices/${second}/retract`, {})).json.statusMessage).toContain('schon zurückgezogen')
+    expect((await send('POST', `/api/erp/invoices/${second}/send`, {})).json.statusMessage).toContain('zurückgezogen')
+    await expect(sql('DELETE FROM invoice_retractions')).rejects.toThrow()
+    // One that was sent stays.
+    await send('POST', `/api/erp/invoices/${correction.json.id as number}/send`, {})
+    expect((await send('POST', `/api/erp/invoices/${correction.json.id as number}/retract`, {})).json.statusMessage).toContain('schon verschickt')
     // Paying the rest settles the invoice.
     await send('POST', `/api/erp/invoices/${id}/payments`, { paidOn: new Date().toISOString().slice(0, 10), amount: '236,25' })
     ;({ invoice } = await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${id}`))

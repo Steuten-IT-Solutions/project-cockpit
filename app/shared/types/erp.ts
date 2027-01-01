@@ -160,7 +160,7 @@ export interface CatalogPrice {
 }
 
 /** open: not yet due; overdue: due date passed; partial counts as open or overdue. */
-export type InvoiceState = 'draft' | 'open' | 'overdue' | 'paid' | 'cancelled' | 'cancellation' | 'correction'
+export type InvoiceState = 'draft' | 'open' | 'overdue' | 'paid' | 'cancelled' | 'cancellation' | 'correction' | 'retracted'
 
 export interface InvoiceSummary {
   id: number
@@ -187,6 +187,8 @@ export interface InvoiceSummary {
   creditedCents: number
   /** A 381 that corrects part of an invoice (Rechnungskorrektur) rather than cancelling it. */
   correction: boolean
+  /** A 381 taken back before it was sent: it stays stored but no longer counts. */
+  retracted: boolean
   state: InvoiceState
   reminderLevel: number
   sentAt: string | null

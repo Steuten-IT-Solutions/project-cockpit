@@ -364,9 +364,10 @@ export function daysBetween(a: string, b: string): number {
  * Where an invoice stands. A cancellation (381) and the invoice it cancels are both
  * settled; anything else is paid once payments and Rechnungskorrekturen cover the gross amount.
  */
-export function invoiceState(invoice: { status: string, type: string, grossCents: number, paidCents: number, creditedCents?: number, skontoPaidCents?: number, correction?: boolean,
-  dueDate: string | null, cancelled: boolean }, todayDate: string): 'draft' | 'open' | 'overdue' | 'paid' | 'cancelled' | 'cancellation' | 'correction' {
+export function invoiceState(invoice: { status: string, type: string, grossCents: number, paidCents: number, creditedCents?: number, skontoPaidCents?: number, correction?: boolean, retracted?: boolean,
+  dueDate: string | null, cancelled: boolean }, todayDate: string): 'draft' | 'open' | 'overdue' | 'paid' | 'cancelled' | 'cancellation' | 'correction' | 'retracted' {
   if (invoice.status === 'draft') return 'draft'
+  if (invoice.retracted === true) return 'retracted'
   if (invoice.type === '381') return invoice.correction === true ? 'correction' : 'cancellation'
   if (invoice.cancelled) return 'cancelled'
   if (openAmount(invoice) === 0) return 'paid'
@@ -386,6 +387,7 @@ export const INVOICE_STATES: Record<string, { label: string, tone: 'neutral' | '
   cancelled: { label: 'Storniert', tone: 'neutral' },
   cancellation: { label: 'Stornorechnung', tone: 'neutral' },
   correction: { label: 'Rechnungskorrektur', tone: 'neutral' },
+  retracted: { label: 'Zurückgezogen', tone: 'neutral' },
 }
 
 /** Dunning levels: a friendly reminder first, then two reminders (no fees, no interest). */
