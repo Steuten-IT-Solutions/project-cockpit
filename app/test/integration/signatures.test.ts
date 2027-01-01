@@ -156,11 +156,21 @@ describe('signatures on site', () => {
     expect(notice).toMatch(/auch online unter http:\/\/[^ ]+\/widerruf ausüben/)
     expect((await guest.post('/api/confirm', { token, signerName: 'Erika Muster', earlyStart: true })).status).toBe(200)
     expect(await pdfText(`/api/erp/signatures/${id}/file?part=signed`)).toMatch(/Ich verlange ausdrücklich.*Elektronisch bestätigt von Erika Muster/)
+    // The copy leads back to the order, where it can be withdrawn; sent again it names the withdrawal page.
+    const parts = () => lastMail().at(-2)!.split(/\r?\n\r?\n/).map(part => Buffer.from(part, 'base64').toString()).join('\n')
+    const sendCopy = () => send('POST', `/api/erp/signatures/${id}/send`, { to: 'erika@example.org' })
+    const copy = lastMail().map(mail => mail.split(/\r?\n\r?\n/).map(part => Buffer.from(part, 'base64').toString()).join('\n')).find(mail => mail.includes('vielen Dank für Ihre Bestätigung') && mail.includes('Ihren Auftrag jederzeit ansehen'))!
+    expect(copy).toContain(`/bestaetigen?token=${token}`)
+    expect(copy).toContain('ansehen und auch widerrufen')
+    expect((await sendCopy()).status).toBe(200)
+    expect(parts()).toMatch(/Hier können Sie den Vertrag widerrufen:\s+http\S+\/widerruf\s/)
     expect((await guest.request(`/widerruf?token=${token}`)).status).toBe(200)
     expect((await guest.post('/api/withdrawal', { token, name: 'Erika Muster', contract: 'Auftrag', email: 'x' })).status).toBe(422)
     const done = await guest.post('/api/withdrawal', { token, name: 'Erika Muster', contract: `Auftrag Nr. ${id}`, email: 'erika@example.org' })
     expect(await done.json()).toMatchObject({ receipt: true })
     expect((await find(id)).withdrawnAt).not.toBeNull()
+    expect((await sendCopy()).status).toBe(200)
+    expect(parts()).not.toContain('Hier können Sie den Vertrag widerrufen')
     // Without the link it is taken as well, but has to be matched by hand.
     expect((await guest.post('/api/withdrawal', { name: 'Erika', contract: 'Laptop', email: 'erika@example.org' })).status).toBe(200)
     const { withdrawals } = await client.json<{ withdrawals: ContractWithdrawal[] }>('/api/erp/signatures')
