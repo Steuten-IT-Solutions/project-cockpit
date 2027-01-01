@@ -9,7 +9,7 @@ use setasign\Fpdi\Fpdi;
 use setasign\Fpdi\PdfParser\StreamReader;
 
 /**
- * What a customer signed on site, as one PDF: the quote or order (if there is one), the page with
+ * What a customer signed on site or confirmed by link, as one PDF: the quote or order (if there is one), the page with
  * the declarations and the drawn signatures, then the terms and the withdrawal notice. Without
  * strokes the page is the version to read before signing, with empty lines.
  *
@@ -28,7 +28,7 @@ final class SignaturePdf
     /**
      * @param array{data: string, type: string}|null $logo
      * @param list<array{label: string, value: string}> $facts
-     * @param list<array{heading: string, sentences: list<string>, strokes: list<list<array{int, int}>>, caption: string}> $signatures
+     * @param list<array{heading: string, sentences: list<string>, strokes: list<list<array{int, int}>>, caption: string, confirmed: bool}> $signatures
      * @param list<string> $before PDFs placed before the page
      * @param list<string> $after PDFs placed after it
      */
@@ -57,7 +57,12 @@ final class SignaturePdf
                 $pdf->paragraph($sentence);
                 $pdf->Ln(1.5);
             }
-            self::signature($pdf, $signature['strokes'], $signature['caption']);
+            if ($signature['confirmed']) {
+                // Agreed by link: nothing was drawn, the caption says who confirmed it, when and how.
+                $pdf->paragraph($signature['caption']);
+            } else {
+                self::signature($pdf, $signature['strokes'], $signature['caption']);
+            }
         }
         $page = $pdf->Output('S');
 

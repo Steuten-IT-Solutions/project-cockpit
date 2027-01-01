@@ -44,7 +44,7 @@ export async function fileContent(data: Buffer, type: string, name: string, uri:
 export const getDocument: ToolDef<ErpReader> = {
   name: 'get_document',
   title: 'Beleg lesen',
-  description: 'Den Beleg selbst lesen: invoice_pdf / invoice_xml = PDF bzw. E-Rechnung (XML) einer festgeschriebenen Rechnung, sales_pdf = PDF eines ausgestellten Angebots oder Auftrags, sales_terms = die AGB, die damit verschickt werden (termsDate in get_sales_document), sales_withdrawal = die Widerrufsbelehrung, die Privatkunden dazu bekommen (withdrawal in get_sales_document), signature_pdf = das vor Ort unterschriebene PDF mit allen Anlagen (id aus list_signatures), incoming_file = die Datei einer Eingangsrechnung (PDF, Foto oder E-Rechnung), waiting_file = eine Datei, die noch auf das Erfassen wartet (id aus list_waiting_files). Liefert den Text der Datei, Fotos als Bild und PDFs als Datei.',
+  description: 'Den Beleg selbst lesen: invoice_pdf / invoice_xml = PDF bzw. E-Rechnung (XML) einer festgeschriebenen Rechnung, sales_pdf = PDF eines ausgestellten Angebots oder Auftrags, sales_terms = die AGB, die damit verschickt werden (termsDate in get_sales_document), sales_withdrawal = die Widerrufsbelehrung, die Privatkunden dazu bekommen (withdrawal in get_sales_document), signature_pdf = das vor Ort unterschriebene oder per Link bestätigte PDF mit allen Anlagen (id aus list_signatures), incoming_file = die Datei einer Eingangsrechnung (PDF, Foto oder E-Rechnung), waiting_file = eine Datei, die noch auf das Erfassen wartet (id aus list_waiting_files). Liefert den Text der Datei, Fotos als Bild und PDFs als Datei.',
   // Each kind checks its own area below; the tool is listed for everyone with any of them.
   area: 'user',
   inputSchema: objectSchema({

@@ -163,18 +163,20 @@ final class JsonDocument
     }
 
     /**
-     * The PDF of the withdrawal notice for consumers: seller and optionally the logo.
+     * The PDF of the withdrawal notice for consumers: seller and optionally the logo and the
+     * address of the online withdrawal function.
      *
      * @param array<mixed> $data
      */
     public static function withdrawal(array $data): string
     {
-        return WithdrawalPdf::render(self::party(self::map($data, 'seller'), true), HybridInvoice::fontDir(), self::logo($data));
+        return WithdrawalPdf::render(self::party(self::map($data, 'seller'), true), HybridInvoice::fontDir(), self::logo($data), self::optional($data, 'onlineUrl'));
     }
 
     /**
      * The PDF of what a customer signed on site, see SignaturePdf: title, seller, logo, facts
-     * (label, value), signatures (heading, sentences, strokes, caption) and the PDFs around the page
+     * (label, value), signatures (heading, sentences, strokes, caption, and confirmed: true when
+     * agreed by link, without a drawing) and the PDFs around the page
      * (before, after) as base64.
      *
      * @param array<mixed> $data
@@ -199,6 +201,7 @@ final class JsonDocument
                 'sentences' => self::strings($item, 'sentences'),
                 'strokes' => $strokes,
                 'caption' => self::string($item, 'caption'),
+                'confirmed' => ($item['confirmed'] ?? null) === true,
             ];
         }
         $files = static fn (string $key): array => array_map(static function (string $file): string {

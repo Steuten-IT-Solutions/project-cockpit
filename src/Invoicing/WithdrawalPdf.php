@@ -9,8 +9,8 @@ namespace Cockpit\Invoicing;
  * confirmations for private customers and printable for orders placed at their home.
  *
  * Page 1 is the statutory model (Anlage 1 zu Art. 246a § 1 Abs. 2 Satz 2 EGBGB, as amended on
- * 19 June 2026) filled in for services: notes 1a, 2 and 6; note 3 (online withdrawal function) is left
- * out because contracts are not concluded on a website. Page 2 is the statutory form (Anlage 2).
+ * 19 June 2026) filled in for services: notes 1a, 2 and 6, and note 3 (online withdrawal function,
+ * § 356a BGB) when the contract is concluded on the page behind a link ($onlineUrl). Page 2 is the statutory form (Anlage 2).
  * Only the exact model text counts as a correct notice, so NEVER reword these two pages; compare
  * them with the law when it changes. Page 3 is our own: the consumer's request to start before the
  * period ends (§ 356 Abs. 5, § 357a Abs. 2 BGB), without which work done is not paid after a withdrawal.
@@ -18,7 +18,7 @@ namespace Cockpit\Invoicing;
 final class WithdrawalPdf
 {
     /** @param array{data: string, type: string}|null $logo */
-    public static function render(Party $seller, string $fontDir, ?array $logo = null): string
+    public static function render(Party $seller, string $fontDir, ?array $logo = null, ?string $onlineUrl = null): string
     {
         $words = new Texts('de');
         $owner = $seller->separateOwner();
@@ -35,7 +35,8 @@ final class WithdrawalPdf
         foreach ([
             'Sie haben das Recht, binnen vierzehn Tagen ohne Angabe von Gründen diesen Vertrag zu widerrufen.',
             'Die Widerrufsfrist beträgt vierzehn Tage ab dem Tag des Vertragsabschlusses.',
-            "Um Ihr Widerrufsrecht auszuüben, müssen Sie uns ($contact) mittels einer eindeutigen Erklärung (z. B. ein mit der Post versandter Brief oder eine E-Mail) über Ihren Entschluss, diesen Vertrag zu widerrufen, informieren. Sie können dafür das beigefügte Muster-Widerrufsformular verwenden, das jedoch nicht vorgeschrieben ist.",
+            "Um Ihr Widerrufsrecht auszuüben, müssen Sie uns ($contact) mittels einer eindeutigen Erklärung (z. B. ein mit der Post versandter Brief oder eine E-Mail) über Ihren Entschluss, diesen Vertrag zu widerrufen, informieren. Sie können dafür das beigefügte Muster-Widerrufsformular verwenden, das jedoch nicht vorgeschrieben ist."
+                . ($onlineUrl === null ? '' : " Sie können Ihr Widerrufsrecht auch online unter $onlineUrl ausüben. Wenn Sie diese Online-Funktion nutzen, übermitteln wir Ihnen auf einem dauerhaften Datenträger (z. B. durch eine E-Mail) unverzüglich eine Eingangsbestätigung mit Informationen zum Inhalt der Widerrufserklärung sowie dem Datum und der Uhrzeit ihres Eingangs."),
             'Zur Wahrung der Widerrufsfrist reicht es aus, dass Sie die Mitteilung über die Ausübung des Widerrufsrechts vor Ablauf der Widerrufsfrist absenden.',
         ] as $paragraph) {
             $pdf->paragraph($paragraph);

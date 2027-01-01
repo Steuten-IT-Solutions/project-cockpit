@@ -69,14 +69,14 @@ export interface TermsDocument {
   logo?: { data: string, type: string } | null
 }
 
-/** What a customer signed on site, see src/Invoicing/SignaturePdf.php. */
+/** What a customer signed on site or confirmed by link, see src/Invoicing/SignaturePdf.php. */
 export interface SignatureDocument {
   title: string
   seller: PartyDocument
   logo?: { data: string, type: string } | null
   facts: { label: string, value: string }[]
-  /** Without strokes: the page to read before signing. */
-  signatures: { heading: string, sentences: string[], strokes: Stroke[], caption: string }[]
+  /** Without strokes: the page to read before signing; confirmed: agreed by link, nothing drawn. */
+  signatures: { heading: string, sentences: string[], strokes: Stroke[], caption: string, confirmed?: boolean }[]
   /** PDFs (base64) placed before and after the page with the signatures. */
   before: string[]
   after: string[]
@@ -123,8 +123,8 @@ export class InvoiceEngine {
     return Buffer.from(out.pdf, 'base64')
   }
 
-  /** The withdrawal notice (Widerrufsbelehrung) for consumers, see src/Invoicing/WithdrawalPdf.php. */
-  async withdrawal(document: Pick<TermsDocument, 'seller' | 'logo'>): Promise<Buffer> {
+  /** The withdrawal notice (Widerrufsbelehrung) for consumers, see src/Invoicing/WithdrawalPdf.php; onlineUrl: where to withdraw online. */
+  async withdrawal(document: Pick<TermsDocument, 'seller' | 'logo'> & { onlineUrl?: string | null }): Promise<Buffer> {
     const out = await this.run('withdrawal', Buffer.from(JSON.stringify(document), 'utf8')) as { pdf: string }
     return Buffer.from(out.pdf, 'base64')
   }

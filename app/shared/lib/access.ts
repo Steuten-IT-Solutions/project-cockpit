@@ -54,8 +54,9 @@ const SALES_PAGES = ['/erp/invoices', '/erp/invoice', '/erp/sales', '/erp/sales-
 const PURCHASING_PAGES = ['/erp/inbox', '/erp/incoming', '/erp/incoming-invoice', '/erp/suppliers', '/erp/supplier', '/costs']
 /** Start page and "Mehr" adapt to the roles; "Verbundene Apps" and "Mein Kalender" show only the user's own. */
 const USER_PAGES = ['/', '/erp', '/more', '/connections', '/calendar']
-/** /oauth/authorize: the consent page of the MCP server; it sends to the login itself. */
-const PUBLIC_PAGES = ['/login', '/setup', '/invite', '/oauth/authorize']
+/** /oauth/authorize: the consent page of the MCP server; it sends to the login itself.
+    /bestaetigen and /widerruf: for customers, from the link in an e-mail. */
+const PUBLIC_PAGES = ['/login', '/setup', '/invite', '/oauth/authorize', '/bestaetigen', '/widerruf']
 
 function matches(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`)
