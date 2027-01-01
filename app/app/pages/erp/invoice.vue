@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { day, euro, INVOICE_STATES, type LineForm, lineToForm, openAmount, percentText, quantity, REMINDER_LEVELS, UNITS } from '#shared/lib/erp'
+import { periodText } from '#shared/lib/language'
 import { conditionsFor, conditionsText, type PaymentConditions, skontoCents, skontoDate, skontoPercentText } from '#shared/lib/paymentTerms'
 import type { CatalogItem, InvoiceDetail, PaymentTerm } from '#shared/types/erp'
 
@@ -407,8 +408,8 @@ v-if="invoice && invoice.timeEntryIds.length > 0" color="info" variant="subtle" 
             <li v-for="(l, i) in invoice.lines" :key="i" class="flex justify-between gap-4 py-2">
               <div>
                 <strong>{{ l.name }}</strong>
-                <p v-if="l.periodFrom && l.periodTo" class="text-muted">
-                  Leistungszeitraum {{ day(l.periodFrom) }} – {{ day(l.periodTo) }}
+                <p v-if="periodText(invoice.language, l)" class="text-muted">
+                  {{ periodText(invoice.language, l) }}
                 </p>
                 <p v-if="l.description" class="whitespace-pre-line text-muted">
                   {{ l.description }}

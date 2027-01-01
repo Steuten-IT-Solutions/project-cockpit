@@ -7,7 +7,7 @@ import {
   addDays, addMonths, csvAmount, equalShares, splitCents, csvRow, daysBetween, documentNumber, euro, invoiceState, isoDate, isValidIban, lineDiscount, lineFromForm, lineNet, openAmount, parsePercent, percentText,
   linesFromForm, mailText, textFor, parseQuantity, senderFor, period, priceText, quantity, reminderText, totals,
 } from '../../shared/lib/erp'
-import { dateIn, languageOf, mailSubject, moneyIn, ourDocumentIn } from '../../shared/lib/language'
+import { dateIn, languageOf, mailSubject, moneyIn, ourDocumentIn, periodText } from '../../shared/lib/language'
 import { nextReminder } from '../../server/lib/erp/dunning'
 import { chainHash, correctionProblem, finalizeProblem } from '../../server/lib/erp/invoices'
 import { customerFromBody, incomingFromBody, projectSharesFromBody, settingsFromBody, timeFromBody } from '../../server/lib/erp/forms'
@@ -237,15 +237,24 @@ describe('texts', () => {
 
   it('turns a time entry into a position', () => {
     expect(entryLine({ workDate: '2026-11-26', description: 'Server eingerichtet\nmit Backup', quantityMilli: 2500, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 }))
-      .toEqual({ name: 'Server eingerichtet', description: 'Leistung am 26.11.2026\nmit Backup', quantityMilli: 2500, unit: 'HUR', unitPriceCents: 9000, vatRate: 0, discountBp: 0, discountReason: null })
-    // With an article: its name is the position, the whole text goes below the date.
+      .toEqual({ name: 'Server eingerichtet', description: 'mit Backup', quantityMilli: 2500, unit: 'HUR', unitPriceCents: 9000, vatRate: 0, discountBp: 0, discountReason: null, periodFrom: '2026-11-26', periodTo: '2026-11-26' })
+    // With an article: its name is the position, the whole text is its description.
     expect(entryLine({ workDate: '2026-11-26', articleName: 'IT-Support', description: 'Drucker eingerichtet\nWLAN geprüft', quantityMilli: 1000, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 }))
-      .toMatchObject({ name: 'IT-Support', description: 'Leistung am 26.11.2026\nDrucker eingerichtet\nWLAN geprüft' })
+      .toMatchObject({ name: 'IT-Support', description: 'Drucker eingerichtet\nWLAN geprüft' })
     expect(entryLine({ workDate: '2026-11-26', articleName: 'IT-Support', description: '', quantityMilli: 1000, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 }))
-      .toMatchObject({ name: 'IT-Support', description: 'Leistung am 26.11.2026' })
+      .toMatchObject({ name: 'IT-Support', description: null, periodFrom: '2026-11-26' })
     expect(entryLine({ workDate: '2026-11-26', description: 'Arbeit', discountBp: 1000, quantityMilli: 1000, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 })).toMatchObject({ discountBp: 1000, discountReason: null })
     expect(entryLine({ workDate: '2026-11-26', description: 'Arbeit', discountBp: 1000, discountReason: 'Treuerabatt', quantityMilli: 1000, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 })).toMatchObject({ discountReason: 'Treuerabatt' })
-    expect(entryLine({ workDate: '2026-11-26', description: 'Set up server', quantityMilli: 1000, unit: 'HUR', unitPriceCents: 9000, vatRate: 0 }, 'en').description).toBe('Service on 26 Nov 2026')
+  })
+
+  it('shows a service period of one day as a single date, and only once', () => {
+    const day = { periodFrom: '2026-12-16', periodTo: '2026-12-16', description: null }
+    expect(periodText('de', day)).toBe('Leistung am 16.12.2026')
+    expect(periodText('en', day)).toBe('Service on 16 Dec 2026')
+    expect(periodText('de', { ...day, periodTo: '2026-12-17' })).toBe('Leistungszeitraum 16.12.2026 – 17.12.2026')
+    expect(periodText('de', { ...day, description: 'Leistung am 16.12.2026\nDrucker' })).toBeNull()
+    expect(periodText('de', { ...day, description: 'Leistung am 15.12.2026' })).toBe('Leistung am 16.12.2026')
+    expect(periodText('de', { periodFrom: null, periodTo: null, description: null })).toBeNull()
   })
 })
 

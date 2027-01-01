@@ -75,6 +75,12 @@ final class Samples
                 ],
                 true, $iban,
             ),
+            // Work on a single day, as billed from the time tracking: the period starts and ends on it.
+            'einzelner-tag' => new Invoice(
+                'R-2026-0006', $issued, $delivered, $due, $seller, $buyer,
+                [new InvoiceLine('IT-Support', 1250, 'HUR', 16000, description: 'Einrichtung Drucker', periodFrom: $delivered, periodTo: $delivered)],
+                true, $iban,
+            ),
         ];
     }
 }
