@@ -19,7 +19,12 @@ use InvalidArgumentException;
 final readonly class Invoice
 {
     public const TYPE_INVOICE = '380';
-    public const TYPE_CREDIT_NOTE = '381';
+    /**
+     * Cancellation or partial correction of an invoice (UNTDID 1001 "Corrected invoice"). XRechnung
+     * keeps 381 for credits without regard to an earlier invoice, whose amounts are positive; a
+     * correction is a 384 that names the invoice and whose quantities, hence amounts, are negative.
+     */
+    public const TYPE_CORRECTION = '384';
 
     /** The German note; Texts holds it in every language. */
     public const SMALL_BUSINESS_NOTE = 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).';
@@ -57,10 +62,10 @@ final readonly class Invoice
         if ($lines === []) {
             throw new InvalidArgumentException('An invoice needs at least one line.');
         }
-        if (!in_array($type, [self::TYPE_INVOICE, self::TYPE_CREDIT_NOTE], true)) {
+        if (!in_array($type, [self::TYPE_INVOICE, self::TYPE_CORRECTION], true)) {
             throw new InvalidArgumentException('Unknown invoice type.');
         }
-        if ($type === self::TYPE_CREDIT_NOTE && $precedingNumber === null) {
+        if ($type === self::TYPE_CORRECTION && $precedingNumber === null) {
             throw new InvalidArgumentException('A cancellation must name the invoice it cancels.');
         }
         if ($dueDate < $issueDate) {
@@ -85,6 +90,9 @@ final readonly class Invoice
             throw new InvalidArgumentException('The IBAN is not valid.');
         }
         foreach ($lines as $line) {
+            if (($line->quantityMilli < 0) !== ($type === self::TYPE_CORRECTION)) {
+                throw new InvalidArgumentException('Quantities are negative in a correction and positive in an invoice.');
+            }
             if ($smallBusiness && $line->vatRate !== 0) {
                 throw new InvalidArgumentException('A small business must not charge VAT (§ 19 UStG, § 14c UStG).');
             }
@@ -201,7 +209,7 @@ final readonly class Invoice
         }
         foreach ($groups as &$group) {
             // EN 16931 BR-S-09: the tax of a group is computed on its basis, rounded to cents.
-            $group['tax'] = intdiv($group['basis'] * $group['rate'] + 50, 100);
+            $group['tax'] = InvoiceLine::divide($group['basis'] * $group['rate'], 100);
         }
         unset($group);
         usort($groups, static fn (array $a, array $b): int => $b['rate'] <=> $a['rate']);

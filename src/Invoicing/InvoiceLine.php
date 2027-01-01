@@ -17,6 +17,7 @@ final readonly class InvoiceLine
     public const UNITS = ['C62' => 'Stück', 'HUR' => 'Std.', 'DAY' => 'Tag(e)', 'MON' => 'Monat(e)', 'LS' => 'pauschal'];
 
     /**
+     * @param int $quantityMilli negative in a cancellation or correction, which makes the amounts negative (the price never is, EN 16931 BR-27)
      * @param int $vatRate percent, e.g. 19 or 7; 0 for small-business or exempt lines
      * @param int $discountBp discount on the line in hundredths of a percent (1000 = 10 %)
      * @param ?DateTimeImmutable $periodFrom first day of the line's service period (BG-26), e.g. of a maintenance year
@@ -38,8 +39,8 @@ final readonly class InvoiceLine
         if (trim($name) === '') {
             throw new InvalidArgumentException('A line needs a name.');
         }
-        if ($quantityMilli <= 0) {
-            throw new InvalidArgumentException('The quantity must be positive.');
+        if ($quantityMilli === 0) {
+            throw new InvalidArgumentException('The quantity must not be zero.');
         }
         if (!isset(self::UNITS[$unit])) {
             throw new InvalidArgumentException("Unknown unit '$unit'.");
@@ -74,16 +75,22 @@ final readonly class InvoiceLine
         return $this->periodFrom !== null && $this->periodTo !== null;
     }
 
+    /** Divides and rounds half away from zero, so that a correction is the exact mirror of its invoice. */
+    public static function divide(int $value, int $by): int
+    {
+        return ($value < 0 ? -1 : 1) * intdiv(abs($value) + intdiv($by, 2), $by);
+    }
+
     /** Quantity times price in cents, rounded half up, before the discount. */
     public function amountBeforeDiscountCents(): int
     {
-        return intdiv($this->quantityMilli * $this->unitPriceCents + 500, 1000);
+        return self::divide($this->quantityMilli * $this->unitPriceCents, 1000);
     }
 
     /** The discount in cents, rounded half up (EN 16931 line allowance, BT-136). */
     public function discountCents(): int
     {
-        return intdiv($this->amountBeforeDiscountCents() * $this->discountBp + 5000, 10000);
+        return self::divide($this->amountBeforeDiscountCents() * $this->discountBp, 10000);
     }
 
     /** Net amount of the line in cents after the discount (BT-131). */

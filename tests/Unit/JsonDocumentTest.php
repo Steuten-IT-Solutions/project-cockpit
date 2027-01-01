@@ -122,9 +122,13 @@ final class JsonDocumentTest extends TestCase
         self::assertSame('Treuerabatt', JsonDocument::invoice($data)->lines[0]->discountReasonText());
 
         $correction = ['type' => '381', 'precedingNumber' => 'R-2026-0001', 'correction' => true, 'number' => 'R-2026-0002'] + $data;
+        self::assertSame(['384', -12150], [JsonDocument::invoice($correction)->type, JsonDocument::invoice($correction)->grossTotal()], 'Stored as a positive 381, issued as a negative 384.');
         $options = JsonDocument::options($correction, JsonDocument::invoice($correction));
         self::assertSame('Rechnungskorrektur', $options['title'] ?? null);
         self::assertSame('R-2026-0001', $options['meta']['Korrektur zu'] ?? null);
+        self::assertArrayNotHasKey('remaining', $options);
+        $remaining = JsonDocument::options(['previousGrossCents' => 20000] + $correction, JsonDocument::invoice($correction))['remaining'] ?? [];
+        self::assertSame([['Bisheriger Betrag der Rechnung R-2026-0001', "200,00\u{00A0}€", false], ['Neuer Rechnungsbetrag', "78,50\u{00A0}€", true]], $remaining);
         // Without the flag a 381 stays a cancellation with the standard heading.
         $cancellation = ['correction' => false] + $correction;
         self::assertArrayNotHasKey('title', JsonDocument::options($cancellation, JsonDocument::invoice($cancellation)));

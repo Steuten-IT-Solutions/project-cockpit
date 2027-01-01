@@ -22,11 +22,19 @@ final class JsonDocument
      */
     public static function invoice(array $data): Invoice
     {
+        // The cockpit stores cancellations and corrections as type 381 with positive amounts and
+        // subtracts them in its reports; the document itself is a 384 with negative quantities.
+        $type = self::optional($data, 'type') ?? Invoice::TYPE_INVOICE;
+        $sign = 1;
+        if ($type === '381') {
+            $type = Invoice::TYPE_CORRECTION;
+            $sign = -1;
+        }
         $lines = [];
         foreach (self::list($data, 'lines') as $line) {
             $lines[] = new InvoiceLine(
                 self::string($line, 'name'),
-                self::int($line, 'quantityMilli'),
+                $sign * self::int($line, 'quantityMilli'),
                 self::string($line, 'unit'),
                 self::int($line, 'unitPriceCents'),
                 self::int($line, 'vatRate'),
@@ -50,7 +58,7 @@ final class JsonDocument
             ($data['smallBusiness'] ?? null) === true,
             self::string($data, 'iban'),
             self::optional($data, 'bic'),
-            self::optional($data, 'type') ?? Invoice::TYPE_INVOICE,
+            $type,
             self::optional($data, 'exemptionReason'),
             self::optional($data, 'note'),
             self::optional($data, 'precedingNumber'),
@@ -66,7 +74,7 @@ final class JsonDocument
      * any mode with "draft": true (a quote or order confirmation not issued yet).
      *
      * @param array<mixed> $data
-     * @return array{logo?: array{data: string, type: string}, title?: string, meta?: array<string, string>, closing?: string, watermark?: string}
+     * @return array{logo?: array{data: string, type: string}, title?: string, meta?: array<string, string>, closing?: string, watermark?: string, remaining?: list<array{string, string, bool}>}
      */
     public static function options(array $data, Invoice $invoice): array
     {
@@ -80,8 +88,8 @@ final class JsonDocument
         if ($mode === 'draft' || ($data['draft'] ?? null) === true) {
             $options['watermark'] = $words->get('draft');
         }
-        if (($data['correction'] ?? null) === true && $invoice->type === Invoice::TYPE_CREDIT_NOTE) {
-            // A partial correction: the same e-invoice type 381 as a cancellation, but it
+        if (($data['correction'] ?? null) === true && $invoice->type === Invoice::TYPE_CORRECTION) {
+            // A partial correction: the same e-invoice type 384 as a cancellation, but it
             // reduces the invoice instead of cancelling it.
             $options['title'] = $words->get('correction');
             $options['meta'] = [
@@ -93,6 +101,15 @@ final class JsonDocument
             }
             $options['meta'][$words->get('corrects')] = (string)$invoice->precedingNumber;
             $options['closing'] = $words->get('correctionClosing', (string)$invoice->precedingNumber);
+            // What the customer owes for the invoice in total from now on. Not called the open
+            // amount: that depends on payments, which the document cannot know later.
+            if (($data['previousGrossCents'] ?? null) !== null) {
+                $previous = self::int($data, 'previousGrossCents');
+                $options['remaining'] = [
+                    [$words->get('previousAmount', (string)$invoice->precedingNumber), $words->money($previous), false],
+                    [$words->get('newAmount'), $words->money($previous + $invoice->grossTotal()), true],
+                ];
+            }
         }
         if ($mode === 'quote') {
             $options['title'] = $words->get('quote');
