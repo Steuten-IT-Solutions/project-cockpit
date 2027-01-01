@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { addDays, APPOINTMENT_KINDS, KIND_ICONS, localParts, locationLabel, locationLink, periodLabel } from '#shared/lib/calendar'
 import { addressLine } from '#shared/lib/customerForm'
-import type { CalendarCustomer, CalendarEvent, CalendarEventDetail } from '#shared/types/calendar'
+import type { CalendarCustomer, CalendarEvent, CalendarEventDetail, CalendarEventOrder } from '#shared/types/calendar'
 import type { Customer } from '#shared/types/erp'
 
 // The card and the form of one appointment of the user's own Microsoft 365 calendar, used by
@@ -208,11 +208,36 @@ async function save() {
     customerId: !linksCustomers.value || (form.customerId ?? null) === loadedCustomerId ? undefined : form.customerId ?? null,
   }
   const result = editId.value === null
-    ? await run('event', () => cockpitSend('POST', '/api/calendar/events', payload))
+    ? await run('event', () => cockpitSend<{ id: string }>('POST', '/api/calendar/events', payload))
     : await run('event', () => cockpitSend('PUT', `/api/calendar/event?id=${encodeURIComponent(editId.value!)}`, payload))
   if (result !== null) {
+    const id = editId.value ?? (result as { id: string }).id
     formOpen.value = false
     emit('changed')
+    if (typeof payload.customerId === 'number' && !formIsSeries() && !formIsPast()) await askForOrder(id, form.title)
+  }
+}
+
+// Right after an appointment got a private customer: ask whether to send the order to confirm,
+// so the appointment need not be opened again. Companies confirm nothing per appointment, and the
+// order belongs to one appointment, so a series is not asked about (its appointments offer it on the card).
+const question = ref<{ id: string, title: string, price: string | null, email: string | null } | null>(null)
+const questionOpen = ref(false)
+const formIsSeries = () => editInSeries.value || (editId.value === null && form.repeat !== 'none')
+function formIsPast(): boolean {
+  const [date, time] = localParts(new Date().toISOString().slice(0, 19).replace('T', ' '), timezone.value)
+  return form.allDay ? form.endDate < date : `${form.endDate} ${form.endTime}` <= `${date} ${time}`
+}
+async function askForOrder(id: string, title: string) {
+  try {
+    const state = await $fetch<CalendarEventOrder>('/api/calendar/event-order', { query: { id } })
+    if (!state.consumer || (state.order !== null && state.order.withdrawnAt === null)) return
+    question.value = { id, title, price: state.price, email: state.email }
+    questionOpen.value = true
+  }
+  catch (err) {
+    // The appointment itself is saved; the card still offers the order.
+    notice.warn(`Der Termin ist gespeichert, aber der Auftrag ließ sich nicht vorbereiten: ${errorMessage(err)}`)
   }
 }
 /** Which delete button was pressed once and now asks "Wirklich …?". */
@@ -510,6 +535,16 @@ defineExpose({ openCard, openNew })
             Speichern
           </UButton>
         </div>
+      </template>
+    </UModal>
+
+    <!-- Not closed by a tap outside: the answer is "Link senden" or "Nicht senden". -->
+    <UModal v-model:open="questionOpen" title="Auftrag bestätigen lassen?" description="Der Termin ist gespeichert. Ist er bezahlt, bekommt der Kunde Auftrag, AGB und Widerrufsbelehrung per E-Mail und bestätigt über einen Link." :dismissible="false">
+      <template #body>
+        <CalendarOrderForm v-if="question" :key="question.id" :event-id="question.id" :title="question.title" :price="question.price" :email="question.email" cancel-label="Nicht senden" @sent="questionOpen = false" @cancel="questionOpen = false" />
+        <p class="mt-3 text-xs text-muted">
+          Nicht nötig bei kostenlosen Gesprächen und weiteren Terminen zum selben Auftrag. Du kannst den Auftrag auch später im Termin senden.
+        </p>
       </template>
     </UModal>
   </div>

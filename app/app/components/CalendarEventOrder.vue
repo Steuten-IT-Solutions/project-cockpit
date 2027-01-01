@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { appointmentLabel, contractName, maybeBeforePeriodEnds, RATE_SUBJECT } from '#shared/lib/signatures'
+import { appointmentLabel, contractName, maybeBeforePeriodEnds } from '#shared/lib/signatures'
 import type { CalendarEventDetail, CalendarEventOrder } from '#shared/types/calendar'
 
 // Appointment card → order of a private customer. Before a paid appointment the customer confirms
@@ -25,13 +25,9 @@ const moved = computed(() => order.value !== null && order.value.withdrawnAt ===
 /** Confirmed, but without asking for an early start, and the withdrawal period may still run then. */
 const tooEarly = computed(() => order.value?.signedAt != null && !order.value.earlyStart && order.value.withdrawnAt === null && maybeBeforePeriodEnds(props.event.start, order.value.signedAt))
 
-const form = ref<{ subject: string, price: string, to: string } | null>(null)
-function openForm() {
-  form.value = { subject: props.event.title === '(ohne Titel)' ? RATE_SUBJECT : props.event.title, price: data.value?.price ?? '', to: data.value?.email ?? '' }
-}
-async function send() {
-  if (await run('send', () => cockpitPost(url.value, { ...form.value })) === null) return
-  form.value = null
+const formOpen = ref(false)
+async function sent() {
+  formOpen.value = false
   await refresh()
 }
 async function newLink() {
@@ -100,33 +96,15 @@ async function discard() {
     </template>
 
     <template v-if="canSend">
-      <template v-if="form === null">
-        <UButton icon="i-lucide-file-pen-line" variant="soft" @click="openForm">
+      <template v-if="!formOpen">
+        <UButton icon="i-lucide-file-pen-line" variant="soft" @click="formOpen = true">
           Auftrag bestätigen lassen
         </UButton>
         <p class="text-xs text-muted">
           Für bezahlte Termine: Der Kunde bekommt Auftrag, AGB und Widerrufsbelehrung per E-Mail und bestätigt vor dem Termin über einen Link. Nicht nötig bei kostenlosen Gesprächen und weiteren Terminen zum selben Auftrag.
         </p>
       </template>
-      <form v-else class="space-y-3" @submit.prevent="send">
-        <UFormField label="Leistung" required help="Das liest der Kunde. Den Termin trägt das Cockpit ein.">
-          <UTextarea v-model="form.subject" :rows="2" :maxlength="2000" autoresize class="w-full" />
-        </UFormField>
-        <UFormField label="Preis" required :help="data.price === null ? 'Mit diesem Kunden ist noch kein Stundensatz vereinbart. Trag hier den Stundensatz oder Endpreis ein.' : 'Der vereinbarte Stundensatz. Die Dauer musst du nicht angeben.'">
-          <UTextarea v-model="form.price" :rows="2" :maxlength="500" autoresize placeholder="z. B. 90,00 € je Stunde, abgerechnet auf die Minute genau" class="w-full" />
-        </UFormField>
-        <UFormField label="E-Mail" required>
-          <UInput v-model="form.to" type="email" required class="w-full" />
-        </UFormField>
-        <div class="flex flex-wrap gap-2">
-          <UButton type="submit" icon="i-lucide-send" :loading="busy === 'send'">
-            Link senden
-          </UButton>
-          <UButton color="neutral" variant="ghost" @click="form = null">
-            Abbrechen
-          </UButton>
-        </div>
-      </form>
+      <CalendarOrderForm v-else :event-id="event.id" :title="event.title" :price="data.price" :email="data.email" cancel-label="Abbrechen" @sent="sent" @cancel="formOpen = false" />
     </template>
   </section>
 </template>
