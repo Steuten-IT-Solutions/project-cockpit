@@ -333,7 +333,7 @@ async function removeLogo() {
           <p class="text-xs text-muted">
             Jeder Kunde bekommt die Texte in seiner Sprache (Kunden → Sprache).
             Platzhalter: {anrede} (z. B. „Sehr geehrter Herr Müller,“ aus Anrede und Nachname des Kunden bzw. Ansprechpartners, sonst „Sehr geehrte Damen und Herren,“), {unser_dokument} (passend zur Belegart, z. B. „unsere Rechnung“, „unser Angebot“), {dokument}, {nummer}, {betrag}, {faellig} (Fälligkeit bzw. „gültig bis“ beim Angebot), {absender}.
-            Mit Gestaltung: {uebersicht} (Kasten mit Nummer, Datum, Betrag und bei offenen Rechnungen der Bankverbindung), {zahlung} (Satz mit Zahlungsziel und Skonto, bei bezahlten Rechnungen der Hinweis, dass nichts mehr fällig ist; bei Auftrag, Storno und Korrektur der passende Satz dazu), {agb} (Hinweis auf die beigefügten AGB, sonst leer), {signatur} (Signatur mit Logo, Name und Kontaktdaten aus dem Reiter „Firma“).
+            Mit Gestaltung: {uebersicht} (Kasten mit Nummer, Datum, Betrag und bei offenen Rechnungen der Bankverbindung), {zahlung} (Satz mit Zahlungsziel und Skonto, bei bezahlten Rechnungen der Hinweis, dass nichts mehr fällig ist; bei Auftrag, Storno und Korrektur der passende Satz dazu), {agb} (Hinweis auf die beigefügten AGB und bei Privatkunden die Widerrufsbelehrung, sonst leer), {signatur} (Signatur mit Logo, Name und Kontaktdaten aus dem Reiter „Firma“).
             <template v-if="textLanguage === 'en'">
               Auf Englisch werden sie englisch gefüllt: „our invoice“, „invoice“ (klein geschrieben), „€135.00“, „10 Dec 2026“.
             </template>
@@ -373,6 +373,24 @@ async function removeLogo() {
           </UFormField>
           <UButton v-if="data.settings?.termsText" color="neutral" variant="outline" icon="i-lucide-eye" :loading="fileBusy" @click="previewTerms">
             Vorschau (PDF)
+          </UButton>
+        </div>
+      </UCard>
+
+      <UCard id="belege-widerruf" class="lg:col-span-2">
+        <template #header>
+          <h2 class="font-semibold text-highlighted">
+            Widerrufsbelehrung
+          </h2>
+        </template>
+        <div class="space-y-3">
+          <p class="text-xs text-muted">
+            Geht automatisch mit jedem Angebot und jeder Auftragsbestätigung an Privatkunden, nicht an Firmen und Vereine. Der Text ist das amtliche Muster mit deinen Firmendaten und lässt sich deshalb nicht ändern.
+            Auf der letzten Seite kann der Kunde verlangen, dass du schon vor Ablauf der 14 Tage anfängst.
+            Ohne Angebot: Schick die PDF vor dem Auftrag per E-Mail mit. Beim Kunden zu Hause gibst du sie ihm vorher ausgedruckt.
+          </p>
+          <UButton v-if="data.settings" color="neutral" variant="outline" icon="i-lucide-eye" :loading="fileBusy" @click="openFile('/api/erp/sales/withdrawal')">
+            Ansehen (PDF)
           </UButton>
         </div>
       </UCard>

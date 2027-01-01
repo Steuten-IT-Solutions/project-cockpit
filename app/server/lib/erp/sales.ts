@@ -29,12 +29,13 @@ const COLUMNS = `d.id, d.kind, d.status, d.number, d.customer_id AS customerId, 
   (SELECT o.id FROM sales_documents o WHERE o.quote_id = d.id ORDER BY o.id LIMIT 1) AS orderId,
   d.net_cents AS netCents, d.tax_cents AS taxCents, d.gross_cents AS grossCents,
   IF(d.status = 'draft', c.language, d.language) AS language,
-  (SELECT t.terms_date FROM sales_terms t WHERE t.document_id = d.id) AS termsDate`
+  (SELECT t.terms_date FROM sales_terms t WHERE t.document_id = d.id) AS termsDate,
+  EXISTS (SELECT 1 FROM sales_withdrawal w WHERE w.document_id = d.id) AS withdrawal`
 const FROM = `FROM sales_documents d JOIN customers c ON c.id = d.customer_id
   LEFT JOIN sales_documents q ON q.id = d.quote_id LEFT JOIN invoices i ON i.id = d.invoice_id`
 
 type Row = Omit<SalesDocument, 'lines'>
-const amounts = (r: Row): Row => ({ ...r, netCents: num(r.netCents), taxCents: num(r.taxCents), grossCents: num(r.grossCents), language: languageOf(r.language) })
+const amounts = (r: Row): Row => ({ ...r, netCents: num(r.netCents), taxCents: num(r.taxCents), grossCents: num(r.grossCents), language: languageOf(r.language), withdrawal: Number(r.withdrawal) === 1 })
 
 /** The PDF of the terms in the settings, or null if there are none. */
 export async function currentTerms(engine: InvoiceEngine, master: MasterData): Promise<{ content: Buffer, date: string } | null> {
@@ -50,6 +51,21 @@ export async function currentTerms(engine: InvoiceEngine, master: MasterData): P
     throw e
   }
 }
+
+/** The withdrawal notice for private customers, with the company data of the settings. */
+export async function withdrawalNotice(engine: InvoiceEngine, master: MasterData): Promise<Buffer> {
+  const [settings, logo] = await Promise.all([master.settings(), master.logo()])
+  if (settings === null) throw new InvoiceError('Bitte trage zuerst deine Firmendaten unter ERP → Einstellungen ein.')
+  try {
+    return await engine.withdrawal({ seller: MasterData.seller(settings), logo: logo === null ? null : { data: logo.data.toString('base64'), type: logo.type } })
+  }
+  catch (e) {
+    if (e instanceof EngineInputError) throw new InvoiceError(`Die Widerrufsbelehrung konnte nicht erzeugt werden: ${e.message}`)
+    throw e
+  }
+}
+
+export const WITHDRAWAL_FILE_NAME = 'Widerrufsbelehrung.pdf'
 
 /** The attachment's file name, with the version's date. */
 export const termsFileName = (date: string): string => `AGB_${date}.pdf`
@@ -130,7 +146,7 @@ export class SalesRepository {
       deliveryDate: delivery,
       dueDate: doc.kind === 'quote' ? validUntil : (delivery >= issueDate ? delivery : issueDate),
       seller, buyer: MasterData.buyer(customer), lines: doc.lines, smallBusiness: settings.smallBusiness, iban, bic, language,
-      exemptionReason: settings.smallBusiness ? null : MasterData.exemptionReason(settings, language), note: doc.note, termsDate,
+      exemptionReason: settings.smallBusiness ? null : MasterData.exemptionReason(settings, language), note: doc.note, termsDate, withdrawal: customer.kind === 'private',
       logo: logo === null ? null : { data: logo.data.toString('base64'), type: logo.type },
     }
   }
@@ -152,6 +168,11 @@ export class SalesRepository {
   /** The terms stored with an issued document. */
   storedTerms(id: number, db: Sql = this.pool): Promise<{ content: Buffer, date: string } | null> {
     return one(db, 'SELECT content, terms_date AS date FROM sales_terms WHERE document_id = ?', [id])
+  }
+
+  /** The withdrawal notice stored with an issued document; null for companies and clubs. */
+  async storedWithdrawal(id: number, db: Sql = this.pool): Promise<Buffer | null> {
+    return (await one<{ content: Buffer }>(db, 'SELECT content FROM sales_withdrawal WHERE document_id = ?', [id]))?.content ?? null
   }
 
   async preview(id: number, engine: InvoiceEngine, master: MasterData, today: string): Promise<Buffer> {
@@ -180,6 +201,12 @@ export class SalesRepository {
       if (terms !== null) {
         await exec(db, 'INSERT INTO sales_terms (document_id, terms_date, content, sha256, created_at) VALUES (?, ?, ?, ?, ?)',
           [id, terms.date, terms.content, createHash('sha256').update(terms.content).digest('hex'), now])
+      }
+      // Consumers must get the notice before they accept, and again with the confirmation.
+      if (rendered.withdrawal === true) {
+        const notice = await withdrawalNotice(engine, master)
+        await exec(db, 'INSERT INTO sales_withdrawal (document_id, content, sha256, created_at) VALUES (?, ?, ?, ?)',
+          [id, notice, createHash('sha256').update(notice).digest('hex'), now])
       }
       const validUntil = doc.kind === 'quote' ? (doc.validUntil !== null && doc.validUntil >= today ? doc.validUntil : addDays(today, 30)) : doc.validUntil
       await exec(db, `UPDATE sales_documents SET status = 'sent', language = ?, number = ?, issue_date = ?, valid_until = ?, issued_at = ?, updated_at = ? WHERE id = ?`,

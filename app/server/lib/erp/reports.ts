@@ -104,6 +104,8 @@ export async function exportArchive(pool: Pool, invoices: InvoiceRepository, fro
     if (file[0]) entries.push({ name: `Angebote_und_Auftraege/${s.number}.pdf`, content: file[0].content, date })
     const terms = await rows<{ content: Buffer }>(pool, 'SELECT content FROM sales_terms WHERE document_id = ?', [s.id])
     if (terms[0]) entries.push({ name: `Angebote_und_Auftraege/${s.number}_AGB.pdf`, content: terms[0].content, date })
+    const withdrawal = await rows<{ content: Buffer }>(pool, 'SELECT content FROM sales_withdrawal WHERE document_id = ?', [s.id])
+    if (withdrawal[0]) entries.push({ name: `Angebote_und_Auftraege/${s.number}_Widerrufsbelehrung.pdf`, content: withdrawal[0].content, date })
   }
 
   // The Anlagenverzeichnis as of the end of the period: every asset that exists in that year.

@@ -4,7 +4,7 @@ import { InvoiceRepository } from '../erp/invoices'
 import { MailFileRepository } from '../erp/mailbox'
 import { invoiceText } from '../erp/ocr'
 import type { ErpReader } from '../erp/overview'
-import { SalesRepository, termsFileName } from '../erp/sales'
+import { SalesRepository, termsFileName, WITHDRAWAL_FILE_NAME } from '../erp/sales'
 import type { ContentItem } from './protocol'
 import { objectSchema, type ToolDef, ToolInputError, WithContent } from './tools'
 
@@ -17,7 +17,7 @@ import { objectSchema, type ToolDef, ToolInputError, WithContent } from './tools
 export const MAX_FILE_BYTES = 5_000_000
 const MAX_TEXT_CHARS = 100_000
 
-const KINDS = ['invoice_pdf', 'invoice_xml', 'sales_pdf', 'sales_terms', 'incoming_file', 'waiting_file'] as const
+const KINDS = ['invoice_pdf', 'invoice_xml', 'sales_pdf', 'sales_terms', 'sales_withdrawal', 'incoming_file', 'waiting_file'] as const
 
 /** The content items of a file: its text, an image for photos, and the file itself. */
 export async function fileContent(data: Buffer, type: string, name: string, uri: string, readText = invoiceText): Promise<{ items: ContentItem[], text: string | null, problem: string | null }> {
@@ -43,7 +43,7 @@ export async function fileContent(data: Buffer, type: string, name: string, uri:
 export const getDocument: ToolDef<ErpReader> = {
   name: 'get_document',
   title: 'Beleg lesen',
-  description: 'Den Beleg selbst lesen: invoice_pdf / invoice_xml = PDF bzw. E-Rechnung (XML) einer festgeschriebenen Rechnung, sales_pdf = PDF eines ausgestellten Angebots oder Auftrags, sales_terms = die AGB, die damit verschickt werden (termsDate in get_sales_document), incoming_file = die Datei einer Eingangsrechnung (PDF, Foto oder E-Rechnung), waiting_file = eine Datei, die noch auf das Erfassen wartet (id aus list_waiting_files). Liefert den Text der Datei, Fotos als Bild und PDFs als Datei.',
+  description: 'Den Beleg selbst lesen: invoice_pdf / invoice_xml = PDF bzw. E-Rechnung (XML) einer festgeschriebenen Rechnung, sales_pdf = PDF eines ausgestellten Angebots oder Auftrags, sales_terms = die AGB, die damit verschickt werden (termsDate in get_sales_document), sales_withdrawal = die Widerrufsbelehrung, die Privatkunden dazu bekommen (withdrawal in get_sales_document), incoming_file = die Datei einer Eingangsrechnung (PDF, Foto oder E-Rechnung), waiting_file = eine Datei, die noch auf das Erfassen wartet (id aus list_waiting_files). Liefert den Text der Datei, Fotos als Bild und PDFs als Datei.',
   // Each kind checks its own area below; the tool is listed for everyone with any of them.
   area: 'user',
   inputSchema: objectSchema({
@@ -68,6 +68,10 @@ export const getDocument: ToolDef<ErpReader> = {
     else if (kind === 'sales_terms') {
       const found = await new SalesRepository(services.pool).storedTerms(id)
       if (found !== null) file = { data: found.content, type: 'application/pdf', name: termsFileName(found.date) }
+    }
+    else if (kind === 'sales_withdrawal') {
+      const found = await new SalesRepository(services.pool).storedWithdrawal(id)
+      if (found !== null) file = { data: found, type: 'application/pdf', name: WITHDRAWAL_FILE_NAME }
     }
     else if (kind === 'waiting_file') {
       const found = await new MailFileRepository(services.pool).file(id)
