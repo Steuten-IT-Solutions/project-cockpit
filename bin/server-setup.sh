@@ -97,7 +97,7 @@ DKIM_SELECTOR="${DKIM_SELECTOR:-s2026}"
 # MANTICORE_VERSION is the one piler's docker-compose.yaml uses at that commit. MANTICORE_KEY
 # is the fingerprint of the signing key that repo.manticoresearch.com served on 2026-11-26; a
 # different key is refused instead of trusted.
-PILER_COMMIT="147d3d328ba3b0fc125254ed67212aec69caf94d"
+PILER_COMMIT="c181b26ebbc8f80c47c7b77f04152570c36a7e87"
 MANTICORE_VERSION="29.9.0-26091108-58e88d5ab"
 MANTICORE_KEY="1E5171BE1E522F8C900D0FF4B48FF4F279F5BFA6"
 ARCHIVE_DOMAIN="piler.internal"
@@ -1000,8 +1000,8 @@ EOF
         useradd --system --user-group --home-dir /var/piler --shell /usr/sbin/nologin piler
     fi
 
-    # Build and install piler when the pinned commit is not installed yet. An update of
-    # PILER_COMMIT may need database changes: read piler's upgrade notes first.
+    # Build and install piler when the pinned commit is not installed yet. Database changes of
+    # an update are applied below from piler's db-upgrade.sql.
     if [ "$(cat /usr/share/piler/COMMIT 2> /dev/null)" != "$PILER_COMMIT" ]; then
         local src="/usr/local/src/piler"
         rm -rf "$src"
@@ -1068,6 +1068,11 @@ Mail archive https://$MAIL_HOST/
    piler login, administration:       admin@local / $admin
 EOF
         )
+    elif [ -f /usr/share/piler/db-upgrade.sql ]; then
+        # An existing archive: bring its tables up to the installed piler (installed since
+        # commit 74688c9). Every change in the file checks information_schema first, so an
+        # up-to-date database is left alone; run as root over the socket.
+        mariadb piler < /usr/share/piler/db-upgrade.sql
     fi
     [ -f /etc/apache2/piler.htpasswd ] || die "piler database exists, but /etc/apache2/piler.htpasswd is missing"
     chown root:www-data /etc/apache2/piler.htpasswd
