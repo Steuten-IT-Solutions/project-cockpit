@@ -88,6 +88,17 @@ export const NOTES = {
   correctionReason: (l: Language, reason: string) => `${l === 'en' ? 'Reason for correction' : 'Grund der Korrektur'}: ${reason}`,
 }
 
+/**
+ * A position's service period as the PDF prints it (InvoicePdf::periodText): a single day as
+ * one date, not as a range. Null without a period, or if the description already has exactly
+ * this text on a line of its own (drafts from time entries had "Leistung am …" there).
+ */
+export function periodText(l: Language, line: { periodFrom?: string | null, periodTo?: string | null, description: string | null }): string | null {
+  if (!line.periodFrom || !line.periodTo) return null
+  const text = line.periodFrom === line.periodTo ? NOTES.serviceOn(l, line.periodFrom) : NOTES.servicePeriod(l, line.periodFrom, line.periodTo)
+  return (line.description ?? '').split('\n').some(d => d.trim() === text) ? null : text
+}
+
 /** The heading of a draft's number on previews ("Rechnung ENTWURF"), like the watermark. */
 export const DRAFT_NUMBER: Record<Language, string> = { de: 'ENTWURF', en: 'DRAFT' }
 

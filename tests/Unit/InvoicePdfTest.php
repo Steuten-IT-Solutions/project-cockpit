@@ -70,4 +70,17 @@ final class InvoicePdfTest extends TestCase
         self::assertStringNotContainsString('Position B', $pages[0]);
         self::assertStringContainsString('Position B', $pages[1]);
     }
+
+    public function testPrintsAServicePeriodOfOneDayAsASingleDateOnce(): void
+    {
+        $day = new \DateTimeImmutable('2026-12-16');
+        foreach (['Einrichtung Drucker', "Leistung am 16.12.2026\nEinrichtung Drucker"] as $description) {
+            $text = implode("\n", self::pages([new InvoiceLine('IT-Support', 1250, 'HUR', 16000, description: $description, periodFrom: $day, periodTo: $day)]));
+            self::assertSame(1, substr_count($text, '16.12.2026'), $text);
+            self::assertStringContainsString('Leistung am 16.12.2026', $text);
+            self::assertStringNotContainsString('Leistungszeitraum', $text);
+        }
+        $range = implode("\n", self::pages([new InvoiceLine('IT-Support', 1250, 'HUR', 16000, periodFrom: $day, periodTo: $day->modify('+1 day'))]));
+        self::assertStringContainsString('Leistungszeitraum 16.12.2026 – 17.12.2026', $range);
+    }
 }

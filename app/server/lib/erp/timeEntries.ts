@@ -1,6 +1,6 @@
 import type { Pool } from 'mysql2/promise'
 import type { Line } from '#shared/lib/erp'
-import { type Language, NOTES } from '#shared/lib/language'
+import { NOTES } from '#shared/lib/language'
 import type { TimeEntry } from '#shared/types/erp'
 import type { TimeInput } from './forms'
 import { InvoiceError, type InvoiceRepository } from './invoices'
@@ -21,16 +21,17 @@ const FROM = `FROM time_entries t JOIN customers c ON c.id = t.customer_id
   LEFT JOIN catalog_items a ON a.id = t.catalog_item_id`
 
 /**
- * One position per entry. With an article: its name as the position, then the date (in the
- * customer's language) and the whole text as description. Without: the text's first line as
- * name, the date and the rest of the text as description.
+ * One position per entry. With an article: its name as the position, the whole text as
+ * description. Without: the text's first line as name, the rest as description. The day of
+ * the work goes into the position's service period (from = to), which the invoice prints as
+ * "Leistung am …" in its language.
  */
-export function entryLine(e: Pick<TimeEntry, 'workDate' | 'description' | 'quantityMilli' | 'unit' | 'unitPriceCents' | 'vatRate'> & { articleName?: string | null, discountBp?: number, discountReason?: string | null }, language: Language = 'de'): Line {
+export function entryLine(e: Pick<TimeEntry, 'workDate' | 'description' | 'quantityMilli' | 'unit' | 'unitPriceCents' | 'vatRate'> & { articleName?: string | null, discountBp?: number, discountReason?: string | null }): Line {
   const article = e.articleName ?? null
   const [first = '', ...rest] = article === null ? e.description.split('\n') : [article, ...(e.description === '' ? [] : e.description.split('\n'))]
   const name = [...first].length > 150 ? `${[...first].slice(0, 149).join('')}…` : first
-  const description = [NOTES.serviceOn(language, e.workDate), ...rest].join('\n')
-  return { name, description: [...description].slice(0, 500).join(''), quantityMilli: e.quantityMilli, unit: e.unit, unitPriceCents: e.unitPriceCents, vatRate: e.vatRate, discountBp: e.discountBp ?? 0, discountReason: e.discountReason ?? null }
+  const description = rest.join('\n').trim()
+  return { name, description: description === '' ? null : [...description].slice(0, 500).join(''), quantityMilli: e.quantityMilli, unit: e.unit, unitPriceCents: e.unitPriceCents, vatRate: e.vatRate, discountBp: e.discountBp ?? 0, discountReason: e.discountReason ?? null, periodFrom: e.workDate, periodTo: e.workDate }
 }
 
 export class TimeRepository {
@@ -85,7 +86,7 @@ export class TimeRepository {
       ].filter(v => v !== null).join('\n') || null
       const invoiceId = await invoices.createDraft({
         customerId: entries[0]!.customerId, projectId: projects.size === 1 ? entries[0]!.projectId : null, deliveryDate: last,
-        ...await master.conditionsFor(entries[0]!.customerId), note, lines: entries.map(e => entryLine(e, language)), source: { type: 'time', id: entries[0]!.id },
+        ...await master.conditionsFor(entries[0]!.customerId), note, lines: entries.map(e => entryLine(e)), source: { type: 'time', id: entries[0]!.id },
       }, now, db)
       await exec(db, 'UPDATE time_entries SET invoice_id = ?, updated_at = ? WHERE id IN (?)', [invoiceId, now, ids])
       return invoiceId

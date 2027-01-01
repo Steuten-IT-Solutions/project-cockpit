@@ -333,8 +333,8 @@ describe('ERP', () => {
     // 2 h × 90 € plus 2 h × 90 € less 10 %: 180 € + 162 €.
     expect(invoice).toMatchObject({ grossCents: 34200, deliveryDate: '2026-11-25', note: 'Leistungszeitraum 24.11.2026 – 25.11.2026' })
     expect(invoice.timeEntryIds).toHaveLength(2)
-    expect(invoice.lines[0]).toMatchObject({ name: catalog[0]!.name, description: 'Leistung am 24.11.2026\nArbeit 2026-11-24' })
-    expect(invoice.lines[1]).toMatchObject({ name: 'Arbeit 2026-11-25', description: 'Leistung am 25.11.2026', discountBp: 1000, discountReason: 'Treuerabatt' })
+    expect(invoice.lines[0]).toMatchObject({ name: catalog[0]!.name, description: 'Arbeit 2026-11-24', periodFrom: '2026-11-24', periodTo: '2026-11-24' })
+    expect(invoice.lines[1]).toMatchObject({ name: 'Arbeit 2026-11-25', description: null, periodFrom: '2026-11-25', periodTo: '2026-11-25', discountBp: 1000, discountReason: 'Treuerabatt' })
     expect((await send('DELETE', `/api/erp/time/${entries[0]!.id}`)).status).toBe(422)
 
     await send('POST', '/api/erp/subscriptions', { customerId, name: 'Wartung', intervalMonths: 1, nextDate: '2026-01-01', endDate: '2026-02-15', lines: [LINE] })

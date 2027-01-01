@@ -242,10 +242,11 @@ final class InvoicePdf
             $pdf->Cell($w, 6, self::t($value), 0, 0, $align);
         }
         $pdf->Ln();
-        if ($line->periodFrom !== null && $line->periodTo !== null) {
+        $period = self::periodText($line, $words);
+        if ($period !== null) {
             $pdf->SetX(self::LEFT + 12);
             $pdf->SetFont('DejaVu', '', 8);
-            $pdf->MultiCell($nameWidth, 4, self::t($words->get('servicePeriod', $words->date($line->periodFrom), $words->date($line->periodTo))), 0, 'L');
+            $pdf->MultiCell($nameWidth, 4, self::t($period), 0, 'L');
             $pdf->SetFont('DejaVu', '', 9);
         }
         if ($line->description !== null && trim($line->description) !== '') {
@@ -273,6 +274,24 @@ final class InvoicePdf
             $pdf->Cell(28, 4, self::t($words->money(-$line->discountCents())), 0, 0, 'R');
             $pdf->SetY($bottom);
         }
+    }
+
+    /**
+     * The line's service period as printed below its name: a single day as one date, not as a
+     * range. Null without a period, or if the description already has exactly this text on a
+     * line of its own (drafts from time entries had "Leistung am …" there).
+     */
+    public static function periodText(InvoiceLine $line, Texts $words): ?string
+    {
+        if ($line->periodFrom === null || $line->periodTo === null) {
+            return null;
+        }
+        $from = $words->date($line->periodFrom);
+        $to = $words->date($line->periodTo);
+        $text = $from === $to ? $words->get('serviceOn', $from) : $words->get('servicePeriod', $from, $to);
+        $described = array_map(trim(...), explode("\n", $line->description ?? ''));
+
+        return in_array($text, $described, true) ? null : $text;
     }
 
     /**
