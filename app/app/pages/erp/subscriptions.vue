@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { day, euro, type Line, lineFromForm, type LineForm, lineToForm, period, SUBSCRIPTION_INTERVALS, totals } from '#shared/lib/erp'
 import { appText, contractState, parseVariable } from '#shared/lib/maintenance'
-import type { CatalogItem, Choice, Subscription } from '#shared/types/erp'
+import type { CatalogItem, Choice, Customer, Subscription } from '#shared/types/erp'
 
 // Recurring invoices: on each date the cockpit writes a draft for the period starting
 // then. You check and finalize the draft as usual. A recurring invoice can be the
@@ -28,6 +28,11 @@ const form = reactive(empty())
 const editId = ref<number | null>(null)
 const error = ref<string | null>(null)
 const customerItems = computed(() => (data.value?.customers ?? []).map(c => ({ value: String(c.id), label: c.name })))
+/** A customer just created in the select: added to the choices (without reloading the form) and chosen. */
+function customerCreated(c: Customer) {
+  if (data.value) data.value = { ...data.value, customers: [c, ...data.value.customers] }
+  form.customerId = String(c.id)
+}
 const projectItems = computed(() => [{ value: NONE, label: '– kein Projekt –' }, ...(data.value?.projects ?? []).map(p => ({ value: String(p.id), label: p.name }))])
 const intervalItems = Object.entries(SUBSCRIPTION_INTERVALS).map(([value, label]) => ({ value: Number(value), label }))
 const nextPeriod = computed(() => (form.nextDate ? period(form.nextDate, form.intervalMonths) : null))
@@ -201,7 +206,7 @@ async function remove(s: Subscription) {
             <UInput v-model="form.name" :maxlength="100" placeholder="Wartungsvertrag" class="w-full" />
           </UFormField>
           <UFormField label="Kunde" required>
-            <USelect v-model="form.customerId" :items="customerItems" placeholder="Kunde wählen" class="w-full" />
+            <CustomerPicker v-model="form.customerId" :items="customerItems" @created="customerCreated" />
           </UFormField>
           <UFormField label="Projekt" hint="optional">
             <USelect v-model="form.projectId" :items="projectItems" class="w-full" />

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { day, euro, priceText, SUBSCRIPTION_INTERVALS, UNITS, VAT_RATES } from '#shared/lib/erp'
 import { priceState } from '#shared/lib/prices'
-import type { CatalogItem, CatalogPrice, Choice } from '#shared/types/erp'
+import type { CatalogItem, CatalogPrice, Choice, Customer } from '#shared/types/erp'
 
 // One article (catalog item): its data, editable. ?id=new creates one ("Anlegen"); then the page
 // switches to the new article's address, where every change is saved automatically.
@@ -82,6 +82,11 @@ const targetItems = computed(() => [
   ...(data.value?.categories ?? []).map(c => ({ value: `category-${c.id}`, label: `Kategorie: ${c.name}` })),
   ...(data.value?.customers ?? []).map(c => ({ value: `customer-${c.id}`, label: c.name })),
 ])
+/** A customer just created in the select: added to the choices and chosen. */
+function customerCreated(c: Customer) {
+  if (data.value) data.value = { ...data.value, customers: [c, ...(data.value.customers ?? [])] }
+  priceForm.target = `customer-${c.id}`
+}
 /** Whom an entry applies to, as shown in the list. */
 function targetLabel(p: CatalogPrice): string {
   if (p.customerName !== null) return p.customerName
@@ -266,7 +271,7 @@ async function archive() {
         <UAlert v-if="priceError" color="error" variant="subtle" :title="priceError" role="alert" />
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <UFormField label="Gilt für">
-            <USelect v-model="priceForm.target" :items="targetItems" class="w-full" />
+            <CustomerPicker v-model="priceForm.target" :items="targetItems" @created="customerCreated" />
             <template #help>
               <NuxtLink to="/erp/customer-categories" class="underline">
                 Kundenkategorien verwalten

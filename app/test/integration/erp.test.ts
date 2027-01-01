@@ -77,6 +77,8 @@ describe('ERP', () => {
     const created = await send('POST', '/api/erp/customers', { kind: 'business', name: 'Kunde GmbH', contactName: 'Erika Kunde', street: 'Weg 2', postcode: '10115', city: 'Berlin', email: 'kunde@example.org', projectId: '1' })
     expect(created.status).toBe(200)
     customerId = created.json.id as number
+    // The customer select adds the new customer to its choices from this answer.
+    expect(created.json.customer).toMatchObject({ id: customerId, name: 'Kunde GmbH', street: 'Weg 2', projectId: 1, archived: false })
     // The contact person's full name is split into first and last name (older callers send only contactName).
     const savedCustomer = (await send('GET', `/api/erp/customers/${customerId}`)).json.customer as Record<string, unknown>
     expect(savedCustomer).toMatchObject({ contactName: 'Erika Kunde', contactFirstName: 'Erika', contactLastName: 'Kunde', firstName: null, lastName: null })

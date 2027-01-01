@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { addressLine } from '#shared/lib/customerForm'
 import { day, euro } from '#shared/lib/erp'
 import { CAR_RATE_CENTS, kmText, metresFrom, type Trip, tripCents, type TripTotals } from '#shared/lib/trips'
+import type { Customer } from '#shared/types/erp'
 
 // Business trips with the private car, for the EÜR (shared/lib/trips.ts). A trip to the same
 // customer proposes destination and kilometres of the last one.
@@ -38,6 +40,11 @@ function pickCustomer(id: string) {
   const last = data.value?.trips.find(t => String(t.customerId) === id)
   if (last) Object.assign(form, { destination: last.destination, km: kmInput(last.metres / 2), roundTrip: true })
   else form.destination = data.value?.customers.find(c => String(c.id) === id)?.address ?? ''
+}
+/** A customer just created in the select: added to the choices and chosen. */
+function customerCreated(c: Customer) {
+  if (data.value) data.value = { ...data.value, customers: [{ id: c.id, name: c.name, address: addressLine(c) }, ...data.value.customers] }
+  pickCustomer(String(c.id))
 }
 const preview = computed(() => {
   const single = metresFrom(form.km)
@@ -95,7 +102,7 @@ async function remove(t: Trip) {
           <UInput v-model="form.tripOn" type="date" :max="data.today" class="w-full" />
         </UFormField>
         <UFormField label="Kunde" hint="optional">
-          <USelect :model-value="form.customerId" :items="customerItems" class="w-full" @update:model-value="pickCustomer" />
+          <CustomerPicker :model-value="form.customerId" :items="customerItems" @update:model-value="pickCustomer" @created="customerCreated" />
         </UFormField>
         <UFormField label="Ziel" required>
           <UInput v-model="form.destination" :maxlength="150" placeholder="Straße, Ort" class="w-full" />

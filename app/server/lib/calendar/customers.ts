@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'mysql2/promise'
+import { addressLine } from '#shared/lib/customerForm'
 import type { CalendarCustomer } from '#shared/types/calendar'
 import { exec, one, rows } from '../erp/sql'
 
@@ -57,7 +58,7 @@ export class CalendarCustomers {
   async choices(): Promise<CalendarCustomer[]> {
     const list = await rows<{ id: number, name: string, street: string, postcode: string, city: string }>(this.pool,
       'SELECT id, name, street, postcode, city FROM customers WHERE archived_at IS NULL ORDER BY name, id')
-    return list.map(c => ({ id: c.id, name: c.name, address: [c.street.trim(), `${c.postcode} ${c.city}`.trim()].filter(p => p !== '').join(', ') }))
+    return list.map(c => ({ id: c.id, name: c.name, address: addressLine(c) }))
   }
 
   /** The customer for a new link, or null if it does not exist or is archived. */

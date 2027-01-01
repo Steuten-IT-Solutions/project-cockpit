@@ -1,3 +1,4 @@
+import { addressLine } from '#shared/lib/customerForm'
 import { tripTotals } from '#shared/lib/trips'
 import { TripRepository } from '../../../lib/erp/trips'
 
@@ -12,6 +13,6 @@ export default defineEventHandler(async (event) => {
   const [trips, customers] = await Promise.all([new TripRepository(erp.pool).year(year), erp.master.customers(false)])
   return {
     year, currentYear, today: erp.today(), trips, totals: tripTotals(trips),
-    customers: customers.map(c => ({ id: c.id, name: c.name, address: [c.street, `${c.postcode ?? ''} ${c.city ?? ''}`.trim()].filter(v => v).join(', ') })),
+    customers: customers.map(c => ({ id: c.id, name: c.name, address: addressLine(c) })),
   }
 })
