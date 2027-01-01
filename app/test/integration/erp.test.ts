@@ -167,7 +167,7 @@ describe('ERP', () => {
     expect(invoices.find(i => i.id === id)).toMatchObject({ state: 'cancelled', cancelledBy: cancelled.json.number })
     expect(invoices.find(i => i.id === cancelled.json.id)).toMatchObject({ type: '381', state: 'cancellation', grossCents: 15500 })
     const xml = await (await client.request(`/api/erp/invoices/${cancelled.json.id as number}/xml`)).text()
-    expect(xml).toContain('<ram:TypeCode>381</ram:TypeCode>')
+    expect(xml).toContain('<ram:TypeCode>384</ram:TypeCode>')
     expect(await client.json('/api/erp/invoices/verify')).toEqual({ count: 3, problems: [] })
   })
 
@@ -506,7 +506,10 @@ describe('ERP', () => {
     const credit = await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${correction.json.id as number}`)
     expect(credit.invoice).toMatchObject({ type: '381', state: 'correction', correction: true, precedingNumber: invoice.number })
     const creditXml = await (await client.request(`/api/erp/invoices/${correction.json.id as number}/xml`)).text()
-    expect(creditXml).toContain('<ram:TypeCode>381</ram:TypeCode>')
+    expect(creditXml).toContain('<ram:TypeCode>384</ram:TypeCode>')
+    expect(creditXml).toContain('<ram:GrandTotalAmount>-78.75</ram:GrandTotalAmount>')
+    const creditPdf = Buffer.from(await (await client.request(`/api/erp/invoices/${correction.json.id as number}/pdf`)).arrayBuffer())
+    expect(execFileSync('pdftotext', ['-layout', '-', '-'], { input: creditPdf }).toString()).toMatch(/Neuer Rechnungsbetrag\s+236,25/)
     expect(creditXml).toContain(`<ram:IssuerAssignedID>${invoice.number}</ram:IssuerAssignedID>`)
     // Paying the rest settles the invoice.
     await send('POST', `/api/erp/invoices/${id}/payments`, { paidOn: new Date().toISOString().slice(0, 10), amount: '236,25' })

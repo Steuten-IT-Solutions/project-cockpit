@@ -46,6 +46,8 @@ export interface RenderDocument {
   precedingNumber?: string | null
   /** A 381 that corrects only part of the invoice (Rechnungskorrektur), not a cancellation. */
   correction?: boolean
+  /** Corrections: the invoice's gross amount before this one; prints the new invoice amount. */
+  previousGrossCents?: number | null
   logo?: { data: string, type: string } | null
   /** Language of every printed text, numbers and dates (src/Invoicing/Texts.php). */
   language: Language

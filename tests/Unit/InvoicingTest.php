@@ -18,6 +18,7 @@ use horstoeko\zugferd\ZugferdDocumentReader;
 use horstoeko\zugferd\ZugferdXsdValidator;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
+use Smalot\PdfParser\Parser;
 
 final class InvoicingTest extends TestCase
 {
@@ -94,9 +95,24 @@ final class InvoicingTest extends TestCase
     public function testCancellationReferencesTheOriginalInvoice(): void
     {
         $xpath = self::xpath(ZugferdXml::xml(Samples::all()['kleinunternehmer-storno']));
-        self::assertSame('381', $xpath->evaluate('string(//rsm:ExchangedDocument/ram:TypeCode)'));
+        self::assertSame('384', $xpath->evaluate('string(//rsm:ExchangedDocument/ram:TypeCode)'));
         self::assertSame('R-2026-0001', $xpath->evaluate('string(//ram:InvoiceReferencedDocument/ram:IssuerAssignedID)'));
         self::assertSame(0.0, $xpath->evaluate('count(//ram:SpecifiedTradeSettlementPaymentMeans)'));
+        self::assertSame('-619.00', $xpath->evaluate('string(//ram:GrandTotalAmount)'));
+    }
+
+    public function testACorrectionIsTheExactMirrorOfTheInvoice(): void
+    {
+        $correction = Samples::all()['korrektur'];
+        // -0.083 h at 160 € and a book at 24.90 € less 10 %; the prices stay positive (BR-27).
+        self::assertSame([-1328, -2241], array_map(static fn (InvoiceLine $l): int => $l->netCents(), $correction->lines));
+        self::assertSame([-252, -157], array_column($correction->vatBreakdown(), 'tax'));
+        self::assertSame(-3978, $correction->grossTotal());
+        $text = (new Parser())->parseContent(HybridInvoice::create($correction, true)['pdf'])->getText();
+        self::assertStringContainsString('-0,083 Std.', $text);
+        self::assertStringContainsString('-39,78', $text);
+        // Half a cent rounds away from zero on both sides.
+        self::assertSame([1, -1], [(new InvoiceLine('x', 500, 'C62', 1))->netCents(), (new InvoiceLine('x', -500, 'C62', 1))->netCents()]);
     }
 
     public function testEverySampleIsValidAgainstTheSchema(): void
@@ -132,7 +148,9 @@ final class InvoicingTest extends TestCase
             'no lines' => fn () => new Invoice('R-1', $base->issueDate, $base->deliveryDate, $base->dueDate, $base->seller, $base->buyer, [], true, $base->iban),
             'lower-case number' => fn () => new Invoice('r-1', $base->issueDate, $base->deliveryDate, $base->dueDate, $base->seller, $base->buyer, $base->lines, true, $base->iban),
             'due before issue' => fn () => new Invoice('R-1', $base->issueDate, $base->deliveryDate, new DateTimeImmutable('2020-01-01'), $base->seller, $base->buyer, $base->lines, true, $base->iban),
-            'cancellation without original' => fn () => new Invoice('R-1', $base->issueDate, $base->deliveryDate, $base->dueDate, $base->seller, $base->buyer, $base->lines, true, $base->iban, type: Invoice::TYPE_CREDIT_NOTE),
+            'cancellation without original' => fn () => new Invoice('R-1', $base->issueDate, $base->deliveryDate, $base->dueDate, $base->seller, $base->buyer, $base->lines, true, $base->iban, type: Invoice::TYPE_CORRECTION),
+            'negative quantity in an invoice' => fn () => new Invoice('R-1', $base->issueDate, $base->deliveryDate, $base->dueDate, $base->seller, $base->buyer, [new InvoiceLine('x', -1000, 'C62', 100)], true, $base->iban),
+            'positive quantity in a correction' => fn () => new Invoice('R-1', $base->issueDate, $base->deliveryDate, $base->dueDate, $base->seller, $base->buyer, $base->lines, true, $base->iban, type: Invoice::TYPE_CORRECTION, precedingNumber: 'R-0'),
             'seller without tax id' => fn () => new Invoice('R-1', $base->issueDate, $base->deliveryDate, $base->dueDate, new Party('A', 'B', '1', 'C'), $base->buyer, $base->lines, true, $base->iban),
             'seller without VAT id or identifier' => fn () => new Invoice('R-1', $base->issueDate, $base->deliveryDate, $base->dueDate, new Party('A', 'B', '1', 'C', taxNumber: '1/2/3'), $base->buyer, $base->lines, true, $base->iban),
             'unknown unit' => fn () => new InvoiceLine('x', 1000, 'XYZ', 100),

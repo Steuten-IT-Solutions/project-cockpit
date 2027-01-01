@@ -20,7 +20,7 @@ final class HybridInvoice
 
     /**
      * @param bool $deterministic fixed dates and ids in the PDF, for tests and samples
-     * @param array{logo?: array{data: string, type: string}, title?: string, meta?: array<string, string>, closing?: string, watermark?: string} $options see InvoicePdf::render()
+     * @param array{logo?: array{data: string, type: string}, title?: string, meta?: array<string, string>, closing?: string, watermark?: string, remaining?: list<array{string, string, bool}>} $options see InvoicePdf::render()
      * @return array{pdf: string, xml: string}
      */
     public static function create(Invoice $invoice, bool $deterministic = false, array $options = []): array

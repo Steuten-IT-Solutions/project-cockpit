@@ -33,11 +33,13 @@ final class Samples
             new InvoiceLine('Schulung der Administratoren', 1500, 'HUR', 8000),
         ];
 
+        $negative = static fn (InvoiceLine $l): InvoiceLine => new InvoiceLine($l->name, -$l->quantityMilli, $l->unit, $l->unitPriceCents, $l->vatRate, $l->description, $l->discountBp, $l->periodFrom, $l->periodTo, $l->discountReason);
+
         return [
             'kleinunternehmer' => new Invoice('R-2026-0001', $issued, $delivered, $due, $seller, $buyer, $smallBusinessLines, true, $iban),
             'kleinunternehmer-storno' => new Invoice(
-                'R-2026-0002', $issued, $delivered, $issued, $seller, $buyer, $smallBusinessLines, true, $iban,
-                type: Invoice::TYPE_CREDIT_NOTE, precedingNumber: 'R-2026-0001',
+                'R-2026-0002', $issued, $delivered, $issued, $seller, $buyer, array_map($negative, $smallBusinessLines), true, $iban,
+                type: Invoice::TYPE_CORRECTION, precedingNumber: 'R-2026-0001',
                 note: 'Stornierung der Rechnung R-2026-0001 vom 20.11.2026.',
             ),
             'regelbesteuert' => new Invoice(
@@ -50,6 +52,17 @@ final class Samples
                     new InvoiceLine('Schulung (steuerfrei)', 1000, 'HUR', 8000, 0),
                 ],
                 false, $iban, bic: 'COBADEFFXXX', exemptionReason: 'Steuerfreie Leistung (Beispieltext für den Test).',
+            ),
+            // A partial correction with VAT and a discount: every amount is negative.
+            'korrektur' => new Invoice(
+                'R-2027-0002', $issued, $delivered, $issued,
+                new Party('Muster IT', 'Musterstraße 1', '12345', 'Musterstadt', 'DE', taxNumber: '123/456/78901', vatId: 'DE123456789'),
+                $buyer,
+                [
+                    new InvoiceLine('Beratung', -83, 'HUR', 16000, 19),
+                    new InvoiceLine('Fachbuch', -1000, 'C62', 2490, 7, discountBp: 1000, discountReason: 'Treuerabatt'),
+                ],
+                false, $iban, type: Invoice::TYPE_CORRECTION, precedingNumber: 'R-2027-0001',
             ),
             // A maintenance year billed in advance and given free of charge: the period is on
             // the line (and as invoice period), there is no delivery date and nothing to pay.

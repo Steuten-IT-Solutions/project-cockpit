@@ -21,7 +21,7 @@ final class InvoicePdf
     private const MIN_START = 20.0;
 
     /**
-     * @param array{logo?: array{data: string, type: string}, title?: string, meta?: array<string, string>, closing?: string, watermark?: string} $options
+     * @param array{logo?: array{data: string, type: string}, title?: string, meta?: array<string, string>, closing?: string, watermark?: string, remaining?: list<array{string, string, bool}>} $options
      *        logo: PNG or JPEG bytes printed top left; title, meta and closing replace the invoice's heading,
      *        date block and payment text (used for quotes and order confirmations); watermark: e.g. "ENTWURF"
      */
@@ -111,7 +111,7 @@ final class InvoicePdf
         if (!$invoice->periodsOnAllLines()) {
             $meta[$words->get('deliveryDate')] = $words->date($invoice->deliveryDate);
         }
-        if ($invoice->type === Invoice::TYPE_CREDIT_NOTE) {
+        if ($invoice->type === Invoice::TYPE_CORRECTION) {
             $meta[$words->get('cancels')] = (string)$invoice->precedingNumber;
         } elseif (!$invoice->nothingDue()) {
             $meta[$words->get('dueDate')] = $words->date($invoice->dueDate);
@@ -170,8 +170,10 @@ final class InvoicePdf
 
         // Totals.
         $totals = [];
+        // With the new invoice amount below it, the correction's own total is named as such.
+        $total = $words->get(isset($options['remaining']) ? 'correctionTotal' : 'total');
         if ($invoice->smallBusiness) {
-            $totals[] = [$words->get('total'), $words->money($invoice->grossTotal()), true];
+            $totals[] = [$total, $words->money($invoice->grossTotal()), true];
         } else {
             $totals[] = [$words->get('netTotal'), $words->money($invoice->netTotal()), false];
             foreach ($invoice->vatBreakdown() as $group) {
@@ -180,7 +182,10 @@ final class InvoicePdf
                     : $words->get('vatOn', $words->percent($group['rate'] * 100), $words->money($group['basis']));
                 $totals[] = [$label, $words->money($group['tax']), false];
             }
-            $totals[] = [$words->get('total'), $words->money($invoice->grossTotal()), true];
+            $totals[] = [$total, $words->money($invoice->grossTotal()), true];
+        }
+        if (isset($options['remaining'])) {
+            array_push($totals, ...$options['remaining']);
         }
         foreach ($totals as [$label, $value, $bold]) {
             $pdf->SetFont('DejaVu', $bold ? 'B' : '', $bold ? 10 : 9);
@@ -194,7 +199,7 @@ final class InvoicePdf
         if ($invoice->vatBreakdown() !== [] && in_array('E', array_column($invoice->vatBreakdown(), 'category'), true)) {
             $notes[] = $invoice->exemptionText();
         }
-        $notes[] = $options['closing'] ?? ($invoice->type === Invoice::TYPE_CREDIT_NOTE
+        $notes[] = $options['closing'] ?? ($invoice->type === Invoice::TYPE_CORRECTION
             ? $words->get('cancellationClosing', (string)$invoice->precedingNumber)
             : ($invoice->nothingDue() ? $words->get('noPayment') : ($invoice->hasSkonto()
                 ? $words->get('payBySkonto', $words->date($invoice->skontoDate()), $words->percent((int)$invoice->skontoBp),
@@ -326,7 +331,7 @@ final class InvoicePdf
 
     public static function title(Invoice $invoice): string
     {
-        return $invoice->texts()->get($invoice->type === Invoice::TYPE_CREDIT_NOTE ? 'cancellation' : 'invoice');
+        return $invoice->texts()->get($invoice->type === Invoice::TYPE_CORRECTION ? 'cancellation' : 'invoice');
     }
 
     /** FPDF's core encoding is Windows-1252; characters outside it become "?". */

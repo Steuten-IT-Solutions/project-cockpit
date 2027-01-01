@@ -237,7 +237,7 @@ export class InvoiceRepository {
 
   private async finalizeIn(db: PoolConnection, id: number, engine: InvoiceEngine, settings: CompanySettings | null,
     logo: { data: Buffer, type: string } | null, today: string, now: string,
-    cancellation: { precedingNumber: string, buyer: PartyDocument, smallBusiness: boolean, exemptionReason: string | null, correction: boolean, language: Language } | null): Promise<string> {
+    cancellation: { precedingNumber: string, buyer: PartyDocument, smallBusiness: boolean, exemptionReason: string | null, correction: boolean, previousGrossCents: number | null, language: Language } | null): Promise<string> {
     const draft = await one<{ status: string, type: '380' | '381', customerId: number, deliveryDate: string, paymentDays: number, skontoBp: number | null, skontoDays: number | null, note: string | null }>(db,
       `SELECT status, type, customer_id AS customerId, delivery_date AS deliveryDate, payment_days AS paymentDays, skonto_bp AS skontoBp, skonto_days AS skontoDays, note
       FROM invoices WHERE id = ? FOR UPDATE`, [id])
@@ -275,7 +275,7 @@ export class InvoiceRepository {
     const document = this.document('invoice', number, today, draft.deliveryDate, dueDate, seller, buyer, lines,
       { smallBusiness, exemptionReason }, draft.note, logo, language, draft.type, cancellation?.precedingNumber ?? null, cancellation?.correction ?? false)
     // Only an invoice offers Skonto; a cancellation or correction never does.
-    const { pdf, xml } = await render(engine, draft.type === '380' ? { ...document, ...skontoOf(draft) } : document)
+    const { pdf, xml } = await render(engine, draft.type === '380' ? { ...document, ...skontoOf(draft) } : { ...document, previousGrossCents: cancellation?.previousGrossCents ?? null })
     if (xml === null) throw new Error('The engine returned no XML for an invoice.')
     const pdfSha = sha256(pdf)
     const xmlSha = sha256(xml)
@@ -345,7 +345,8 @@ export class InvoiceRepository {
       await exec(db, `UPDATE invoices SET type = '381', preceding_invoice_id = ?, partial = ? WHERE id = ?`, [id, partialLines === null ? 0 : 1, newId])
       const number = await this.finalizeIn(db, newId, engine, settings, logo, today, now, {
         precedingNumber: original.number, buyer: JSON.parse(original.buyer) as PartyDocument,
-        smallBusiness, exemptionReason: original.exemptionReason, correction: partialLines !== null, language,
+        smallBusiness, exemptionReason: original.exemptionReason, correction: partialLines !== null,
+        previousGrossCents: partialLines === null ? null : num(original.grossCents) - credited, language,
       })
       await this.event(db, id, partialLines === null ? 'cancelled' : 'corrected', detail(number), now)
       return { id: newId, number }
