@@ -1,7 +1,8 @@
 import type { Pool } from 'mysql2/promise'
 import { CUSTOMER_KINDS, euro, euroPending, INCOMING_CATEGORIES, incomingAmount, INVOICE_STATES, ORDER_STATES, originalGross, quantity, QUOTE_STATES, SUBSCRIPTION_INTERVALS, UNITS } from '#shared/lib/erp'
+import { contractName } from '#shared/lib/signatures'
 import { amountText, dateText, type SearchEntry } from '#shared/lib/search'
-import type { CatalogItem, Choice, Customer, IncomingInvoice, InvoiceSummary, SalesDocument, Subscription, Supplier, TimeEntry } from '#shared/types/erp'
+import type { CatalogItem, Choice, Customer, IncomingInvoice, InvoiceSummary, SalesDocument, SignatureSummary, Subscription, Supplier, TimeEntry } from '#shared/types/erp'
 import { rows } from './sql'
 
 // The records of the global search. `searchEntries` is pure (unit tested): it turns the lists
@@ -15,6 +16,8 @@ export interface SearchData {
   articles: CatalogItem[]
   invoices: InvoiceSummary[]
   sales: Omit<SalesDocument, 'lines'>[]
+  /** Only orders without a quote (kind "job") are found; the rest is found by its customer or document. */
+  signatures: SignatureSummary[]
   incoming: IncomingInvoice[]
   subscriptions: Subscription[]
   time: TimeEntry[]
@@ -72,6 +75,14 @@ export function searchEntries(d: SearchData): SearchEntry[] {
       detail: join(s.customerName, s.issueDate !== null ? dateText(s.issueDate).split(' ')[1] : null, euro(s.grossCents), state),
       text: words(type, quote ? null : 'auftrag', s.customerName, state, dateText(s.issueDate), amountText(s.grossCents), amountText(s.netCents),
         s.quoteNumber, s.invoiceNumber, projectName(s.projectId), d.salesText.get(s.id)),
+    })
+  }
+  for (const s of d.signatures.filter(s => s.kind === 'job')) {
+    const state = s.withdrawnAt !== null ? 'widerrufen' : s.signedAt === null ? 'noch nicht bestätigt' : 'bestätigt'
+    entries.push({
+      kind: 'job', title: s.number ?? contractName(s), to: `/erp/sign?id=${s.id}`,
+      detail: join(s.customerName, s.subject?.split('\n')[0], state),
+      text: words('auftrag', s.customerName, s.subject, s.price, state),
     })
   }
   for (const i of d.incoming) {

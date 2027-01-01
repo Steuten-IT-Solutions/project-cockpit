@@ -1,3 +1,4 @@
+import { isEmail } from '#shared/lib/erp'
 import { customerOf } from '../../lib/calendar/customers'
 import { readEvent, toDetail } from '../../lib/calendar/view'
 import { LINK_DAYS, signatureFromBody, SignatureRepository } from '../../lib/erp/signatures'
@@ -38,6 +39,8 @@ export default defineEventHandler(async (event) => {
   const prepare = () => signatures.prepare({ ...input, appointment: { eventId: id, start: detail.start, allDay: detail.allDay } }, services, user.id)
   if (body.onsite === true) return { id: await erpAction(prepare) }
   const to = bodyString(body, 'to').trim()
+  // Checked before preparing, which uses up a number.
+  if (!isEmail(to)) refuse('Bitte gib eine gültige E-Mail-Adresse ein.')
   await erpAction(async () => {
     const order = await prepare()
     try {

@@ -201,5 +201,6 @@ export function maybeBeforePeriodEnds(start: string, from: string): boolean {
 /** The button that closes the contract by link; for orders the wording § 312j Abs. 3 BGB asks for. */
 export const confirmLabel = (kind: SignatureKind): string => (ordersNothing(kind) ? 'Verbindlich vereinbaren' : 'Zahlungspflichtig bestellen')
 
-/** How the customer and we name the contract, e.g. in a withdrawal. */
-export const contractName = (s: { id: number, kind: SignatureKind }): string => `${s.kind === 'job' ? 'Auftrag' : 'Vereinbarung'} Nr. ${s.id}`
+/** How the customer and we name the contract, e.g. in a withdrawal. Orders from before migration 0079 have no number of their own. */
+export const contractName = (s: { id: number, kind: SignatureKind, number: string | null }): string =>
+  s.number !== null ? `Auftrag ${s.number}` : `${s.kind === 'job' ? 'Auftrag' : 'Vereinbarung'} Nr. ${s.id}`

@@ -109,6 +109,7 @@ describe('dates and numbers', () => {
     expect(documentNumber('invoice', 2026, 1)).toBe('R-2026-0001')
     expect(documentNumber('quote', 2026, 12)).toBe('A-2026-0012')
     expect(documentNumber('order', 2027, 10000)).toBe('AB-2027-10000')
+    expect(documentNumber('job', 2027, 1)).toBe('AU-2027-0001')
   })
 
   it('checks IBANs with mod 97', () => {

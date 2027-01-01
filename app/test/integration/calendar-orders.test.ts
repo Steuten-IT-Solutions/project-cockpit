@@ -91,7 +91,7 @@ describe('orders for appointments', () => {
   it('sends the order with the appointment and shows the confirmation', async () => {
     expect((await send('POST', '/api/calendar/event-order?id=soon', ORDER)).status).toBe(200)
     const start = at(3).slice(0, 19).replace('T', ' ')
-    expect((await state('soon')).order).toMatchObject({ kind: 'job', appointmentStart: start, appointmentAllDay: false, signedAt: null, linkSentTo: 'erika@example.org' })
+    expect((await state('soon')).order).toMatchObject({ kind: 'job', number: expect.stringMatching(/^AU-\d{4}-0001$/), appointmentStart: start, appointmentAllDay: false, signedAt: null, linkSentTo: 'erika@example.org' })
     expect((await send('POST', '/api/calendar/event-order?id=soon', ORDER)).json.statusMessage).toContain('schon einen Auftrag')
     const text = mailText()
     expect(/der Termin am \d\d\.\d\d\.\d{4} um 1[01]:00 Uhr ist für Sie reserviert/.test(text)).toBe(true)

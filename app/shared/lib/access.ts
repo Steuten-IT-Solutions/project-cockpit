@@ -82,7 +82,7 @@ export function canOpen(roles: Role[], path: string): boolean {
 
 /** The record kinds of the global search and the area each one belongs to. */
 export const SEARCH_KIND_AREA: Record<string, Area> = {
-  page: 'user', setting: 'super', customer: 'sales', invoice: 'sales', quote: 'sales', order: 'sales',
+  page: 'user', setting: 'super', customer: 'sales', invoice: 'sales', quote: 'sales', order: 'sales', job: 'sales',
   subscription: 'sales', time: 'sales', article: 'sales', incoming: 'purchasing', supplier: 'purchasing', project: 'super',
 }
 

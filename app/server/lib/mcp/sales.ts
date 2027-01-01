@@ -44,7 +44,7 @@ export const overviewTool: SalesTool = {
 export const searchTool: SalesTool = {
   name: 'erp_search',
   title: 'ERP durchsuchen',
-  description: 'Sucht wie die globale Suche über Kunden, Lieferanten, Artikel, Rechnungen, Angebote, Aufträge, Eingangsrechnungen, wiederkehrende Rechnungen, Zeiten und Projekte. Liefert Art, Titel und ID; Details dann mit dem passenden get_-Tool.',
+  description: 'Sucht wie die globale Suche über Kunden, Lieferanten, Artikel, Rechnungen, Angebote, Aufträge (auch ohne Angebot: kind job, id für list_signatures), Eingangsrechnungen, wiederkehrende Rechnungen, Zeiten und Projekte. Liefert Art, Titel und ID; Details dann mit dem passenden get_-Tool.',
   area: 'user',
   inputSchema: objectSchema({ query: { type: 'string', description: 'Suchbegriff, z. B. Kundenname, Rechnungsnummer oder Betrag.' } }, ['query']),
   run: async (args, { services, user }) => {

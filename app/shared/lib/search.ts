@@ -6,7 +6,7 @@ import { priceText } from './erp'
 // settings below without asking the server.
 
 /** What a hit is; decides the group and the icon in the search window. */
-export type SearchKind = 'page' | 'setting' | 'customer' | 'supplier' | 'article' | 'invoice' | 'quote' | 'order'
+export type SearchKind = 'page' | 'setting' | 'customer' | 'supplier' | 'article' | 'invoice' | 'quote' | 'order' | 'job'
   | 'incoming' | 'subscription' | 'time' | 'project'
 
 export interface SearchHit {
@@ -38,6 +38,7 @@ export const SEARCH_GROUPS: Record<SearchKind, { label: string, icon: string }> 
   invoice: { label: 'Rechnungen', icon: 'i-lucide-file-text' },
   quote: { label: 'Angebote', icon: 'i-lucide-file-pen' },
   order: { label: 'Auftragsbestätigungen', icon: 'i-lucide-file-check' },
+  job: { label: 'Aufträge', icon: 'i-lucide-signature' },
   incoming: { label: 'Eingangsrechnungen', icon: 'i-lucide-inbox' },
   subscription: { label: 'Wiederkehrende Rechnungen', icon: 'i-lucide-repeat' },
   time: { label: 'Zeiten', icon: 'i-lucide-clock' },
