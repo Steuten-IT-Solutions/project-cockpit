@@ -538,12 +538,12 @@ defineExpose({ openCard, openNew })
       </template>
     </UModal>
 
-    <!-- Not closed by a tap outside: the answer is "Link senden" or "Nicht senden". -->
-    <UModal v-model:open="questionOpen" title="Auftrag bestätigen lassen?" description="Der Termin ist gespeichert. Ist er bezahlt, bekommt der Kunde Auftrag, AGB und Widerrufsbelehrung per E-Mail und bestätigt über einen Link." :dismissible="false">
+    <!-- Not closed by a tap outside: the answer is one of the buttons. -->
+    <UModal v-model:open="questionOpen" title="Auftrag bestätigen lassen?" description="Der Termin ist gespeichert. Ist er bezahlt, bestätigt der Kunde den Auftrag mit AGB und Widerrufsbelehrung: per Link oder mit Unterschrift auf deinem Gerät." :dismissible="false">
       <template #body>
-        <CalendarOrderForm v-if="question" :key="question.id" :event-id="question.id" :title="question.title" :state="question.state" cancel-label="Nicht senden" @sent="questionOpen = false" @cancel="questionOpen = false" />
+        <CalendarOrderForm v-if="question" :key="question.id" :event-id="question.id" :title="question.title" :state="question.state" cancel-label="Jetzt nicht" @sent="questionOpen = false" @cancel="questionOpen = false" />
         <p class="mt-3 text-xs text-muted">
-          Nicht nötig bei kostenlosen Gesprächen und weiteren Terminen zum selben Auftrag. Du kannst den Auftrag auch später im Termin senden.
+          Nicht nötig bei kostenlosen Gesprächen und weiteren Terminen zum selben Auftrag. Du kannst den Auftrag auch später im Termin bestätigen lassen.
         </p>
       </template>
     </UModal>

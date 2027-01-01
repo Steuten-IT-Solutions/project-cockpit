@@ -5,9 +5,10 @@ import { localTime } from '#shared/lib/format'
 import { addressee, greeting } from '#shared/lib/personName'
 import { appointmentLabel, contractName, type Delivery, futureSentence, maybeBeforePeriodEnds, orderSentence, ordersNothing, RATE_BILLING, RATE_SUBJECT, rateSentences, type SignatureChoices, type SignatureFacts, type SignatureKind, signatureSentences, type Stroke, strokesFrom, termsSentence } from '#shared/lib/signatures'
 import type { CompanySettings, ConfirmationView, Customer, SignatureDetail, SignatureSummary } from '#shared/types/erp'
+import { letterMail } from './documentMail'
 import type { InvoiceEngine, SignatureDocument } from './engine'
 import { InvoiceError } from './invoices'
-import type { Attachment, MailSender } from './mail'
+import type { Attachment, HtmlBody, MailSender } from './mail'
 import { MasterData } from './masterData'
 import { currentTerms, SalesRepository, termsFileName, WITHDRAWAL_FILE_NAME, withdrawalNotice } from './sales'
 import { sendDocument } from './sending'
@@ -358,8 +359,8 @@ export class SignatureRepository {
     const purpose = s.signedAt === null ? 'papers' : 'copy'
     const parts: SignaturePart[] = purpose === 'copy' ? ['signed'] : ['document', 'order', 'terms', 'withdrawal']
     const files = (await Promise.all(parts.map(part => this.file(id, part, services)))).filter(f => f !== null)
-    const { subject, text } = signatureMail(s, purpose, customer, settings, link, appointmentFacts(s, services.now(), services.timezone))
-    await sendDocument(mail, settings, s.facts.document?.kind ?? 'order', to, subject, { text, html: null }, files.map(f => pdfFile(f.name, f.content)))
+    const { subject, ...body } = signatureMail(s, purpose, customer, settings, link, appointmentFacts(s, services.now(), services.timezone))
+    await sendDocument(mail, settings, s.facts.document?.kind ?? 'order', to, subject, body, files.map(f => pdfFile(f.name, f.content)))
     await exec(this.pool, 'INSERT INTO signature_mails (signature_id, purpose, recipient, sent_at) VALUES (?, ?, ?, ?)', [id, purpose, to, services.now()])
     return purpose
   }
@@ -379,7 +380,7 @@ export interface MailLink { url: string, until: string }
 export const withdrawalUrl = (origin: string): string => `${origin}/widerruf`
 
 /** German like the papers themselves: terms, notice and declarations exist only in German. */
-export function signatureMail(s: SignatureDetail, purpose: 'papers' | 'copy', customer: Customer | null, settings: CompanySettings | null, link: MailLink | null = null, appointment: AppointmentFacts = NO_APPOINTMENT): { subject: string, text: string } {
+export function signatureMail(s: SignatureDetail, purpose: 'papers' | 'copy', customer: Customer | null, settings: CompanySettings | null, link: MailLink | null = null, appointment: AppointmentFacts = NO_APPOINTMENT): { subject: string, text: string, html: HtmlBody | null } {
   const what = s.facts.document !== null
     ? `${s.facts.document.kind === 'quote' ? 'Angebot' : 'Auftrag'} ${s.facts.document.number} vom ${day(s.facts.document.issueDate)}`
     : s.kind === 'job' ? 'Ihr Auftrag' : s.kind === 'rate' ? 'Stundensatz-Vereinbarung' : 'Unsere AGB'
@@ -394,7 +395,8 @@ export function signatureMail(s: SignatureDetail, purpose: 'papers' | 'copy', cu
       : 'anbei erhalten Sie die Unterlagen. Bitte lesen Sie sie, bevor Sie unterschreiben.'
   return {
     subject: purpose === 'copy' ? `${s.channel === 'link' ? 'Bestätigt' : 'Unterschrieben'}: ${what}` : link !== null ? `Bitte bestätigen: ${what}${appointment.appointment === null ? '' : ` zum Termin am ${appointment.appointment}`}` : `Unterlagen zur Unterschrift: ${what}`,
-    text: [greeting('de', customer === null ? null : addressee(customer)), '', body, '', 'Mit freundlichen Grüßen', settings?.contactName ?? settings?.ownerName ?? '', settings?.name ?? ''].filter((l, i, all) => l !== '' || all[i - 1] !== '').join('\n').trim(),
+    ...letterMail([greeting('de', customer === null ? null : addressee(customer)), ...body.split('\n\n')], settings,
+      link === null ? null : { url: link.url, label: s.kind === 'job' ? 'Auftrag ansehen und bestätigen' : 'Ansehen und bestätigen' }),
   }
 }
 

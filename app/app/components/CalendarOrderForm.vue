@@ -3,7 +3,7 @@ import { RATE_SUBJECT } from '#shared/lib/signatures'
 import type { CalendarEventOrder } from '#shared/types/calendar'
 
 // The order a private customer confirms before a paid appointment: what is done, the price and
-// where the link goes. Used on the appointment card (CalendarEventOrder.vue) and in the question
+// where the link goes. Or the customer signs right here, on the user's device (pages/erp/sign.vue). Used on the appointment card (CalendarEventOrder.vue) and in the question
 // right after saving an appointment (CalendarEventDialogs.vue).
 const props = defineProps<{
   eventId: string
@@ -40,6 +40,13 @@ watch(chosen, (c) => {
 async function send() {
   if (await run('send', () => cockpitPost(`/api/calendar/event-order?id=${encodeURIComponent(props.eventId)}`, { ...form })) !== null) emit('sent')
 }
+/** Stores the order and opens the page on which the customer reads and signs it. */
+async function signHere() {
+  const order = await run('onsite', () => cockpitPost<{ id: number }>(`/api/calendar/event-order?id=${encodeURIComponent(props.eventId)}`, { ...form, onsite: true }))
+  if (order === null) return
+  emit('sent')
+  await navigateTo(`/erp/sign?id=${order.id}`)
+}
 </script>
 
 <template>
@@ -53,14 +60,17 @@ async function send() {
     <UFormField label="Preis" required :help="priceHelp">
       <UTextarea v-model="form.price" :rows="2" :maxlength="500" autoresize placeholder="z. B. 90,00 € je Stunde, abgerechnet auf die Minute genau" class="w-full" />
     </UFormField>
-    <UFormField label="E-Mail" required>
+    <UFormField label="E-Mail" help="Für den Link. Beim Unterschreiben vor Ort nicht nötig.">
       <UInput v-model="form.to" type="email" required class="w-full" />
     </UFormField>
     <div class="flex flex-wrap gap-2">
-      <UButton type="submit" icon="i-lucide-send" :loading="busy === 'send'">
+      <UButton type="submit" icon="i-lucide-send" :loading="busy === 'send'" :disabled="busy === 'onsite'">
         Link senden
       </UButton>
-      <UButton color="neutral" variant="ghost" :disabled="busy === 'send'" @click="emit('cancel')">
+      <UButton icon="i-lucide-signature" color="neutral" variant="outline" :loading="busy === 'onsite'" :disabled="busy === 'send'" @click="signHere">
+        Vor Ort unterschreiben
+      </UButton>
+      <UButton color="neutral" variant="ghost" :disabled="busy !== null" @click="emit('cancel')">
         {{ cancelLabel }}
       </UButton>
     </div>

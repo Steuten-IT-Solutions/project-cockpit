@@ -57,7 +57,7 @@ async function discard() {
           Bestätigt
         </UBadge>
         <UBadge v-else color="warning" variant="subtle" icon="i-lucide-clock">
-          {{ expired ? 'Link abgelaufen' : 'Wartet auf Bestätigung' }}
+          {{ order.linkSentAt === null ? 'Noch nicht unterschrieben' : expired ? 'Link abgelaufen' : 'Wartet auf Bestätigung' }}
         </UBadge>
       </div>
       <p class="break-words text-xs text-muted">
@@ -86,7 +86,7 @@ async function discard() {
         </UButton>
         <template v-else>
           <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-link" :loading="busy === 'link'" @click="newLink">
-            Neuen Link senden
+            {{ order.linkSentAt === null ? 'Link senden' : 'Neuen Link senden' }}
           </UButton>
           <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-signature" :to="`/erp/sign?id=${order.id}`">
             Vor Ort unterschreiben
@@ -104,7 +104,7 @@ async function discard() {
           Auftrag bestätigen lassen
         </UButton>
         <p class="text-xs text-muted">
-          Für bezahlte Termine: Der Kunde bekommt Auftrag, AGB und Widerrufsbelehrung per E-Mail und bestätigt vor dem Termin über einen Link. Nicht nötig bei kostenlosen Gesprächen und weiteren Terminen zum selben Auftrag.
+          Für bezahlte Termine: Der Kunde liest Auftrag, AGB und Widerrufsbelehrung und bestätigt über einen Link oder unterschreibt auf deinem Gerät. Nicht nötig bei kostenlosen Gesprächen und weiteren Terminen zum selben Auftrag.
         </p>
       </template>
       <CalendarOrderForm v-else :event-id="event.id" :title="event.title" :state="data" cancel-label="Abbrechen" @sent="sent" @cancel="formOpen = false" />

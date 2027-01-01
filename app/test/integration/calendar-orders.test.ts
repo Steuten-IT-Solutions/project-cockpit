@@ -118,5 +118,20 @@ describe('orders for appointments', () => {
     expect((await send('DELETE', `/api/erp/signatures/${first.id}`)).status).toBe(200)
     expect((await state('late')).order).toBeNull()
     expect((await send('POST', '/api/calendar/event-order?id=late', ORDER)).status).toBe(200)
+    expect((await send('DELETE', `/api/erp/signatures/${(await state('late')).order!.id}`)).status).toBe(200)
+  })
+
+  it('prepares an order to sign on site, without an e-mail', async () => {
+    const before = readFileSync(mails, 'utf8').length
+    const { status, json } = await send('POST', '/api/calendar/event-order?id=late', { ...ORDER, to: '', onsite: true })
+    expect(status).toBe(200)
+    expect((await state('late')).order).toMatchObject({ id: json.id, linkSentAt: null, signedAt: null, withdrawal: true })
+    expect(readFileSync(mails, 'utf8').length).toBe(before)
+    const ink = [[[100, 500], [900, 300], [1500, 700]]]
+    const signed = { signerName: 'Erika Muster', place: 'Berlin', strokes: ink, receiptStrokes: ink, earlyStart: true }
+    // By e-mail only if the papers went out before.
+    expect((await send('POST', `/api/erp/signatures/${json.id}/sign`, { ...signed, delivery: 'email' })).status).toBe(422)
+    expect((await send('POST', `/api/erp/signatures/${json.id}/sign`, { ...signed, delivery: 'paper' })).status).toBe(200)
+    expect((await state('late')).order).toMatchObject({ channel: 'onsite', signerName: 'Erika Muster', earlyStart: true })
   })
 })

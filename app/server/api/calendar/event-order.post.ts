@@ -6,7 +6,8 @@ import { graphProblem } from '../../lib/graph/microsoft'
 import { utc } from '../../lib/time'
 
 // Makes the order for an appointment with a private customer and mails the link to confirm it:
-// POST /api/calendar/event-order?id=… with { subject, price, to }. A consumer needs the papers and
+// POST /api/calendar/event-order?id=… with { subject, price, to }. With { onsite: true } nothing is
+// mailed: the customer signs on the user's device (pages/erp/sign.vue, with the returned id). A consumer needs the papers and
 // the withdrawal notice before each new contract (Art. 246a EGBGB); companies do not. When the
 // appointment is comes from the user's own mailbox, not from the browser.
 export default defineEventHandler(async (event) => {
@@ -33,10 +34,12 @@ export default defineEventHandler(async (event) => {
   const signatures = new SignatureRepository(erp.pool)
   const existing = await signatures.forAppointment(id, linked.id)
   if (existing !== null && existing.withdrawnAt === null) refuse('Für diesen Termin gibt es schon einen Auftrag. Öffne den Termin neu.')
-  const to = bodyString(body, 'to').trim()
   const services = signatureServices(event)
+  const prepare = () => signatures.prepare({ ...input, appointment: { eventId: id, start: detail.start, allDay: detail.allDay } }, services, user.id)
+  if (body.onsite === true) return { id: await erpAction(prepare) }
+  const to = bodyString(body, 'to').trim()
   await erpAction(async () => {
-    const order = await signatures.prepare({ ...input, appointment: { eventId: id, start: detail.start, allDay: detail.allDay } }, services, user.id)
+    const order = await prepare()
     try {
       await signatures.sendLink(order, to, publicOrigin(event), erp.mail, services)
     }
