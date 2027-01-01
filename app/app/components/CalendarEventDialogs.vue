@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { addDays, APPOINTMENT_KINDS, KIND_ICONS, localParts, locationLabel, locationLink, periodLabel } from '#shared/lib/calendar'
 import { addressLine } from '#shared/lib/customerForm'
-import type { PriceProposal } from '#shared/lib/signatures'
 import type { CalendarCustomer, CalendarEvent, CalendarEventDetail, CalendarEventOrder } from '#shared/types/calendar'
 import type { Customer } from '#shared/types/erp'
 
@@ -222,7 +221,7 @@ async function save() {
 // Right after an appointment got a private customer: ask whether to send the order to confirm,
 // so the appointment need not be opened again. Companies confirm nothing per appointment, and the
 // order belongs to one appointment, so a series is not asked about (its appointments offer it on the card).
-const question = ref<{ id: string, title: string, proposal: PriceProposal | null, email: string | null } | null>(null)
+const question = ref<{ id: string, title: string, state: CalendarEventOrder } | null>(null)
 const questionOpen = ref(false)
 const formIsSeries = () => editInSeries.value || (editId.value === null && form.repeat !== 'none')
 function formIsPast(): boolean {
@@ -233,7 +232,7 @@ async function askForOrder(id: string, title: string) {
   try {
     const state = await $fetch<CalendarEventOrder>('/api/calendar/event-order', { query: { id, day: form.startDate } })
     if (!state.consumer || (state.order !== null && state.order.withdrawnAt === null)) return
-    question.value = { id, title, proposal: state.proposal, email: state.email }
+    question.value = { id, title, state }
     questionOpen.value = true
   }
   catch (err) {
@@ -542,7 +541,7 @@ defineExpose({ openCard, openNew })
     <!-- Not closed by a tap outside: the answer is "Link senden" or "Nicht senden". -->
     <UModal v-model:open="questionOpen" title="Auftrag bestätigen lassen?" description="Der Termin ist gespeichert. Ist er bezahlt, bekommt der Kunde Auftrag, AGB und Widerrufsbelehrung per E-Mail und bestätigt über einen Link." :dismissible="false">
       <template #body>
-        <CalendarOrderForm v-if="question" :key="question.id" :event-id="question.id" :title="question.title" :proposal="question.proposal" :email="question.email" cancel-label="Nicht senden" @sent="questionOpen = false" @cancel="questionOpen = false" />
+        <CalendarOrderForm v-if="question" :key="question.id" :event-id="question.id" :title="question.title" :state="question.state" cancel-label="Nicht senden" @sent="questionOpen = false" @cancel="questionOpen = false" />
         <p class="mt-3 text-xs text-muted">
           Nicht nötig bei kostenlosen Gesprächen und weiteren Terminen zum selben Auftrag. Du kannst den Auftrag auch später im Termin senden.
         </p>

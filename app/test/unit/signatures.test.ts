@@ -16,10 +16,10 @@ describe('signatures', () => {
     const customer = { id: 5, kind: 'private', categoryId: 1 }
     const sentence = (amount: string) => `IT-Support: ${amount} je Stunde, abgerechnet auf die Minute genau`
     const clean = (p: ReturnType<typeof standardPrice>) => p && { ...p, price: p.price.replace(/\u00a0/g, ' ') }
-    expect(clean(standardPrice([article], customer, '2027-01-01'))).toEqual({ price: sentence('90,00 €'), source: 'standard' })
-    expect(clean(standardPrice([article], customer, '2027-07-01'))).toEqual({ price: sentence('160,00 €'), source: 'standard' })
+    expect(clean(standardPrice([article], customer, '2027-01-01'))).toMatchObject({ id: 7, name: 'IT-Support', price: sentence('90,00 €'), source: 'standard' })
+    expect(clean(standardPrice([article], customer, '2027-07-01'))).toMatchObject({ id: 7, name: 'IT-Support', price: sentence('160,00 €'), source: 'standard' })
     // Without a category the private price cannot apply: say so.
-    expect(clean(standardPrice([article], { ...customer, categoryId: null }, '2027-01-01'))).toEqual({ price: sentence('160,00 €'), source: 'uncategorized' })
+    expect(clean(standardPrice([article], { ...customer, categoryId: null }, '2027-01-01'))).toMatchObject({ id: 7, name: 'IT-Support', price: sentence('160,00 €'), source: 'uncategorized' })
     expect(standardPrice([{ ...article, isDefault: false }], customer, '2027-01-01')).toBeNull()
   })
 

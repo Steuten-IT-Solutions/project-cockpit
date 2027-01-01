@@ -107,7 +107,7 @@ async function discard() {
           Für bezahlte Termine: Der Kunde bekommt Auftrag, AGB und Widerrufsbelehrung per E-Mail und bestätigt vor dem Termin über einen Link. Nicht nötig bei kostenlosen Gesprächen und weiteren Terminen zum selben Auftrag.
         </p>
       </template>
-      <CalendarOrderForm v-else :event-id="event.id" :title="event.title" :proposal="data.proposal" :email="data.email" cancel-label="Abbrechen" @sent="sent" @cancel="formOpen = false" />
+      <CalendarOrderForm v-else :event-id="event.id" :title="event.title" :state="data" cancel-label="Abbrechen" @sent="sent" @cancel="formOpen = false" />
     </template>
   </section>
 </template>

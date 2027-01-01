@@ -154,20 +154,32 @@ export function articlePrice(a: { name: string, unit: string, unitPriceCents: nu
 /** What an order or agreement proposes as the price, and where it comes from (for the hint in the form). */
 export interface PriceProposal {
   price: string
-  /** agreed: the customer's hourly rate agreement. standard: the default article's price for this customer.
+  /** agreed: the customer's hourly rate agreement. standard: an article's price for this customer.
       uncategorized: the same, but the customer has no category, so a category price cannot apply. */
   source: 'agreed' | 'standard' | 'uncategorized'
 }
 
-/** The price of the default article (Standardartikel) for a customer on a day; null without such an article. */
-export function standardPrice(catalog: CatalogItem[], customer: { id: number, kind: string, categoryId: number | null }, day: string): PriceProposal | null {
-  const article = catalog.find(a => a.isDefault && !a.archived)
-  if (article === undefined) return null
+/** An article to choose in an order, with its price for the customer. */
+export interface ArticleProposal extends PriceProposal { id: number, name: string }
+
+type PricedCustomer = { id: number, kind: string, categoryId: number | null }
+
+/** An article with its price for a customer on a day. */
+export function articleProposal(article: CatalogItem, customer: PricedCustomer, day: string): ArticleProposal {
   const prices = article.prices ?? []
   const { unitPriceCents, source } = effectivePrice(article, prices, { customerId: customer.id, categoryId: customer.categoryId }, day)
   // Only worth a hint if the price list has category prices this customer may be missing.
   const missing = customer.categoryId === null && source !== 'customer' && prices.some(p => p.categoryId !== null)
-  return { price: articlePrice({ ...article, unitPriceCents }, UNITS[article.unit] ?? article.unit, euro, customer.kind === 'private'), source: missing ? 'uncategorized' : 'standard' }
+  return {
+    id: article.id, name: article.name, source: missing ? 'uncategorized' : 'standard',
+    price: articlePrice({ ...article, unitPriceCents }, UNITS[article.unit] ?? article.unit, euro, customer.kind === 'private'),
+  }
+}
+
+/** The same for the default article (Standardartikel), which is proposed first; null without one. */
+export function standardPrice(catalog: CatalogItem[], customer: PricedCustomer, day: string): ArticleProposal | null {
+  const article = catalog.find(a => a.isDefault && !a.archived)
+  return article === undefined ? null : articleProposal(article, customer, day)
 }
 
 /** When the appointment is that an order is for: "05.01.2027 um 10:00 Uhr", all-day "05.01.2027". */

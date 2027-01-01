@@ -1,5 +1,5 @@
 import type { CalendarEventOrder } from '#shared/types/calendar'
-import { standardPrice } from '#shared/lib/signatures'
+import { articleProposal } from '#shared/lib/signatures'
 import { customerOf } from '../../lib/calendar/customers'
 import { SignatureRepository } from '../../lib/erp/signatures'
 
@@ -14,10 +14,13 @@ export default defineEventHandler(async (event): Promise<CalendarEventOrder> => 
   const linked = customerOf(await useCalendarCustomers(event).forEvents(user.id, [id, seriesId]), id, seriesId)
   const erp = useErp(event)
   const customer = linked === null ? null : await erp.master.customer(linked.id)
-  if (customer === null || customer.kind !== 'private') return { consumer: false, email: null, proposal: null, order: null }
+  if (customer === null || customer.kind !== 'private') return { consumer: false, email: null, agreedRate: null, articles: [], defaultArticleId: null, order: null }
   const signatures = new SignatureRepository(erp.pool)
   const [agreed, order, catalog] = await Promise.all([signatures.agreedRate(customer.id), signatures.forAppointment(id, customer.id), erp.master.catalogWithPrices(false)])
   // The day of the appointment decides which entry of the price list applies.
   const on = typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : erp.today()
-  return { consumer: true, email: customer.email, proposal: agreed === null ? standardPrice(catalog, customer, on) : { price: agreed, source: 'agreed' }, order }
+  return {
+    consumer: true, email: customer.email, agreedRate: agreed, order,
+    articles: catalog.map(a => articleProposal(a, customer, on)), defaultArticleId: catalog.find(a => a.isDefault)?.id ?? null,
+  }
 })

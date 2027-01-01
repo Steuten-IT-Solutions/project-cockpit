@@ -1,4 +1,4 @@
-import type { PriceProposal } from '../lib/signatures'
+import type { ArticleProposal } from '../lib/signatures'
 import type { SignatureSummary } from './erp'
 
 // Calendar sync (server/lib/calendar) as shown on "Mein Kalender" (each user their own).
@@ -84,8 +84,11 @@ export interface CalendarEventOrder {
   /** Only private customers confirm an order per appointment; for others nothing is shown. */
   consumer: boolean
   email: string | null
-  /** The price to propose: the agreed hourly rate, else the default article's price; null without both. */
-  proposal: PriceProposal | null
+  /** The customer's agreed hourly rate, proposed first; null without an agreement. */
+  agreedRate: string | null
+  /** The articles to choose from with their price for this customer, and the one proposed without an agreed rate. */
+  articles: ArticleProposal[]
+  defaultArticleId: number | null
   /** The newest order sent for this appointment. */
   order: SignatureSummary | null
 }
