@@ -16,7 +16,7 @@ const listSignatures: SignatureTool = {
   title: 'Unterschriften auflisten',
   description: 'Vor Ort geleistete Unterschriften, Bestätigungen per Link und beides in Vorbereitung. kind: document = Angebot oder Auftrag, job = Auftrag ohne Angebot, terms = nur AGB für künftige Aufträge, rate = Stundensatz-Vereinbarung (price = Stundensatz, subject = wofür) samt AGB für künftige Aufträge; die neueste unterschriebene gilt. number = Auftragsnummer eines job, z. B. AU-2027-0001 (null: älterer Auftrag, heißt „Auftrag Nr. <id>“). signedAt null = noch nicht zugestimmt. '
     + 'channel: onsite = auf dem Bildschirm unterschrieben, link = per Link bestätigt (linkSentAt, linkExpiresAt). withdrawnAt = Kunde hat online widerrufen; withdrawals = alle Online-Widerrufe, signatureId null = noch keinem Vertrag zugeordnet. '
-    + 'termsFuture = AGB in der Fassung termsDate gelten auch für künftige Aufträge, withdrawal = Privatkunde mit Widerrufsrecht, earlyStart = Beginn vor Ablauf der Widerrufsfrist verlangt, appointmentStart = Termin aus „Mein Kalender“, für den der Auftrag ist (UTC; bei appointmentAllDay nur der Tag). Das PDF liefert get_document mit kind signature_pdf.',
+    + 'termsFuture = AGB in der Fassung termsDate gelten auch für künftige Aufträge, withdrawal = Privatkunde mit Widerrufsrecht, earlyStart = Beginn vor Ablauf der Widerrufsfrist verlangt, appointmentStart = Termin aus „Mein Kalender“, den der Auftrag nennt (UTC; bei appointmentAllDay nur der Tag), appointmentCount = wie viele Termine zum Auftrag gehören. Das PDF liefert get_document mit kind signature_pdf.',
   area: 'sales',
   inputSchema: objectSchema({
     customerId: { ...ID, description: 'Nur Unterschriften dieses Kunden.' },

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { addDays, APPOINTMENT_KINDS, KIND_ICONS, localParts, locationLabel, locationLink, periodLabel } from '#shared/lib/calendar'
 import { addressLine } from '#shared/lib/customerForm'
-import type { CalendarCustomer, CalendarEvent, CalendarEventDetail, CalendarEventOrder } from '#shared/types/calendar'
+import type { CalendarCustomer, CalendarEvent, CalendarEventDetail, CalendarEventOrder, CalendarOrderEffect } from '#shared/types/calendar'
 import type { Customer } from '#shared/types/erp'
 
 // The card and the form of one appointment of the user's own Microsoft 365 calendar, used by
@@ -242,14 +242,32 @@ async function askForOrder(id: string, title: string) {
 }
 /** Which delete button was pressed once and now asks "Wirklich …?". */
 const confirmDelete = ref<'one' | 'series' | null>(null)
+/** What deleting does to the customer's order, told before the second click. */
+const orderEffects = ref<string[]>([])
+const EFFECTS: Record<CalendarOrderEffect['effect'], (o: CalendarOrderEffect) => string> = {
+  none: () => '',
+  discard: o => `${o.name} ist noch nicht bestätigt und wird mit verworfen. Der Link gilt dann nicht mehr.`,
+  contract: o => `${o.name} ist bestätigt und gilt auch ohne Termin weiter. Kläre das mit ${o.customerName}.`,
+  rename: o => `${o.name} nennt danach den nächsten Termin. Sende dem Kunden dann einen neuen Link.`,
+}
+/** False if it could not be found out; then nothing is deleted yet. */
+async function loadOrderEffects(e: CalendarEventDetail, what: 'one' | 'series'): Promise<boolean> {
+  orderEffects.value = []
+  if (!linksCustomers.value) return true
+  const result = await run(`event-delete-${what}`, () => $fetch<{ orders: CalendarOrderEffect[] }>('/api/calendar/event-orders', { query: { id: e.id, ...(what === 'series' ? { series: e.seriesId } : {}) } }))
+  if (result === null) return false
+  orderEffects.value = result.orders.map(o => EFFECTS[o.effect](o))
+  return true
+}
 watch(cardOpen, () => {
   confirmDelete.value = null
+  orderEffects.value = []
 })
 async function removeEvent(what: 'one' | 'series') {
   const e = detail.value
   if (e === null) return
   if (confirmDelete.value !== what) {
-    confirmDelete.value = what
+    if (await loadOrderEffects(e, what) && detail.value?.id === e.id) confirmDelete.value = what
     return
   }
   const url = `/api/calendar/event?id=${encodeURIComponent(e.id)}${what === 'series' ? '&series=1' : ''}`
@@ -400,6 +418,7 @@ defineExpose({ openCard, openNew })
       </template>
       <template #footer>
         <div class="flex w-full flex-wrap justify-end gap-2">
+          <UAlert v-if="confirmDelete !== null && orderEffects.length > 0" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Zu diesem Termin gibt es einen Auftrag" :description="orderEffects.join('\n')" class="w-full" :ui="{ description: 'whitespace-pre-line' }" />
           <div v-if="detail?.blockerOf" class="me-auto flex flex-wrap gap-2">
             <UButton color="error" :variant="confirmDelete === 'one' ? 'solid' : 'outline'" icon="i-lucide-eye-off" :loading="busy === 'blocker-one'" @click="hideBlocker('one')">
               {{ confirmDelete === 'one' ? 'Wirklich entfernen?' : 'Blocker entfernen' }}
@@ -543,7 +562,7 @@ defineExpose({ openCard, openNew })
       <template #body>
         <CalendarOrderForm v-if="question" :key="question.id" :event-id="question.id" :title="question.title" :state="question.state" cancel-label="Jetzt nicht" @sent="questionOpen = false" @cancel="questionOpen = false" />
         <p class="mt-3 text-xs text-muted">
-          Nicht nötig bei kostenlosen Gesprächen und weiteren Terminen zum selben Auftrag. Du kannst den Auftrag auch später im Termin bestätigen lassen.
+          Nicht nötig bei kostenlosen Gesprächen. Gehört der Termin zu einem Auftrag, den der Kunde schon hat, wähle diesen oben aus. Du kannst den Auftrag auch später im Termin bestätigen lassen.
         </p>
       </template>
     </UModal>

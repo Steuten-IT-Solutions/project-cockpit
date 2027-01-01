@@ -175,7 +175,7 @@ v-if="rate" color="success" variant="subtle" icon="i-lucide-circle-check" :title
       <ul v-else class="divide-y divide-default">
         <li v-for="s in list" :key="s.id" class="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
           <div class="min-w-0">
-            <p><strong class="text-highlighted">{{ label(s) }}</strong> · {{ s.customerName }}<span v-if="s.appointmentStart" class="text-muted"> · Termin {{ appointmentLabel(s.appointmentStart, s.appointmentAllDay, timezone) }}</span></p>
+            <p><strong class="text-highlighted">{{ label(s) }}</strong> · {{ s.customerName }}<span v-if="s.appointmentStart" class="text-muted"> · Termin {{ appointmentLabel(s.appointmentStart, s.appointmentAllDay, timezone) }}{{ s.appointmentCount > 1 ? ` und ${s.appointmentCount - 1} weitere` : '' }}</span></p>
             <p v-if="s.signedAt" class="text-xs text-muted">
               {{ s.signerName }}, {{ time(s.signedAt) }}<span v-if="s.termsFuture"> · AGB auch für künftige Aufträge</span><span v-if="s.withdrawal"> · {{ s.earlyStart ? 'Beginn sofort erlaubt' : 'Beginn erst nach der Widerrufsfrist' }}</span><span v-if="s.channel === 'link'"> · per Link</span>
             </p>

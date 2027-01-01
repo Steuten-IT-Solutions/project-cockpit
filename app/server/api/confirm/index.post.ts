@@ -9,6 +9,9 @@ export default defineEventHandler(async (event) => {
   const services = signatureServices(event)
   const body = await readObject(event)
   const token = bodyString(body, 'token')
+  const asked = await signatureOfLink(event, token)
+  // The appointment may have been moved or deleted since the page was opened.
+  if (asked !== null && await appointmentState(event, asked) !== 'ok') refuse('Der Termin hat sich geändert, deshalb können Sie diesen Auftrag nicht mehr bestätigen. Bitte antworten Sie auf unsere E-Mail.')
   const s = await erpAction(() => repository.confirm(token, body, services))
   const { appointment, appointmentEarly } = appointmentFacts(s, s.signedAt!, services.timezone)
   let copy = true
