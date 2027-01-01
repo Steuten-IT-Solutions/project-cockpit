@@ -247,7 +247,7 @@ export class SignatureRepository {
     const { input, at } = signed
     const byLink = input.channel === 'link'
     const caption = byLink
-      ? `Elektronisch bestätigt von ${input.signerName} am ${localTime(at, timezone)} Uhr über den Link, der mit den Unterlagen am ${localTime(s.linkSentAt, timezone)} Uhr an ${s.linkSentTo} ging.`
+      ? `Elektronisch bestätigt von ${input.signerName} am ${localTime(at, timezone)} Uhr über den Link, der mit den Unterlagen am ${localTime(s.linkSentAt, timezone)} Uhr an ${s.linkSentTo} ging.\n${ordersNothing(s.kind) ? 'Diese Vereinbarung' : 'Dieser Vertrag'} wurde elektronisch geschlossen und ist ohne Unterschrift gültig.`
       : `${input.signerName} · ${input.place}, ${localTime(at, timezone)} Uhr · auf dem Bildschirm unterschrieben`
     const sentences = signatureSentences(s.facts, input)
     const files = await Promise.all([s.documentId === null ? null : new SalesRepository(this.pool).file(s.documentId).then(f => f?.content ?? null), this.stored(s.id, 'terms', db), this.stored(s.id, 'withdrawal', db)])
