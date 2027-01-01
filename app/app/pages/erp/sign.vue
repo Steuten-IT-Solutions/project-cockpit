@@ -63,8 +63,8 @@ async function sign() {
   await refresh()
   window.scrollTo({ top: 0 })
 }
-// An order for an appointment came from the calendar, so back to the week of the appointment.
-const back = computed(() => (s.value.appointmentStart !== null ? `/calendar?week=${s.value.appointmentAllDay ? s.value.appointmentStart.slice(0, 10) : localParts(s.value.appointmentStart, timezone.value)[0]}` : s.value.documentId !== null ? `/erp/sales-document?id=${s.value.documentId}` : `/erp/signatures?customer=${s.value.customerId}`))
+// Back to the order if it was opened there; an order for an appointment else came from the calendar, so back to its week.
+const back = computed(() => (s.value.kind === 'job' && (route.query.from === 'order' || s.value.appointmentStart === null) ? `/erp/order?id=${s.value.id}` : s.value.appointmentStart !== null ? `/calendar?week=${s.value.appointmentAllDay ? s.value.appointmentStart.slice(0, 10) : localParts(s.value.appointmentStart, timezone.value)[0]}` : s.value.documentId !== null ? `/erp/sales-document?id=${s.value.documentId}` : `/erp/signatures?customer=${s.value.customerId}`))
 </script>
 
 <template>

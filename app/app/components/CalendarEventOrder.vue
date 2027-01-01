@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { localParts } from '#shared/lib/calendar'
-import { appointmentLabel, contractName, maybeBeforePeriodEnds } from '#shared/lib/signatures'
+import { appointmentLabel, contractName, maybeBeforePeriodEnds, orderStatus } from '#shared/lib/signatures'
 import type { CalendarEventDetail, CalendarEventOrder } from '#shared/types/calendar'
 
 // Appointment card → order of a private customer. Before a paid appointment the customer confirms
@@ -23,6 +23,7 @@ const past = computed(() => props.event.end <= now())
 const order = computed(() => data.value?.order ?? null)
 const canSend = computed(() => !past.value && (order.value === null || order.value.withdrawnAt !== null))
 const expired = computed(() => order.value?.linkExpiresAt != null && order.value.linkExpiresAt <= now())
+const status = computed(() => (order.value === null ? null : orderStatus(order.value, now())))
 /** The order names this appointment, but with another time than the calendar has now. */
 const moved = computed(() => order.value !== null && data.value?.named === true && order.value.withdrawnAt === null && (order.value.appointmentStart !== props.event.start || order.value.appointmentAllDay !== props.event.allDay))
 /** Confirmed, but without asking for an early start, and the withdrawal period may still run then. */
@@ -61,18 +62,10 @@ async function discard() {
   <section v-else-if="data?.consumer && (order || canSend)" class="space-y-3 rounded-md border border-default p-3" aria-label="Auftrag des Kunden">
     <template v-if="order">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="font-medium text-highlighted">
+        <NuxtLink :to="`/erp/order?id=${order.id}`" class="font-medium text-highlighted underline underline-offset-2">
           {{ contractName(order) }}
-        </p>
-        <UBadge v-if="order.withdrawnAt" color="error" variant="subtle" icon="i-lucide-undo-2">
-          Widerrufen
-        </UBadge>
-        <UBadge v-else-if="order.signedAt" color="success" variant="subtle" icon="i-lucide-circle-check">
-          Bestätigt
-        </UBadge>
-        <UBadge v-else color="warning" variant="subtle" icon="i-lucide-clock">
-          {{ order.linkSentAt === null ? 'Noch nicht unterschrieben' : expired ? 'Link abgelaufen' : 'Wartet auf Bestätigung' }}
-        </UBadge>
+        </NuxtLink>
+        <UBadge v-if="status" :color="status.color" variant="subtle" :icon="status.icon" :label="status.label" />
       </div>
       <p class="break-words text-xs text-muted">
         <template v-if="order.withdrawnAt">

@@ -80,7 +80,7 @@ export function searchEntries(d: SearchData): SearchEntry[] {
   for (const s of d.signatures.filter(s => s.kind === 'job')) {
     const state = s.withdrawnAt !== null ? 'widerrufen' : s.signedAt === null ? 'noch nicht bestätigt' : 'bestätigt'
     entries.push({
-      kind: 'job', title: s.number ?? contractName(s), to: `/erp/sign?id=${s.id}`,
+      kind: 'job', title: s.number ?? contractName(s), to: `/erp/order?id=${s.id}`,
       detail: join(s.customerName, s.subject?.split('\n')[0], state),
       text: words('auftrag', s.customerName, s.subject, s.price, state),
     })

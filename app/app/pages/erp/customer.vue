@@ -3,7 +3,7 @@ import { customerForm, customerFormBody } from '#shared/lib/customerForm'
 import { day, euro, INVOICE_STATES, ORDER_STATES, QUOTE_STATES, SUBSCRIPTION_INTERVALS } from '#shared/lib/erp'
 import type { PartnerFigures } from '#shared/lib/masterData'
 import { conditionsText } from '#shared/lib/paymentTerms'
-import type { Choice, Customer, CustomerCategory, InvoiceSummary, PaymentTerm, SalesDocument, Subscription, VatIdCheck } from '#shared/types/erp'
+import type { Choice, Customer, CustomerCategory, InvoiceSummary, PaymentTerm, SalesDocument, SignatureSummary, Subscription, VatIdCheck } from '#shared/types/erp'
 
 // One customer: its master data (editable), key figures, and everything that refers to it.
 // ?id=new creates a customer ("Anlegen"); then the page switches to the new customer's address,
@@ -15,6 +15,7 @@ interface Page {
   categories: CustomerCategory[]
   invoices: InvoiceSummary[]
   documents: Omit<SalesDocument, 'lines'>[]
+  orders: SignatureSummary[]
   subscriptions: Subscription[]
   figures: PartnerFigures
   today: string
@@ -159,6 +160,9 @@ const salesLabel = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QU
         <UButton :to="`/erp/sales-document?id=new&kind=quote&customer=${customer.id}`" icon="i-lucide-file-pen-line" color="neutral" variant="outline" :disabled="customer.archived">
           Angebot
         </UButton>
+        <UButton :to="`/erp/order?id=new&customer=${customer.id}`" icon="i-lucide-clipboard-check" color="neutral" variant="outline" :disabled="customer.archived">
+          Auftrag
+        </UButton>
         <UButton :to="`/erp/signatures?customer=${customer.id}`" icon="i-lucide-signature" color="neutral" variant="outline" :disabled="customer.archived">
           Unterschrift
         </UButton>
@@ -283,7 +287,7 @@ const salesLabel = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QU
         <UCard v-if="page.documents.length > 0">
           <template #header>
             <h2 class="font-semibold text-highlighted">
-              Angebote & Aufträge
+              Angebote & Auftragsbestätigungen
             </h2>
           </template>
           <ul class="divide-y divide-default">
@@ -301,6 +305,19 @@ const salesLabel = (d: Omit<SalesDocument, 'lines'>) => (d.kind === 'quote' ? QU
                   <UBadge :color="SALES_COLORS[d.status] ?? 'neutral'" variant="subtle" size="sm" :label="salesLabel(d)" />
                 </template>
               </RecordRow>
+            </li>
+          </ul>
+        </UCard>
+
+        <UCard v-if="page.orders.length > 0">
+          <template #header>
+            <h2 class="font-semibold text-highlighted">
+              Aufträge
+            </h2>
+          </template>
+          <ul class="divide-y divide-default">
+            <li v-for="o in page.orders" :key="o.id">
+              <OrderRow :order="o" />
             </li>
           </ul>
         </UCard>

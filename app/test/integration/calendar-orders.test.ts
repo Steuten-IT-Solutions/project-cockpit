@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Crypto, deriveAppKey } from '../../server/lib/crypto'
 import { MicrosoftGraph } from '../../server/lib/graph/microsoft'
 import type { CalendarEventOrder } from '../../shared/types/calendar'
-import type { ConfirmationView } from '../../shared/types/erp'
+import type { ConfirmationView, OrderAppointment } from '../../shared/types/erp'
 import { CLIENT, type FakeMicrosoft, fakeMicrosoft, OBJECT, TENANT } from '../fakes/microsoft'
 import { serveMicrosoft } from '../fakes/microsoft-server'
 import { Client, loggedIn } from './client'
@@ -157,6 +157,10 @@ describe('orders for appointments', () => {
     expect(await state('a')).toMatchObject({ named: true, order: { appointmentCount: 2 }, others: [{ start: at(31).slice(0, 19).replace('T', ' ') }], orders: [] })
     expect(await state('b')).toMatchObject({ named: false, order: { id: order.id }, others: [{ start: order.appointmentStart }] })
     expect((await send('PUT', '/api/calendar/event-order?id=company', { orderId: order.id })).json.statusMessage).toContain('Nur Privatkunden')
+    // The page of the order lists both, and the customer's page the order.
+    const listed = async () => (await client.json<{ appointments: OrderAppointment[] }>(`/api/erp/signatures/${order.id}/appointments`)).appointments
+    expect(await listed()).toMatchObject([{ named: true, state: 'there' }, { named: false, state: 'there' }])
+    expect((await client.json<{ orders: { id: number }[] }>(`/api/erp/customers/${person}`)).orders.map(o => o.id)).toContain(order.id)
     // Taken off and added again.
     expect((await send('DELETE', '/api/calendar/event-order?id=b')).status).toBe(200)
     expect((await state('b')).order).toBeNull()

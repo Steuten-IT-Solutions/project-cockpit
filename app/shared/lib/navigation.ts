@@ -26,7 +26,9 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Verkauf',
     items: [
       { to: '/erp/invoices', label: 'Rechnungen', icon: 'i-lucide-receipt-text', also: ['/erp/invoice'] },
-      { to: '/erp/sales', label: 'Angebote & Aufträge', icon: 'i-lucide-file-pen-line', also: ['/erp/sales-document'] },
+      { to: '/erp/sales', label: 'Angebote & AB', icon: 'i-lucide-file-pen-line', also: ['/erp/sales-document'] },
+      // Orders without a quote (AU-…); the confirmations of quotes (AB-…) belong to the item above.
+      { to: '/erp/orders', label: 'Aufträge', icon: 'i-lucide-clipboard-check', also: ['/erp/order'] },
       { to: '/erp/signatures', label: 'Unterschriften', icon: 'i-lucide-signature', also: ['/erp/sign'] },
       { to: '/erp/app-orders', label: 'Bestellungen', icon: 'i-lucide-shopping-cart' },
       { to: '/erp/subscriptions', label: 'Wiederkehrend', icon: 'i-lucide-repeat' },
