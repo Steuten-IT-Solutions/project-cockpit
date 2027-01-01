@@ -33,7 +33,7 @@ function next() {
 }
 const editId = ref<number | null>(null)
 const error = ref<string | null>(null)
-// Hours are entered as start and end; the server rounds the time up to started quarter hours
+// Hours are entered as start and end; the server computes the hours to the minute
 // (shared/lib/workTime.ts). Entries recorded before that have no times: they keep their typed
 // hours until start and end are filled in.
 const legacy = ref(false)
@@ -235,7 +235,7 @@ const hours = (list: TimeEntry[]) => quantity(list.filter(e => e.unit === 'HUR')
           </UFormField>
           <div class="col-span-2 self-end pb-1 text-sm" aria-live="polite">
             <span v-if="clock === null && legacy" class="text-muted">Bisher {{ form.quantity }} Std. ohne Uhrzeiten erfasst.</span>
-            <span v-else-if="clock === null" class="text-muted">Wird auf volle Viertelstunden aufgerundet.</span>
+            <span v-else-if="clock === null" class="text-muted">Wird auf die Minute genau berechnet.</span>
             <span v-else-if="'error' in clock" class="text-error">{{ clock.error }}</span>
             <span v-else><strong>{{ quantity(clock.quantityMilli) }} Std.</strong> <span class="text-muted">(gearbeitet {{ clockDuration(clock.minutes) }} Std.)</span></span>
           </div>

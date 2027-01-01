@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clockDuration, clockText, hoursFromClock, parseClock, prefillFromQuery, quarterHoursMilli, workedMinutes } from '../../shared/lib/workTime'
+import { clockDuration, clockText, hoursFromClock, hoursMilli, parseClock, prefillFromQuery, workedMinutes } from '../../shared/lib/workTime'
 
 describe('working time from start and end', () => {
   it('reads clock times', () => {
@@ -12,12 +12,12 @@ describe('working time from start and end', () => {
     expect(clockText(545)).toBe('09:05')
   })
 
-  it('rounds up to started quarter hours', () => {
-    expect(quarterHoursMilli(15)).toBe(250)
-    expect(quarterHoursMilli(16)).toBe(500)
-    expect(quarterHoursMilli(1)).toBe(250)
-    expect(quarterHoursMilli(60)).toBe(1000)
-    expect(quarterHoursMilli(130)).toBe(2250) // 2:10 → 2,25 h
+  it('bills to the minute and never more than worked', () => {
+    expect(hoursMilli(15)).toBe(250)
+    expect(hoursMilli(16)).toBe(266)
+    expect(hoursMilli(1)).toBe(16)
+    expect(hoursMilli(60)).toBe(1000)
+    expect(hoursMilli(130)).toBe(2166) // 2:10 → 2,166 h
   })
 
   it('counts work past midnight', () => {
@@ -26,7 +26,7 @@ describe('working time from start and end', () => {
   })
 
   it('turns start and end into billed hours', () => {
-    expect(hoursFromClock('09:00', '11:10')).toEqual({ startTime: '09:00', endTime: '11:10', minutes: 130, quantityMilli: 2250 })
+    expect(hoursFromClock('09:00', '11:10')).toEqual({ startTime: '09:00', endTime: '11:10', minutes: 130, quantityMilli: 2166 })
     expect(hoursFromClock('22:00', '01:30')).toMatchObject({ minutes: 210, quantityMilli: 3500 })
     expect(hoursFromClock('9', '11')).toContain('Uhrzeit')
     expect(hoursFromClock('10:00', '10:00')).toContain('gleich')

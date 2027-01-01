@@ -156,7 +156,7 @@ const addTimeEntry: DraftTool = {
     orderId: { ...ID, description: 'Optional: Auftrag (id aus list_sales_documents mit kind order).' },
     articleId: { ...ID, description: 'Optional: Artikel (id aus list_articles). Sein Name wird zur Rechnungsposition, description steht darunter.' },
     description: { type: 'string', maxLength: 500, description: 'Was gemacht wurde (ohne articleId Pflicht; die erste Zeile wird dann zur Rechnungsposition).' },
-    startTime: { type: 'string', pattern: '^\\d{1,2}:\\d{2}$', description: 'Bei Einheit HUR: Beginn, z. B. 09:00. Mit endTime wird die Menge daraus berechnet (auf angefangene Viertelstunden aufgerundet); quantity dann weglassen.' },
+    startTime: { type: 'string', pattern: '^\\d{1,2}:\\d{2}$', description: 'Bei Einheit HUR: Beginn, z. B. 09:00. Mit endTime wird die Menge daraus berechnet (minutengenau, ohne Aufrunden); quantity dann weglassen.' },
     endTime: { type: 'string', pattern: '^\\d{1,2}:\\d{2}$', description: 'Bei Einheit HUR: Ende, z. B. 11:10 (vor dem Beginn = über Mitternacht).' },
     quantity: { ...NUMBER, description: 'Menge, z. B. 1.5 Stunden. Nicht nötig, wenn startTime und endTime angegeben sind.' },
     unit: UNIT,

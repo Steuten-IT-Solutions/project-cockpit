@@ -370,18 +370,18 @@ describe('ERP', () => {
   })
 
   it('bills time entries and recurring invoices as drafts', async () => {
-    // One entry with typed hours (as before), one from start and end: 1:50 h are billed as 2 h.
+    // One entry with typed hours (as before), one from start and end: 1:50 h are billed as 1.833 h.
     // The first one is recorded for an article: its name becomes the invoice position.
     const { catalog } = await client.json<{ catalog: { id: number, name: string }[] }>('/api/erp/time')
     const articleId = catalog[0]!.id
     expect((await send('POST', '/api/erp/time', { workDate: '2026-11-24', customerId, articleId, description: 'Arbeit 2026-11-24', quantity: '2', unit: 'HUR', price: '90', vatRate: 0 })).status).toBe(200)
     expect((await send('POST', '/api/erp/time', { workDate: '2026-11-25', customerId, description: 'Arbeit 2026-11-25', startTime: '09:00', endTime: '10:50', unit: 'HUR', price: '90', discount: '10', discountReason: 'Treuerabatt', vatRate: 0 })).status).toBe(200)
     const { entries } = await client.json<{ entries: { id: number, startTime: string | null, endTime: string | null, quantityMilli: number }[] }>('/api/erp/time')
-    expect(entries.find(e => e.startTime !== null)).toMatchObject({ startTime: '09:00', endTime: '10:50', quantityMilli: 2000 })
+    expect(entries.find(e => e.startTime !== null)).toMatchObject({ startTime: '09:00', endTime: '10:50', quantityMilli: 1833 })
     const billed = await send('POST', '/api/erp/time/bill', { ids: entries.map(e => e.id) })
     const { invoice } = await client.json<{ invoice: InvoiceDetail }>(`/api/erp/invoices/${billed.json.invoiceId as number}`)
-    // 2 h × 90 € plus 2 h × 90 € less 10 %: 180 € + 162 €.
-    expect(invoice).toMatchObject({ grossCents: 34200, deliveryDate: '2026-11-25', note: 'Leistungszeitraum 24.11.2026 – 25.11.2026' })
+    // 2 h × 90 € plus 1.833 h × 90 € less 10 %: 180 € + 148.47 €.
+    expect(invoice).toMatchObject({ grossCents: 32847, deliveryDate: '2026-11-25', note: 'Leistungszeitraum 24.11.2026 – 25.11.2026' })
     expect(invoice.timeEntryIds).toHaveLength(2)
     expect(invoice.lines[0]).toMatchObject({ name: catalog[0]!.name, description: 'Arbeit 2026-11-24', periodFrom: '2026-11-24', periodTo: '2026-11-24' })
     expect(invoice.lines[1]).toMatchObject({ name: 'Arbeit 2026-11-25', description: null, periodFrom: '2026-11-25', periodTo: '2026-11-25', discountBp: 1000, discountReason: 'Treuerabatt' })

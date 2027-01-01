@@ -408,7 +408,7 @@ export function timeFromBody(body: Body, known: { customers: number[], projects:
 
 /**
  * Hours from start and end (shared/lib/workTime.ts): the quantity is the worked time
- * rounded up to full quarter hours, computed here so it always matches the two times.
+ * to the minute, computed here so it always matches the two times.
  * null if neither time is given (a flat service, or an older entry with a typed quantity).
  */
 function timeClockFromBody(body: Body, unit: string): { startTime: string, endTime: string, quantityMilli: number } | string | null {
