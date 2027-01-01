@@ -1,6 +1,7 @@
-import { mailText, textFor } from '#shared/lib/erp'
+import { textFor } from '#shared/lib/erp'
 import { DOCUMENT_NAMES, mailSubject } from '#shared/lib/language'
 import { addressee } from '#shared/lib/personName'
+import { documentMail } from '../../../../lib/erp/documentMail'
 import { SalesRepository, termsFileName } from '../../../../lib/erp/sales'
 import { recipient, sendDocument } from '../../../../lib/erp/sending'
 
@@ -19,10 +20,10 @@ export default defineEventHandler(async (event) => {
     const [settings, customer] = await Promise.all([erp.master.settings(), erp.master.customer(doc.customerId)])
     const kind = doc.kind
     // Text and subject in the language the document was issued in; the message below is the cockpit's (German).
-    const text = mailText(textFor(settings, kind, doc.language), { kind, language: doc.language, number: file.number, grossCents: doc.grossCents, dueDate: doc.validUntil, sender: settings?.contactName ?? settings?.name ?? '',
-      person: customer === null ? null : addressee(customer) })
+    const mail = documentMail(textFor(settings, kind, doc.language), { kind, language: doc.language, number: file.number, issueDate: doc.issueDate, grossCents: doc.grossCents, dueDate: doc.validUntil,
+      person: customer === null ? null : addressee(customer), payment: null }, settings, erp.today())
     const label = DOCUMENT_NAMES.de[kind]
-    await sendDocument(erp.mail, settings, kind, to, mailSubject(doc.language, kind, file.number, settings?.name ?? ''), text, [{ filename: `${file.number}.pdf`, contentType: 'application/pdf', content: file.content },
+    await sendDocument(erp.mail, settings, kind, to, mailSubject(doc.language, kind, file.number, settings?.name ?? ''), mail, [{ filename: `${file.number}.pdf`, contentType: 'application/pdf', content: file.content },
       ...(terms === null ? [] : [{ filename: termsFileName(terms.date), contentType: 'application/pdf', content: terms.content }])])
     return { message: `${label} ${file.number} an ${to} gesendet${terms === null ? '' : ' (mit AGB)'}.` }
   })

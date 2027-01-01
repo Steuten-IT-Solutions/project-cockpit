@@ -1,6 +1,7 @@
-import { mailText, textFor } from '#shared/lib/erp'
+import { textFor } from '#shared/lib/erp'
 import { DOCUMENT_NAMES, mailSubject } from '#shared/lib/language'
 import { addressee } from '#shared/lib/personName'
+import { documentMail, paymentOf } from '../../../../lib/erp/documentMail'
 import { InvoiceRepository } from '../../../../lib/erp/invoices'
 import { recipient, sendDocument } from '../../../../lib/erp/sending'
 
@@ -24,10 +25,11 @@ export default defineEventHandler(async (event) => {
     const kind = invoice.type === '381' ? 'cancellation' : 'invoice'
     // Text and subject in the language the invoice was issued in; the message below is the cockpit's (German).
     const language = invoice.language
-    const text = mailText(textFor(settings, kind, language), { kind: document, language, number: file.number, grossCents: invoice.grossCents, dueDate: invoice.dueDate, sender: settings?.contactName ?? settings?.name ?? '',
+    const mail = documentMail(textFor(settings, kind, language), { kind: document, language, number: file.number, issueDate: invoice.issueDate, grossCents: invoice.grossCents, dueDate: invoice.dueDate,
       // {anrede}: greets the customer's person as stored now (the invoice itself keeps its frozen address).
-      person: customer === null ? null : addressee(customer) })
-    await sendDocument(erp.mail, settings, kind, to, mailSubject(language, document, file.number, settings?.name ?? ''), text, [{ filename: `${file.number}.pdf`, contentType: 'application/pdf', content: file.content }])
+      person: customer === null ? null : addressee(customer),
+      payment: paymentOf(invoice) }, settings, erp.today())
+    await sendDocument(erp.mail, settings, kind, to, mailSubject(language, document, file.number, settings?.name ?? ''), mail, [{ filename: `${file.number}.pdf`, contentType: 'application/pdf', content: file.content }])
     await repository.event(erp.pool, id, 'sent', to, erp.now())
     return { message: `${DOCUMENT_NAMES.de[document]} ${file.number} an ${to} gesendet.` }
   })
