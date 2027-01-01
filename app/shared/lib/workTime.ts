@@ -1,6 +1,6 @@
-// Working time from a start and an end time ("09:00" to "11:10"), billed in started
-// quarter hours: 2 h 10 min become 2.25 hours. Shared by the time form (to show the
-// rounded duration while typing) and the server (which computes the stored quantity, so
+// Working time from a start and an end time ("09:00" to "11:10"), billed to the
+// minute: 2 h 10 min become 2.166 hours. Shared by the time form (to show the billed
+// hours while typing) and the server (which computes the stored quantity, so
 // the browser cannot send a different number).
 
 /** Minutes after midnight for "9:05" or "09:05" (what <input type="time"> sends), else null. */
@@ -20,12 +20,16 @@ export function workedMinutes(start: number, end: number): number {
   return end >= start ? end - start : end + 24 * 60 - start
 }
 
-/** Hours in thousandths (the unit of quantity_milli), rounded up to full quarter hours. */
-export function quarterHoursMilli(minutes: number): number {
-  return Math.ceil(minutes / 15) * 250
+/**
+ * Hours in thousandths (the unit of quantity_milli) for the worked minutes. Most minutes have
+ * no exact value in thousandths (20 min = 0.333… h); they are rounded down, so that a customer
+ * never pays for more than the time worked. The difference is below 4 seconds per entry.
+ */
+export function hoursMilli(minutes: number): number {
+  return Math.floor(minutes * 1000 / 60)
 }
 
-/** "2:10" for 130 minutes, to show the exact time next to the rounded one. */
+/** "2:10" for 130 minutes, to show hours and minutes next to the decimal hours. */
 export function clockDuration(minutes: number): string {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`
 }
@@ -42,7 +46,7 @@ export function hoursFromClock(start: string, end: string): { startTime: string,
   if (from === null || to === null) return 'Bitte Beginn und Ende als Uhrzeit angeben, z. B. 09:00 und 11:30.'
   const minutes = workedMinutes(from, to)
   if (minutes === 0) return 'Beginn und Ende sind gleich: bitte die Uhrzeiten prüfen.'
-  return { startTime: clockText(from), endTime: clockText(to), minutes, quantityMilli: quarterHoursMilli(minutes) }
+  return { startTime: clockText(from), endTime: clockText(to), minutes, quantityMilli: hoursMilli(minutes) }
 }
 
 /**
