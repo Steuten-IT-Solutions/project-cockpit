@@ -1,5 +1,5 @@
 import { contractName } from '#shared/lib/signatures'
-import { appointmentFacts, SignatureRepository } from '../../lib/erp/signatures'
+import { appointmentFacts, confirmedLink, SignatureRepository } from '../../lib/erp/signatures'
 
 // The customer confirms. The confirmed PDF goes to them right away (§ 312f, § 312i BGB) and a note
 // to the company, because a consumer's work may only start as they chose.
@@ -8,11 +8,12 @@ export default defineEventHandler(async (event) => {
   const repository = new SignatureRepository(erp.pool)
   const services = signatureServices(event)
   const body = await readObject(event)
-  const s = await erpAction(() => repository.confirm(bodyString(body, 'token'), body, services))
+  const token = bodyString(body, 'token')
+  const s = await erpAction(() => repository.confirm(token, body, services))
   const { appointment, appointmentEarly } = appointmentFacts(s, s.signedAt!, services.timezone)
   let copy = true
   try {
-    await repository.sendMail(s.id, s.linkSentTo!, erp.mail, services)
+    await repository.sendMail(s.id, s.linkSentTo!, erp.mail, services, confirmedLink(publicOrigin(event), token, s.signedAt!, services.timezone))
   }
   catch (e) {
     copy = false

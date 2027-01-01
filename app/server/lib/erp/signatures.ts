@@ -309,7 +309,7 @@ export class SignatureRepository {
     const changed = await exec(this.pool, `UPDATE signatures SET link_token_hash = ?, link_sent_to = ?, link_sent_at = ?, link_expires_at = ?, withdrawal = COALESCE(?, withdrawal) WHERE id = ? AND signed_at IS NULL`,
       [tokenHash(token), to, now, expiresAt, notice, id])
     if (changed.affectedRows === 0) throw new InvoiceError('Hier wurde inzwischen schon zugestimmt.')
-    const link = { url: `${origin}/bestaetigen?token=${token}`, until: localTime(expiresAt, services.timezone) }
+    const link = { url: confirmationUrl(origin, token), until: localTime(expiresAt, services.timezone) }
     try {
       await this.sendMail(id, to, mail, services, link)
     }
@@ -358,6 +358,9 @@ export class SignatureRepository {
     const [settings, customer] = await Promise.all([services.master.settings(), services.master.customer(s.customerId)])
     const purpose = s.signedAt === null ? 'papers' : 'copy'
     const parts: SignaturePart[] = purpose === 'copy' ? ['signed'] : ['document', 'order', 'terms', 'withdrawal']
+    // The token of the customer's own link is not stored, so a copy sent again only names the open
+    // withdrawal page. A contract signed on site has no online withdrawal.
+    if (link?.until === null && (purpose === 'papers' || s.channel !== 'link' || !s.withdrawal || s.withdrawnAt !== null)) link = null
     const files = (await Promise.all(parts.map(part => this.file(id, part, services)))).filter(f => f !== null)
     const { subject, ...body } = signatureMail(s, purpose, customer, settings, link, appointmentFacts(s, services.now(), services.timezone))
     await sendDocument(mail, settings, s.facts.document?.kind ?? 'order', to, subject, body, files.map(f => pdfFile(f.name, f.content)))
@@ -374,7 +377,25 @@ export function signedFileName(s: Pick<SignatureSummary, 'id' | 'kind' | 'docume
   return s.documentNumber !== null ? `${s.documentNumber}_unterschrieben.pdf` : s.kind === 'terms' ? `AGB_unterschrieben_${s.id}.pdf` : s.kind === 'rate' ? `Stundensatz-Vereinbarung_${s.id}.pdf` : `Auftrag_unterschrieben_${s.id}.pdf`
 }
 
-export interface MailLink { url: string, until: string }
+/** until: when the link ends; null for the withdrawal page, which needs no token and stays open. */
+export interface MailLink { url: string, until: string | null }
+
+const confirmationUrl = (origin: string, token: string): string => `${origin}/bestaetigen?token=${token}`
+
+/** The link in the copy right after confirming: the page the customer knows, also to withdraw. */
+export const confirmedLink = (origin: string, token: string, signedAt: string, timezone: string): MailLink =>
+  ({ url: confirmationUrl(origin, token), until: localTime(addDaysUtc(signedAt, SHOWN_DAYS), timezone) })
+
+/** What follows in the copy of a contract confirmed by link. */
+function copyLinkText(s: SignatureDetail, link: MailLink): string {
+  if (link.until === null) return `Hier können Sie den Vertrag widerrufen:\n\n${link.url}`
+  return `Hier können Sie ${s.kind === 'job' ? 'Ihren Auftrag' : 'Ihre Bestätigung'} jederzeit ansehen${s.withdrawal ? ' und auch widerrufen' : ''}:\n\n${link.url}\n\nDer Link gilt bis ${link.until} Uhr.`
+}
+
+function linkLabel(s: SignatureDetail, purpose: 'papers' | 'copy', link: MailLink): string {
+  if (purpose === 'papers') return s.kind === 'job' ? 'Auftrag ansehen und bestätigen' : 'Ansehen und bestätigen'
+  return link.until === null ? 'Vertrag widerrufen' : s.kind === 'job' ? 'Auftrag ansehen' : 'Ansehen'
+}
 
 /** The page of the online withdrawal function; also named in the withdrawal notice. */
 export const withdrawalUrl = (origin: string): string => `${origin}/widerruf`
@@ -385,8 +406,8 @@ export function signatureMail(s: SignatureDetail, purpose: 'papers' | 'copy', cu
     ? `${s.facts.document.kind === 'quote' ? 'Angebot' : 'Auftrag'} ${s.facts.document.number} vom ${day(s.facts.document.issueDate)}`
     : s.kind === 'job' ? 'Ihr Auftrag' : s.kind === 'rate' ? 'Stundensatz-Vereinbarung' : 'Unsere AGB'
   const body = purpose === 'copy' && s.channel === 'link'
-    ? `vielen Dank für Ihre Bestätigung. Anbei erhalten Sie ${contractName(s)} mit allen Anlagen für Ihre Unterlagen.`
-    : link !== null
+    ? `vielen Dank für Ihre Bestätigung. Anbei erhalten Sie ${contractName(s)} mit allen Anlagen für Ihre Unterlagen.${link === null ? '' : `\n\n${copyLinkText(s, link)}`}`
+    : link !== null && purpose === 'papers'
     ? linkText(s, link, appointment)
     : purpose === 'copy'
     ? 'vielen Dank. Anbei erhalten Sie eine Kopie des Dokuments, das Sie gerade unterschrieben haben, mit allen Anlagen.'
@@ -396,7 +417,7 @@ export function signatureMail(s: SignatureDetail, purpose: 'papers' | 'copy', cu
   return {
     subject: purpose === 'copy' ? `${s.channel === 'link' ? 'Bestätigt' : 'Unterschrieben'}: ${what}` : link !== null ? `Bitte bestätigen: ${what}${appointment.appointment === null ? '' : ` zum Termin am ${appointment.appointment}`}` : `Unterlagen zur Unterschrift: ${what}`,
     ...letterMail([greeting('de', customer === null ? null : addressee(customer)), ...body.split('\n\n')], settings,
-      link === null ? null : { url: link.url, label: s.kind === 'job' ? 'Auftrag ansehen und bestätigen' : 'Ansehen und bestätigen' }),
+      link === null ? null : { url: link.url, label: linkLabel(s, purpose, link) }),
   }
 }
 
