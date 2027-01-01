@@ -39,7 +39,7 @@ describe('person names', () => {
     expect(mailText(null, { ...values, person: { salutation: 'mr', firstName: 'Markus', lastName: 'Reiners' } })).toMatch(/^Sehr geehrter Herr Reiners,\n\nanbei/)
     expect(mailText(null, values)).toMatch(/^Sehr geehrte Damen und Herren,\n/)
     expect(mailText('{anrede}\nHallo', { ...values, language: 'en' })).toBe('Dear Sir or Madam,\nHallo')
-    const reminder = { level: 1, number: 'R-2026-0001', issueDate: '2026-11-01', dueDate: '2026-11-15', openCents: 100, newDueDate: '2026-12-18', sellerName: 'S', iban: 'DE89370400440532013000', contactName: null }
+    const reminder = { level: 1, number: 'R-2026-0001', issueDate: '2026-11-01', dueDate: '2026-11-15', newDueDate: '2026-12-18' }
     expect(reminderText({ ...reminder, person: { salutation: 'ms', firstName: null, lastName: 'Kunde' } })).toMatch(/^Sehr geehrte Frau Kunde,\n/)
     expect(reminderText(reminder, 'en')).toMatch(/^Dear Sir or Madam,\n/)
   })

@@ -28,7 +28,7 @@ export default defineEventHandler(async (event) => {
     const mail = documentMail(textFor(settings, kind, language), { kind: document, language, number: file.number, issueDate: invoice.issueDate, grossCents: invoice.grossCents, dueDate: invoice.dueDate,
       // {anrede}: greets the customer's person as stored now (the invoice itself keeps its frozen address).
       person: customer === null ? null : addressee(customer),
-      payment: paymentOf(invoice) }, settings, erp.today())
+      payment: paymentOf(invoice), reference: invoice.precedingNumber }, settings, erp.today())
     await sendDocument(erp.mail, settings, kind, to, mailSubject(language, document, file.number, settings?.name ?? ''), mail, [{ filename: `${file.number}.pdf`, contentType: 'application/pdf', content: file.content }])
     await repository.event(erp.pool, id, 'sent', to, erp.now())
     return { message: `${DOCUMENT_NAMES.de[document]} ${file.number} an ${to} gesendet.` }

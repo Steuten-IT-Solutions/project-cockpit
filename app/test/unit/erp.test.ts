@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   addDays, addMonths, csvAmount, equalShares, splitCents, csvRow, daysBetween, documentNumber, euro, invoiceState, isoDate, isValidIban, lineDiscount, lineFromForm, lineNet, openAmount, parsePercent, percentText,
-  linesFromForm, mailText, textFor, parseQuantity, senderFor, period, priceText, quantity, reminderText, totals,
+  linesFromForm, mailText, textFor, parseQuantity, senderFor, period, priceText, quantity, totals,
 } from '../../shared/lib/erp'
 import { dateIn, languageOf, mailSubject, moneyIn, ourDocumentIn, periodText } from '../../shared/lib/language'
 import { nextReminder } from '../../server/lib/erp/dunning'
@@ -216,19 +216,6 @@ describe('texts', () => {
     expect(languageOf(undefined)).toBe('de')
   })
 
-  it('writes reminders with amount, deadline and account', () => {
-    const text = reminderText({ level: 2, number: 'R-2026-0001', issueDate: '2026-11-01', dueDate: '2026-11-15', openCents: 13500, newDueDate: '2026-12-06', sellerName: 'Steuten IT Solutions', iban: 'DE89370400440532013000', contactName: 'Christian Steuten' })
-    expect(text).toContain('trotz unserer Zahlungserinnerung')
-    expect(text).toContain('135,00 €')
-    expect(text).toContain('06.12.2026')
-    expect(text).toContain('DE89 3704 0044 0532 0130 00')
-    const english = reminderText({ level: 1, number: 'R-2026-0001', issueDate: '2026-11-01', dueDate: '2026-11-15', openCents: 13500, newDueDate: '2026-12-06', sellerName: 'Steuten IT Solutions', iban: 'DE89370400440532013000', contactName: null }, 'en')
-    expect(english).toContain('our invoice R-2026-0001 of 1 Nov 2026 was due on 15 Nov 2026')
-    expect(english).toContain('Amount outstanding: €135.00')
-    expect(english).toContain('by 6 Dec 2026')
-    expect(english.endsWith('Kind regards\nSteuten IT Solutions\n')).toBe(true)
-  })
-
   it('protects CSV against formulas but keeps numbers', () => {
     expect(csvRow(['a;b', 'say "hi"', null, 3])).toBe('"a;b";"say ""hi""";;3')
     expect(csvRow(['=HYPERLINK("x")', '-12,50', '+49 251', '@SUM'])).toBe('"\'=HYPERLINK(""x"")";-12,50;\'+49 251;\'@SUM')
@@ -417,7 +404,7 @@ describe('files', () => {
 })
 
 describe('dunning', () => {
-  const settings = { name: 'Steuten IT Solutions', contactName: null, iban: 'DE89370400440532013000' } as CompanySettings
+  const settings = { name: 'Steuten IT Solutions', ownerName: null, contactName: null, email: null, phone: null, website: null, bic: null, iban: 'DE89370400440532013000' } as CompanySettings
   const invoice = {
     status: 'final', type: '380', state: 'overdue', number: 'R-2026-0001', issueDate: '2026-10-01', dueDate: '2026-10-15',
     grossCents: 10000, paidCents: 2500, reminderLevel: 0, reminders: [],
@@ -426,10 +413,15 @@ describe('dunning', () => {
   it('escalates from a friendly reminder to the second dunning letter', () => {
     const first = nextReminder(invoice, settings, '2026-11-01')
     expect(first).toMatchObject({ level: 1, title: 'Zahlungserinnerung', openCents: 7500, newDueDate: '2026-11-11' })
+    expect(first.text).toContain('Offener Betrag: 75,00\u00A0€\n\nBankverbindung')
+    expect(first.text).toContain('Fällig war: 15.10.2026\nNeue Frist: 11.11.2026')
+    expect(first.text).toContain('IBAN: DE89 3704 0044 0532 0130 00')
+    expect(first.text).toContain('bis zum 11.11.2026 unter Angabe')
+    expect(first.html!.html).toContain('75,00')
     expect(first.subject).toBe('Zahlungserinnerung: Rechnung R-2026-0001 – Steuten IT Solutions')
     const reminded = { ...invoice, reminderLevel: 2, reminders: [{ id: 1, level: 2, sentOn: '2026-11-01', newDueDate: '2026-11-11', recipient: 'x' }] }
     expect(() => nextReminder(reminded, settings, '2026-11-11')).toThrow('läuft noch bis 11.11.2026')
-    expect(nextReminder(reminded, settings, '2026-11-12').title).toBe('2. Mahnung')
+    expect(nextReminder(reminded, settings, '2026-11-12')).toMatchObject({ title: '2. Mahnung', text: expect.stringContaining('trotz unserer Mahnung') as string })
     expect(() => nextReminder({ ...reminded, reminderLevel: 3 }, settings, '2026-11-20')).toThrow('gerichtliches Mahnverfahren')
     expect(() => nextReminder({ ...invoice, state: 'paid' }, settings, '2026-11-01')).toThrow('bezahlt')
     // An English invoice gets an English reminder; the title stays German for the cockpit.
@@ -437,5 +429,7 @@ describe('dunning', () => {
     expect(english.subject).toBe('Payment reminder: Invoice R-2026-0001 – Steuten IT Solutions')
     expect(english.title).toBe('Zahlungserinnerung')
     expect(english.text).toContain('Dear Sir or Madam')
+    expect(english.text).toContain('our invoice R-2026-0001 of 1 Oct 2026 was due on 15 Oct 2026')
+    expect(english.text).toContain('Amount outstanding: €75.00')
   })
 })

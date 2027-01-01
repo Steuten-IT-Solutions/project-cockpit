@@ -7,9 +7,10 @@ import type { HtmlBody } from './mail'
 import { SIGNATURE_TILE } from './mailLogo'
 
 // The e-mail that carries a document, built from the text in the settings. Besides the simple
-// placeholders (see mailText) a text can use three that stand for more than a word:
+// placeholders (see mailText) a text can use four that stand for more than a word:
 //   {uebersicht}  a box with number, date and amount, and the bank details while money is owed
-//   {zahlung}     one sentence on how to pay, or that nothing is due
+//   {zahlung}     how to pay an invoice, or what a cancellation, correction or order means for paying
+//   {agb}         a note that the terms (AGB) are attached; empty without them
 //   {signatur}    the signature with logo and contact details
 // A text with {uebersicht} or {signatur} is sent with layout (HTML) plus a plain text version
 // for programs that show no HTML; any other text stays a plain text e-mail.
@@ -28,6 +29,14 @@ export interface DocumentMailValues {
   person: PersonName | null
   /** null: nothing to pay (paid, cancelled, or not an invoice). */
   payment: PaymentInfo | null
+  /** The document this one refers to: the cancelled or corrected invoice, or an order's quote. */
+  reference?: string | null
+  /** Agreed delivery date of an order. */
+  deliveryDate?: string | null
+  /** Whether the terms (AGB) go with the e-mail. */
+  terms?: boolean
+  /** Set for reminders: the new deadline. The box then shows what is owed. */
+  reminder?: { newDueDate: string } | null
 }
 
 /** null unless the invoice is open or overdue. Skonto only while nothing was paid or credited yet. */
@@ -47,10 +56,14 @@ const WORDS = {
   de: {
     date: 'Datum', due: 'Zahlbar bis', wasDue: 'Fällig seit', valid: 'Gültig bis', total: 'Gesamtbetrag', amount: 'Rechnungsbetrag', open: 'Noch offen',
     transfer: 'Bankverbindung', payee: 'Empfänger', reference: 'Verwendungszweck', owner: 'Inhaber', phone: 'Tel.',
+    cancelled: 'Stornobetrag', corrected: 'Korrekturbetrag', cancels: 'Storniert', corrects: 'Korrektur zu', quote: 'Angebot', delivery: 'Leistung bis',
+    owed: 'Offener Betrag', invoiceDate: 'Rechnungsdatum', originallyDue: 'Fällig war', deadline: 'Neue Frist',
   },
   en: {
     date: 'Date', due: 'Payable by', wasDue: 'Due since', valid: 'Valid until', total: 'Total', amount: 'Invoice amount', open: 'Outstanding',
     transfer: 'Bank details', payee: 'Payee', reference: 'Reference', owner: 'Owner', phone: 'Phone',
+    cancelled: 'Amount cancelled', corrected: 'Amount credited', cancels: 'Cancels', corrects: 'Corrects', quote: 'Quotation', delivery: 'Delivery by',
+    owed: 'Amount outstanding', invoiceDate: 'Invoice date', originallyDue: 'Was due on', deadline: 'New deadline',
   },
 } as const
 
@@ -59,32 +72,63 @@ interface Overview { amount: Row, facts: Row[], bankTitle: string, bank: Row[] }
 
 function numberLabel(l: Language, kind: DocumentKind): string {
   if (l === 'en') return `${DOCUMENT_NAMES.en[kind]} no.`
-  return kind === 'quote' ? 'Angebotsnummer' : kind === 'order' ? 'Auftragsnummer' : 'Rechnungsnummer'
+  return { invoice: 'Rechnungsnummer', quote: 'Angebotsnummer', order: 'Auftragsnummer', cancellation: 'Nummer', correction: 'Nummer' }[kind]
+}
+
+function bankRows(l: Language, number: string, settings: CompanySettings): Row[] {
+  const w = WORDS[l]
+  return [[w.payee, settings.name], ['IBAN', ibanText(settings.iban)], ...(settings.bic ? [['BIC', settings.bic] as Row] : []), [w.reference, number]]
 }
 
 function overview(v: DocumentMailValues, settings: CompanySettings | null, today: string): Overview {
-  const w = WORDS[v.language]
+  const l = v.language
+  const w = WORDS[l]
   const pay = v.payment
-  const facts: Row[] = [[numberLabel(v.language, v.kind), v.number], [w.date, dateIn(v.language, v.issueDate)]]
+  const number: Row = [numberLabel(l, v.kind), v.number]
+  const bank = pay === null || settings === null ? [] : bankRows(l, v.number, settings)
+  if (v.reminder && pay !== null) {
+    return {
+      amount: [w.owed, moneyIn(l, pay.openCents)],
+      facts: [number, [w.invoiceDate, dateIn(l, v.issueDate)], [w.originallyDue, dateIn(l, pay.dueDate)], [w.deadline, dateIn(l, v.reminder.newDueDate)]],
+      bankTitle: w.transfer, bank,
+    }
+  }
+  const facts: Row[] = [number, [w.date, dateIn(l, v.issueDate)]]
+  if (v.reference && v.kind !== 'invoice') facts.push([v.kind === 'cancellation' ? w.cancels : v.kind === 'correction' ? w.corrects : w.quote, v.reference])
   // After a part payment the box leads with what is still owed and lists the invoice amount.
   const partly = pay !== null && pay.openCents !== v.grossCents
-  if (partly) facts.push([w.amount, moneyIn(v.language, v.grossCents)])
-  if (pay !== null) facts.push([pay.dueDate < today ? w.wasDue : w.due, dateIn(v.language, pay.dueDate)])
-  if (v.kind === 'quote' && v.dueDate !== null) facts.push([w.valid, dateIn(v.language, v.dueDate)])
-  return {
-    amount: partly ? [w.open, moneyIn(v.language, pay.openCents)] : [v.kind === 'invoice' ? w.amount : w.total, moneyIn(v.language, v.grossCents)],
-    facts,
-    bankTitle: w.transfer,
-    bank: pay === null || settings === null
-      ? []
-      : [[w.payee, settings.name], ['IBAN', ibanText(settings.iban)], ...(settings.bic ? [['BIC', settings.bic] as Row] : []), [w.reference, v.number]],
-  }
+  if (partly) facts.push([w.amount, moneyIn(l, v.grossCents)])
+  if (pay !== null) facts.push([pay.dueDate < today ? w.wasDue : w.due, dateIn(l, pay.dueDate)])
+  if (v.kind === 'quote' && v.dueDate !== null) facts.push([w.valid, dateIn(l, v.dueDate)])
+  if (v.kind === 'order' && v.deliveryDate) facts.push([w.delivery, dateIn(l, v.deliveryDate)])
+  const label = { invoice: w.amount, quote: w.total, order: w.total, cancellation: w.cancelled, correction: w.corrected }[v.kind]
+  return { amount: partly ? [w.open, moneyIn(l, pay.openCents)] : [label, moneyIn(l, v.grossCents)], facts, bankTitle: w.transfer, bank }
 }
 
-/** {zahlung}; empty for documents nobody pays on (quotes, order confirmations, cancellations). */
+/** {agb}: the terms are a second PDF; that they apply is stated on the document itself. */
+function termsSentence(v: DocumentMailValues): string {
+  if (v.terms !== true) return ''
+  return v.language === 'en'
+    ? 'Our General Terms and Conditions (in German) are attached as a second PDF.'
+    : 'Unsere Allgemeinen Geschäftsbedingungen liegen als zweite PDF bei.'
+}
+
+/** {zahlung}; the sentences on cancellations, corrections and orders say the same as their PDF. */
 function paymentSentence(v: DocumentMailValues, today: string): string {
-  if (v.kind !== 'invoice') return ''
   const l = v.language
+  if (v.kind === 'quote') return ''
+  if (v.kind === 'order') return l === 'en' ? 'You will receive the invoice once the service has been provided.' : 'Die Rechnung erhalten Sie, sobald die Leistung erbracht ist.'
+  if (v.kind === 'cancellation' || v.kind === 'correction') {
+    const invoice = v.reference ?? ''
+    if (v.kind === 'cancellation') {
+      return l === 'en'
+        ? `It cancels invoice ${invoice} in full, so you no longer need to pay that invoice. Amounts already paid will be refunded or offset.`
+        : `Sie hebt die Rechnung ${invoice} vollständig auf, diese müssen Sie also nicht mehr bezahlen. Bereits gezahlte Beträge erstatten wir oder verrechnen sie.`
+    }
+    return l === 'en'
+      ? `It reduces the amount of invoice ${invoice} by ${moneyIn(l, v.grossCents)}. Any amount overpaid will be refunded or offset.`
+      : `Sie mindert den Betrag der Rechnung ${invoice} um ${moneyIn(l, v.grossCents)}. Zu viel gezahlte Beträge erstatten wir oder verrechnen sie.`
+  }
   const pay = v.payment
   const d = (date: string) => dateIn(l, date)
   if (pay === null) return l === 'en' ? 'No further payment is due.' : 'Es ist keine Zahlung mehr fällig.'
@@ -212,17 +256,18 @@ export function documentMail(template: string | null, v: DocumentMailValues, set
   const box = overview(v, settings, today)
   const sign = settings === null ? null : signature(v.language, settings)
   // Each part is filled on its own, so that a value that looks like a placeholder stays as it is.
-  const parts = template.replace(/\r\n/g, '\n').split(/(\{uebersicht\}|\{zahlung\}|\{signatur\})/)
+  const parts = template.replace(/\r\n/g, '\n').split(/(\{uebersicht\}|\{zahlung\}|\{agb\}|\{signatur\})/)
   const plain = parts.map((part) => {
     if (part === '{uebersicht}') return overviewText(box)
     if (part === '{zahlung}') return paymentSentence(v, today)
+    if (part === '{agb}') return termsSentence(v)
     if (part === '{signatur}') return sign === null ? '' : signatureText(v.language, sign)
     return fill(part)
   })
   const text = plain.join('').replace(/\n{3,}/g, '\n\n')
   if (!layout) return { text, html: null }
 
-  // Text around the boxes is collected into paragraphs; {zahlung} is ordinary text.
+  // Text around the boxes is collected into paragraphs; {zahlung} and {agb} are ordinary text.
   let content = ''
   let pending = ''
   const flush = () => {
